@@ -49,6 +49,9 @@ class PhysicsBridgeLiveOverrideApplicationTest {
   // MINECRAFT-542: fixedWingAngularDampingCoefficient must go through this same live-mutation
   // path too - a wholly separate field from rotorAngularDampingCoefficient above.
   fresh.fixedWingAngularDampingCoefficient = 2.5;
+  // MINECRAFT-509: the three new per-axis fixedWingAngularDampingCoefficientPitch/Roll/Yaw
+  // overrides must go through this same live-mutation path too.
+  fresh.fixedWingAngularDampingCoefficientPitch = 1.5; fresh.fixedWingAngularDampingCoefficientRoll = 1.75; fresh.fixedWingAngularDampingCoefficientYaw = 2.25;
   // MINECRAFT-543: rotorAirDragCoefficient must go through this same live-mutation path too.
   fresh.rotorAirDragCoefficient = 0.9;
   // MINECRAFT-533: toeFrontDegrees/toeRearDegrees must go through this same live-mutation path.
@@ -88,6 +91,7 @@ class PhysicsBridgeLiveOverrideApplicationTest {
   assertEquals(3.5, target.rotorAngularDampingCoefficient);
   assertEquals(2.0, target.rotorAngularDampingCoefficientPitch); assertEquals(2.5, target.rotorAngularDampingCoefficientRoll); assertEquals(3.0, target.rotorAngularDampingCoefficientYaw);
   assertEquals(2.5, target.fixedWingAngularDampingCoefficient);
+  assertEquals(1.5, target.fixedWingAngularDampingCoefficientPitch); assertEquals(1.75, target.fixedWingAngularDampingCoefficientRoll); assertEquals(2.25, target.fixedWingAngularDampingCoefficientYaw);
   assertEquals(0.9, target.rotorAirDragCoefficient);
   assertEquals(2.5, target.toeFrontDegrees); assertEquals(-1.5, target.toeRearDegrees);
   assertEquals(4.0, target.camberFrontDegrees); assertEquals(-2.5, target.camberRearDegrees);
@@ -98,7 +102,7 @@ class PhysicsBridgeLiveOverrideApplicationTest {
   assertEquals(1.8, target.suspensionSpringMultiplierFront); assertEquals(0.75, target.suspensionSpringMultiplierRear);
   assertEquals(true, target.gearRatioAware);
   assertEquals(Set.of("suspensionTravel","friction","driveForce","brakeForce","maxSteerDegrees","marineSteerDegrees","lateralGripMultiplier","waterDrag","propellerForce","angularWaterDrag","antiRollStiffness","stallAngleDegrees","liftSlope","controlSurfaceSlope","aileronAuthorityScale","elevatorAuthorityScale","rudderAuthorityScale","brakeBiasFront","driveBiasFront",
-      "cyclicLimitDegrees","cyclicAuthorityScale","yawAuthorityScale","suspensionDampingRatio","parasiticDragMultiplier","oswaldEfficiency","rotorAngularDampingCoefficient","rotorAngularDampingCoefficientPitch","rotorAngularDampingCoefficientRoll","rotorAngularDampingCoefficientYaw","fixedWingAngularDampingCoefficient","rotorAirDragCoefficient","toeFrontDegrees","toeRearDegrees","camberFrontDegrees","camberRearDegrees","axleDriveForceSharing","ackermannSteering","gearRatioAware",
+      "cyclicLimitDegrees","cyclicAuthorityScale","yawAuthorityScale","suspensionDampingRatio","parasiticDragMultiplier","oswaldEfficiency","rotorAngularDampingCoefficient","rotorAngularDampingCoefficientPitch","rotorAngularDampingCoefficientRoll","rotorAngularDampingCoefficientYaw","fixedWingAngularDampingCoefficient","fixedWingAngularDampingCoefficientPitch","fixedWingAngularDampingCoefficientRoll","fixedWingAngularDampingCoefficientYaw","rotorAirDragCoefficient","toeFrontDegrees","toeRearDegrees","camberFrontDegrees","camberRearDegrees","axleDriveForceSharing","ackermannSteering","gearRatioAware",
       "longitudinalWaterDragMultiplier","lateralWaterDragMultiplier","verticalWaterDragMultiplier",
       "suspensionDampingRatioFront","suspensionDampingRatioRear","suspensionSpringMultiplierFront","suspensionSpringMultiplierRear"),
     new TreeSet<>(applied));
