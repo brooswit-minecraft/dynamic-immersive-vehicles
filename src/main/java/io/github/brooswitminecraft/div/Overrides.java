@@ -428,6 +428,25 @@ public final class Overrides {
   public Double toeFrontDegrees;
   // Same shape as toeFrontDegrees immediately above, for the geometric rear axle group instead.
   public Double toeRearDegrees;
+  // MINECRAFT-507: optional, per-vehicle static CAMBER angle (degrees) for the geometric
+  // front/rear axle group (same grouping as brakeBiasFront/driveBiasFront/toeFrontDegrees - see
+  // AxleCamberDistribution's own doc), consumed as a per-wheel lateral-grip multiplier
+  // (cos(radians(angle))) that composes MULTIPLICATIVELY with the existing
+  // lateralGripMultiplier/tireLateralGripRatio pipeline right where PhysicsBridge's per-wheel
+  // ground-step loop already computes it - never a second independent friction system. Unlike
+  // toeFrontDegrees/toeRearDegrees (mirrored left/right by anchor x-sign), a configured axle's
+  // multiplier applies UNIFORMLY to every wheel on that axle - this is a deliberately SIMPLIFIED
+  // STATIC model (uniform cos(angle) grip reduction, same for both sides of a given axle), NOT a
+  // dynamic/asymmetric camber-gain-under-load model and NOT a visual wheel-lean render change
+  // (see AxleCamberDistribution's own doc for the full disclaimer). No FALLBACK entry (same shape
+  // as toeFrontDegrees/toeRearDegrees) - null/unset means "no operator camber configured at all"
+  // for that axle, which AxleCamberDistribution treats as the exact pre-ticket 1.0 (no grip
+  // change) no-op, not merely a 0.0-degree default (a vehicle that never sets either field is
+  // byte-identical to before this ticket). Re-read live every tick by PhysicsBridge.stepGround -
+  // see PhysicsBridge.applyLiveSafeFields.
+  public Double camberFrontDegrees;
+  // Same shape as camberFrontDegrees immediately above, for the geometric rear axle group instead.
+  public Double camberRearDegrees;
   // MINECRAFT-532: opt-in contact-aware axle drive-force sharing - see AxleDriveForceSharing's
   // own doc for the full redistribution reasoning. null/false (the documented default) is a
   // byte-identical no-op: unset reproduces the exact pre-ticket per-wheel drive allocation,
@@ -628,6 +647,16 @@ public final class Overrides {
    // suspensionDampingRatio/brakeBiasFront's own bounds use.
    if (toeFrontDegrees != null && !(Double.isFinite(toeFrontDegrees) && toeFrontDegrees >= -20 && toeFrontDegrees <= 20)) throw new IllegalArgumentException("invalid vehicle tuning");
    if (toeRearDegrees != null && !(Double.isFinite(toeRearDegrees) && toeRearDegrees >= -20 && toeRearDegrees <= 20)) throw new IllegalArgumentException("invalid vehicle tuning");
+   // Bounded well short of toe's own +-20deg range - unlike toe (a steering-angle-shaped trim),
+   // camber is a pure grip multiplier, and +-10deg is already representative of extreme real-
+   // world static camber (a typical street alignment sits under 1-2deg; dedicated track/drift
+   // setups can reach several degrees - 10 comfortably covers even deliberately exaggerated/
+   // arcade tuning without approaching the physically-meaningless territory a wider bound would).
+   // Inclusive of 0 and of either sign (this class takes no position on which sign means "leaning
+   // in" vs "leaning out" - see AxleCamberDistribution's own doc) - same "both signed extremes are
+   // real configurations" reasoning toeFrontDegrees/suspensionDampingRatio's own bounds use.
+   if (camberFrontDegrees != null && !(Double.isFinite(camberFrontDegrees) && camberFrontDegrees >= -10 && camberFrontDegrees <= 10)) throw new IllegalArgumentException("invalid vehicle tuning");
+   if (camberRearDegrees != null && !(Double.isFinite(camberRearDegrees) && camberRearDegrees >= -10 && camberRearDegrees <= 10)) throw new IllegalArgumentException("invalid vehicle tuning");
    // Strictly positive (a zero or negative ratio is an undamped or energy-adding oscillator -
    // never a sensible suspension, and not what "configurable damping" is meant to permit; a
    // vehicle that truly wants no settling behavior should disable physics for it instead, the
@@ -866,6 +895,8 @@ public final class Overrides {
    if (suspensionSpringMultiplierRear != null) throw new IllegalArgumentException("part overrides do not support 'suspensionSpringMultiplierRear' (vehicle-only concept - a part has no own axle position)");
    if (toeFrontDegrees != null) throw new IllegalArgumentException("part overrides do not support 'toeFrontDegrees' (vehicle-only concept - a part has no own axle position)");
    if (toeRearDegrees != null) throw new IllegalArgumentException("part overrides do not support 'toeRearDegrees' (vehicle-only concept - a part has no own axle position)");
+   if (camberFrontDegrees != null) throw new IllegalArgumentException("part overrides do not support 'camberFrontDegrees' (vehicle-only concept - a part has no own axle position)");
+   if (camberRearDegrees != null) throw new IllegalArgumentException("part overrides do not support 'camberRearDegrees' (vehicle-only concept - a part has no own axle position)");
    if (axleDriveForceSharing != null) throw new IllegalArgumentException("part overrides do not support 'axleDriveForceSharing' (vehicle-only concept - a part has no own axle position)");
    if (ackermannSteering != null) throw new IllegalArgumentException("part overrides do not support 'ackermannSteering' (vehicle-only concept - a part has no own axle position)");
    if (gearRatioAware != null) throw new IllegalArgumentException("part overrides do not support 'gearRatioAware' (vehicle-only concept for this ticket - no part-level consumer yet)");
@@ -986,6 +1017,8 @@ public final class Overrides {
   c.fixedWingAngularDampingCoefficient=t.fixedWingAngularDampingCoefficient;
   c.toeFrontDegrees=t.toeFrontDegrees;
   c.toeRearDegrees=t.toeRearDegrees;
+  c.camberFrontDegrees=t.camberFrontDegrees;
+  c.camberRearDegrees=t.camberRearDegrees;
   c.axleDriveForceSharing=t.axleDriveForceSharing;
   c.ackermannSteering=t.ackermannSteering;
   c.gearRatioAware=t.gearRatioAware;
@@ -1049,6 +1082,8 @@ public final class Overrides {
   m.fixedWingAngularDampingCoefficient = child.fixedWingAngularDampingCoefficient!=null?child.fixedWingAngularDampingCoefficient:parent.fixedWingAngularDampingCoefficient;
   m.toeFrontDegrees = child.toeFrontDegrees!=null?child.toeFrontDegrees:parent.toeFrontDegrees;
   m.toeRearDegrees = child.toeRearDegrees!=null?child.toeRearDegrees:parent.toeRearDegrees;
+  m.camberFrontDegrees = child.camberFrontDegrees!=null?child.camberFrontDegrees:parent.camberFrontDegrees;
+  m.camberRearDegrees = child.camberRearDegrees!=null?child.camberRearDegrees:parent.camberRearDegrees;
   m.axleDriveForceSharing = child.axleDriveForceSharing!=null?child.axleDriveForceSharing:parent.axleDriveForceSharing;
   m.ackermannSteering = child.ackermannSteering!=null?child.ackermannSteering:parent.ackermannSteering;
   m.gearRatioAware = child.gearRatioAware!=null?child.gearRatioAware:parent.gearRatioAware;
@@ -1297,6 +1332,12 @@ public final class Overrides {
   // the signal AxleToeDistribution needs to reproduce the pre-ticket zero-offset behavior.
   result.toeFrontDegrees = firstNonNull(override!=null?override.toeFrontDegrees:null, packMetadata!=null?packMetadata.toeFrontDegrees:null, ivAdapted!=null?ivAdapted.toeFrontDegrees:null, physicallyDerived!=null?physicallyDerived.toeFrontDegrees:null);
   result.toeRearDegrees = firstNonNull(override!=null?override.toeRearDegrees:null, packMetadata!=null?packMetadata.toeRearDegrees:null, ivAdapted!=null?ivAdapted.toeRearDegrees:null, physicallyDerived!=null?physicallyDerived.toeRearDegrees:null);
+  // MINECRAFT-507: same "no FALLBACK entry" shape as toeFrontDegrees/toeRearDegrees above - stays
+  // null (no camber configured for that axle) unless some level actually sets it, which is
+  // exactly the signal AxleCamberDistribution needs to reproduce the pre-ticket 1.0 (no grip
+  // change) no-op.
+  result.camberFrontDegrees = firstNonNull(override!=null?override.camberFrontDegrees:null, packMetadata!=null?packMetadata.camberFrontDegrees:null, ivAdapted!=null?ivAdapted.camberFrontDegrees:null, physicallyDerived!=null?physicallyDerived.camberFrontDegrees:null);
+  result.camberRearDegrees = firstNonNull(override!=null?override.camberRearDegrees:null, packMetadata!=null?packMetadata.camberRearDegrees:null, ivAdapted!=null?ivAdapted.camberRearDegrees:null, physicallyDerived!=null?physicallyDerived.camberRearDegrees:null);
   // MINECRAFT-532: no FALLBACK entry (mirrors brakeBiasFront/driveBiasFront above) - stays null
   // (treated as "off", see AxleDriveForceSharing's own doc) unless some level actually sets it.
   result.axleDriveForceSharing = firstNonNullBoolean(override!=null?override.axleDriveForceSharing:null, packMetadata!=null?packMetadata.axleDriveForceSharing:null, ivAdapted!=null?ivAdapted.axleDriveForceSharing:null, physicallyDerived!=null?physicallyDerived.axleDriveForceSharing:null);
