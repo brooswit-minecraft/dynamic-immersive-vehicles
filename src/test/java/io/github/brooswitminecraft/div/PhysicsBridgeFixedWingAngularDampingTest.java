@@ -156,6 +156,58 @@ class PhysicsBridgeFixedWingAngularDampingTest {
   assertTrue(angularVelocity.length() < 1e-2, "after 2000 ticks the probe aircraft must have decayed close to rest, got |omega|="+angularVelocity.length());
  }
 
+ // MINECRAFT-509: fixedWingAngularDampingCoefficientPitch/Roll/Yaw - independent per-axis
+ // overrides of fixedWingAngularDampingCoefficient above, mirroring MINECRAFT-554's rotor
+ // per-axis trio one family over. The generic per-axis vector-assembly properties (mixed
+ // coefficients damp each axis independently, rotated-body decomposition, extreme dt/coefficient
+ // stability) are already covered exhaustively by PhysicsBridgeRotorAngularDampingTest against
+ // the identical, unmodified 3-coefficient overload, so this covers only what is actually NEW:
+ // that PhysicsBridge.stepFlight's own fixed-wing/blimp gate (FlightForces.
+ // gatedFixedWingAngularDampingCoefficient) is applied to EACH axis independently, not just the
+ // single shared coefficient.
+
+ @Test void eachAxisIsIndependentlyGatedToZeroForABlimpRegardlessOfItsOwnConfiguredCoefficient() {
+  var axes = identityAxes();
+  Vector3d inertiaBody = new Vector3d(3000.0, 9000.0, 9000.0);
+  Vector3d angularVelocity = new Vector3d(1.5, 0.9, -1.1);
+
+  double gatedPitch = FlightForces.gatedFixedWingAngularDampingCoefficient(6.0, true, 1.0);
+  double gatedRoll = FlightForces.gatedFixedWingAngularDampingCoefficient(6.0, true, 5.0);
+  double gatedYaw = FlightForces.gatedFixedWingAngularDampingCoefficient(6.0, true, FlightForces.MAX_FIXED_WING_ANGULAR_DAMPING_COEFFICIENT);
+  Vector3d damping = PhysicsBridge.rotorAngularDampingTorque(angularVelocity, axes[0], axes[1], axes[2], inertiaBody, gatedPitch, gatedRoll, gatedYaw, PhysicsBridge.DT);
+  assertEquals(0, damping.length(), 1e-12, "a blimp must see exactly zero damping on every axis even when each axis has its own distinct nonzero configured coefficient");
+ }
+
+ @Test void mixedPerAxisCoefficientsOnAnActualWingDampEachAxisIndependentlyAtItsOwnRate() {
+  // Same "mixed-axis" acceptance case the rotor family already proved for the shared helper
+  // (PhysicsBridgeRotorAngularDampingTest.mixedPerAxisCoefficientsDampEachAxisIndependentlyAtItsOwnRate),
+  // repeated here through the fixed-wing gate on an actual wing (gate must be a no-op - full
+  // passthrough - for a non-blimp with aspectRatio>0).
+  var axes = identityAxes();
+  Vector3d inertiaBody = new Vector3d(1200.0, 5000.0, 4800.0);
+  double aspectRatio = 6.5;
+  double pitchCoeff = FlightForces.gatedFixedWingAngularDampingCoefficient(aspectRatio, false, 1.0);
+  double rollCoeff = FlightForces.gatedFixedWingAngularDampingCoefficient(aspectRatio, false, 3.0);
+  double yawCoeff = FlightForces.gatedFixedWingAngularDampingCoefficient(aspectRatio, false, 6.0);
+  assertEquals(1.0, pitchCoeff, 1e-12); assertEquals(3.0, rollCoeff, 1e-12); assertEquals(6.0, yawCoeff, 1e-12);
+
+  Vector3d pitchOnlyVelocity = new Vector3d(axes[1]).mul(-3.0);
+  Vector3d pitchOnlyDamping = PhysicsBridge.rotorAngularDampingTorque(pitchOnlyVelocity, axes[0], axes[1], axes[2], inertiaBody, pitchCoeff, rollCoeff, yawCoeff, PhysicsBridge.DT);
+  Vector3d pitchOnlyAtItsOwnCoeffAlone = PhysicsBridge.rotorAngularDampingTorque(pitchOnlyVelocity, axes[0], axes[1], axes[2], inertiaBody, pitchCoeff, PhysicsBridge.DT);
+  assertEquals(pitchOnlyAtItsOwnCoeffAlone.length(), pitchOnlyDamping.length(), 1e-9,
+    "pitch-only angular velocity must be damped exactly as if every axis shared pitch's own coefficient");
+
+  Vector3d rollOnlyVelocity = new Vector3d(axes[0]).mul(4.0);
+  Vector3d rollOnlyDamping = PhysicsBridge.rotorAngularDampingTorque(rollOnlyVelocity, axes[0], axes[1], axes[2], inertiaBody, pitchCoeff, rollCoeff, yawCoeff, PhysicsBridge.DT);
+  Vector3d rollOnlyAtItsOwnCoeffAlone = PhysicsBridge.rotorAngularDampingTorque(rollOnlyVelocity, axes[0], axes[1], axes[2], inertiaBody, rollCoeff, PhysicsBridge.DT);
+  assertEquals(rollOnlyAtItsOwnCoeffAlone.length(), rollOnlyDamping.length(), 1e-9);
+
+  Vector3d yawOnlyVelocity = new Vector3d(axes[2]).mul(2.5);
+  Vector3d yawOnlyDamping = PhysicsBridge.rotorAngularDampingTorque(yawOnlyVelocity, axes[0], axes[1], axes[2], inertiaBody, pitchCoeff, rollCoeff, yawCoeff, PhysicsBridge.DT);
+  Vector3d yawOnlyAtItsOwnCoeffAlone = PhysicsBridge.rotorAngularDampingTorque(yawOnlyVelocity, axes[0], axes[1], axes[2], inertiaBody, yawCoeff, PhysicsBridge.DT);
+  assertEquals(yawOnlyAtItsOwnCoeffAlone.length(), yawOnlyDamping.length(), 1e-9);
+ }
+
  private static double rotationalEnergy(Vector3d angularVelocity, Vector3d[] axes, Vector3d inertiaBody) {
   double omegaForward = angularVelocity.dot(axes[0]);
   double omegaRight = angularVelocity.dot(axes[1]);

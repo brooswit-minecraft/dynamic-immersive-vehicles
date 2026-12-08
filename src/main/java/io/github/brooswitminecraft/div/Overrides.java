@@ -209,6 +209,29 @@ public final class Overrides {
   // for a rotorcraft (stepRotor never reads this field) or a ground/boat vehicle (stepGround
   // never reads it either).
   public Double fixedWingAngularDampingCoefficient;
+  // MINECRAFT-509: optional, per-axis override of fixedWingAngularDampingCoefficient immediately
+  // above - pitch (about right/lateral), roll (about forward/longitudinal), yaw (about up/
+  // vertical), the SAME right/forward/up axis grouping PhysicsBridge.rotorAngularDampingTorque's
+  // per-axis assembly already uses and PhysicsBridge.stepFlight's own rollTorque/pitchTorque/
+  // yawTorque control-torque assembly already uses - mirrors rotorAngularDampingCoefficientPitch/
+  // Roll/Yaw (MINECRAFT-554) exactly, one family later. No FALLBACK entry (same "inherit, don't
+  // re-default" shape the rotor trio uses) - null on any one axis means that axis simply inherits
+  // the vehicle's own already-resolved fixedWingAngularDampingCoefficient (NOT a separate
+  // hardcoded 0.0), so a vehicle that never sets any of these three fields is byte-identical to
+  // before this ticket on every axis, and a vehicle that sets only one axis still gets the exact
+  // pre-ticket (uniform) coefficient, unchanged, on the other two. Each axis is independently
+  // passed through the SAME PhysicsBridge.stepFlight gate (aspectRatio>0 AND !motorized.isBlimp)
+  // the base scalar already uses via FlightForces.gatedFixedWingAngularDampingCoefficient, so a
+  // blimp's angular motion stays completely unaffected by any of the three regardless of
+  // configuration - same reasoning fixedWingAngularDampingCoefficient's own doc gives. Same
+  // [0, FlightForces.MAX_FIXED_WING_ANGULAR_DAMPING_COEFFICIENT] bound as
+  // fixedWingAngularDampingCoefficient itself (validate() below). Re-read live every tick by
+  // PhysicsBridge.stepFlight, same as fixedWingAngularDampingCoefficient - see
+  // PhysicsBridge.applyLiveSafeFields. Vehicle-only, like fixedWingAngularDampingCoefficient -
+  // rejected at part-override level below (no part-level consumer yet).
+  public Double fixedWingAngularDampingCoefficientPitch;
+  public Double fixedWingAngularDampingCoefficientRoll;
+  public Double fixedWingAngularDampingCoefficientYaw;
   // MINECRAFT-522: rotorcraft-only cyclic/yaw tuning, mirroring RotorForces.cyclicTilt's own
   // bounded-clamp contract and RotorForces.cyclicTorque/yawTorque's new authority-scale overloads
   // - see those methods' own docs. cyclicLimitDegrees bounds how far EACH AXIS (pitch and roll
@@ -581,6 +604,13 @@ public final class Overrides {
    // rotorAngularDampingCoefficient's own ceiling, matching that field being a wholly separate,
    // never-shared setting.
    if (fixedWingAngularDampingCoefficient != null && !(Double.isFinite(fixedWingAngularDampingCoefficient) && fixedWingAngularDampingCoefficient >= 0 && fixedWingAngularDampingCoefficient <= FlightForces.MAX_FIXED_WING_ANGULAR_DAMPING_COEFFICIENT)) throw new IllegalArgumentException("invalid vehicle tuning");
+   // MINECRAFT-509: same inclusive-zero-through-MAX_FIXED_WING_ANGULAR_DAMPING_COEFFICIENT bound
+   // as fixedWingAngularDampingCoefficient immediately above, for each of the three per-axis
+   // overrides independently - each axis is validated on its own regardless of whether the other
+   // axes or the base scalar are set.
+   if (fixedWingAngularDampingCoefficientPitch != null && !(Double.isFinite(fixedWingAngularDampingCoefficientPitch) && fixedWingAngularDampingCoefficientPitch >= 0 && fixedWingAngularDampingCoefficientPitch <= FlightForces.MAX_FIXED_WING_ANGULAR_DAMPING_COEFFICIENT)) throw new IllegalArgumentException("invalid vehicle tuning");
+   if (fixedWingAngularDampingCoefficientRoll != null && !(Double.isFinite(fixedWingAngularDampingCoefficientRoll) && fixedWingAngularDampingCoefficientRoll >= 0 && fixedWingAngularDampingCoefficientRoll <= FlightForces.MAX_FIXED_WING_ANGULAR_DAMPING_COEFFICIENT)) throw new IllegalArgumentException("invalid vehicle tuning");
+   if (fixedWingAngularDampingCoefficientYaw != null && !(Double.isFinite(fixedWingAngularDampingCoefficientYaw) && fixedWingAngularDampingCoefficientYaw >= 0 && fixedWingAngularDampingCoefficientYaw <= FlightForces.MAX_FIXED_WING_ANGULAR_DAMPING_COEFFICIENT)) throw new IllegalArgumentException("invalid vehicle tuning");
    // MINECRAFT-522: bounded the same way the class doc on RotorForces.MAX_CYCLIC_LIMIT_DEGREES
    // explains - a real rotor disk cannot be tilted onto its edge, so even an operator-configured
    // limit is capped there, never just "whatever value was typed".
@@ -846,6 +876,9 @@ public final class Overrides {
    if (parasiticDragMultiplier != null) throw new IllegalArgumentException("part overrides do not support 'parasiticDragMultiplier' (no part-level consumer yet)");
    if (oswaldEfficiency != null) throw new IllegalArgumentException("part overrides do not support 'oswaldEfficiency' (no part-level consumer yet)");
    if (fixedWingAngularDampingCoefficient != null) throw new IllegalArgumentException("part overrides do not support 'fixedWingAngularDampingCoefficient' (vehicle-only concept - no part-level consumer yet)");
+   if (fixedWingAngularDampingCoefficientPitch != null) throw new IllegalArgumentException("part overrides do not support 'fixedWingAngularDampingCoefficientPitch' (vehicle-only concept - no part-level consumer yet)");
+   if (fixedWingAngularDampingCoefficientRoll != null) throw new IllegalArgumentException("part overrides do not support 'fixedWingAngularDampingCoefficientRoll' (vehicle-only concept - no part-level consumer yet)");
+   if (fixedWingAngularDampingCoefficientYaw != null) throw new IllegalArgumentException("part overrides do not support 'fixedWingAngularDampingCoefficientYaw' (vehicle-only concept - no part-level consumer yet)");
    if (cyclicLimitDegrees != null) throw new IllegalArgumentException("part overrides do not support 'cyclicLimitDegrees' (no part-level consumer yet)");
    if (cyclicAuthorityScale != null) throw new IllegalArgumentException("part overrides do not support 'cyclicAuthorityScale' (no part-level consumer yet)");
    if (yawAuthorityScale != null) throw new IllegalArgumentException("part overrides do not support 'yawAuthorityScale' (no part-level consumer yet)");
@@ -984,6 +1017,9 @@ public final class Overrides {
   c.verticalWaterDragMultiplier=t.verticalWaterDragMultiplier;
   c.parasiticDragMultiplier=t.parasiticDragMultiplier; c.oswaldEfficiency=t.oswaldEfficiency;
   c.fixedWingAngularDampingCoefficient=t.fixedWingAngularDampingCoefficient;
+  c.fixedWingAngularDampingCoefficientPitch=t.fixedWingAngularDampingCoefficientPitch;
+  c.fixedWingAngularDampingCoefficientRoll=t.fixedWingAngularDampingCoefficientRoll;
+  c.fixedWingAngularDampingCoefficientYaw=t.fixedWingAngularDampingCoefficientYaw;
   c.toeFrontDegrees=t.toeFrontDegrees;
   c.toeRearDegrees=t.toeRearDegrees;
   c.axleDriveForceSharing=t.axleDriveForceSharing;
@@ -1047,6 +1083,9 @@ public final class Overrides {
   m.parasiticDragMultiplier = child.parasiticDragMultiplier!=null?child.parasiticDragMultiplier:parent.parasiticDragMultiplier;
   m.oswaldEfficiency = child.oswaldEfficiency!=null?child.oswaldEfficiency:parent.oswaldEfficiency;
   m.fixedWingAngularDampingCoefficient = child.fixedWingAngularDampingCoefficient!=null?child.fixedWingAngularDampingCoefficient:parent.fixedWingAngularDampingCoefficient;
+  m.fixedWingAngularDampingCoefficientPitch = child.fixedWingAngularDampingCoefficientPitch!=null?child.fixedWingAngularDampingCoefficientPitch:parent.fixedWingAngularDampingCoefficientPitch;
+  m.fixedWingAngularDampingCoefficientRoll = child.fixedWingAngularDampingCoefficientRoll!=null?child.fixedWingAngularDampingCoefficientRoll:parent.fixedWingAngularDampingCoefficientRoll;
+  m.fixedWingAngularDampingCoefficientYaw = child.fixedWingAngularDampingCoefficientYaw!=null?child.fixedWingAngularDampingCoefficientYaw:parent.fixedWingAngularDampingCoefficientYaw;
   m.toeFrontDegrees = child.toeFrontDegrees!=null?child.toeFrontDegrees:parent.toeFrontDegrees;
   m.toeRearDegrees = child.toeRearDegrees!=null?child.toeRearDegrees:parent.toeRearDegrees;
   m.axleDriveForceSharing = child.axleDriveForceSharing!=null?child.axleDriveForceSharing:parent.axleDriveForceSharing;
@@ -1292,6 +1331,14 @@ public final class Overrides {
   result.parasiticDragMultiplier = firstNonNull(override!=null?override.parasiticDragMultiplier:null, packMetadata!=null?packMetadata.parasiticDragMultiplier:null, ivAdapted!=null?ivAdapted.parasiticDragMultiplier:null, physicallyDerived!=null?physicallyDerived.parasiticDragMultiplier:null, FALLBACK.parasiticDragMultiplier);
   result.oswaldEfficiency = firstNonNull(override!=null?override.oswaldEfficiency:null, packMetadata!=null?packMetadata.oswaldEfficiency:null, ivAdapted!=null?ivAdapted.oswaldEfficiency:null, physicallyDerived!=null?physicallyDerived.oswaldEfficiency:null, FALLBACK.oswaldEfficiency);
   result.fixedWingAngularDampingCoefficient = firstNonNull(override!=null?override.fixedWingAngularDampingCoefficient:null, packMetadata!=null?packMetadata.fixedWingAngularDampingCoefficient:null, ivAdapted!=null?ivAdapted.fixedWingAngularDampingCoefficient:null, physicallyDerived!=null?physicallyDerived.fixedWingAngularDampingCoefficient:null, FALLBACK.fixedWingAngularDampingCoefficient);
+  // MINECRAFT-509: no FALLBACK entry (mirrors rotorAngularDampingCoefficientPitch/Roll/Yaw above)
+  // - stays null (no per-axis override configured) unless some level actually sets it, which is
+  // exactly the signal PhysicsBridge.stepFlight needs to inherit this SAME result's own
+  // just-resolved fixedWingAngularDampingCoefficient immediately above, instead of a second,
+  // independently-defaulted value.
+  result.fixedWingAngularDampingCoefficientPitch = firstNonNull(override!=null?override.fixedWingAngularDampingCoefficientPitch:null, packMetadata!=null?packMetadata.fixedWingAngularDampingCoefficientPitch:null, ivAdapted!=null?ivAdapted.fixedWingAngularDampingCoefficientPitch:null, physicallyDerived!=null?physicallyDerived.fixedWingAngularDampingCoefficientPitch:null);
+  result.fixedWingAngularDampingCoefficientRoll = firstNonNull(override!=null?override.fixedWingAngularDampingCoefficientRoll:null, packMetadata!=null?packMetadata.fixedWingAngularDampingCoefficientRoll:null, ivAdapted!=null?ivAdapted.fixedWingAngularDampingCoefficientRoll:null, physicallyDerived!=null?physicallyDerived.fixedWingAngularDampingCoefficientRoll:null);
+  result.fixedWingAngularDampingCoefficientYaw = firstNonNull(override!=null?override.fixedWingAngularDampingCoefficientYaw:null, packMetadata!=null?packMetadata.fixedWingAngularDampingCoefficientYaw:null, ivAdapted!=null?ivAdapted.fixedWingAngularDampingCoefficientYaw:null, physicallyDerived!=null?physicallyDerived.fixedWingAngularDampingCoefficientYaw:null);
   // MINECRAFT-533: same "no FALLBACK entry" shape as brakeBiasFront/driveBiasFront above - stays
   // null (no toe configured for that axle) unless some level actually sets it, which is exactly
   // the signal AxleToeDistribution needs to reproduce the pre-ticket zero-offset behavior.

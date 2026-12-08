@@ -604,6 +604,12 @@ public final class PhysicsBridge {
   // via rotorAngularDampingTorque, same "no separate cached field" shape as
   // rotorAngularDampingCoefficient (MINECRAFT-537, stepRotor only) immediately above.
   if (!java.util.Objects.equals(target.fixedWingAngularDampingCoefficient, fresh.fixedWingAngularDampingCoefficient)) { target.fixedWingAngularDampingCoefficient = fresh.fixedWingAngularDampingCoefficient; appliedOut.add("fixedWingAngularDampingCoefficient"); }
+  // MINECRAFT-509: stepFlight reads tuning.fixedWingAngularDampingCoefficientPitch/Roll/Yaw fresh
+  // every tick too, same "no separate cached field" shape as fixedWingAngularDampingCoefficient
+  // immediately above.
+  if (!java.util.Objects.equals(target.fixedWingAngularDampingCoefficientPitch, fresh.fixedWingAngularDampingCoefficientPitch)) { target.fixedWingAngularDampingCoefficientPitch = fresh.fixedWingAngularDampingCoefficientPitch; appliedOut.add("fixedWingAngularDampingCoefficientPitch"); }
+  if (!java.util.Objects.equals(target.fixedWingAngularDampingCoefficientRoll, fresh.fixedWingAngularDampingCoefficientRoll)) { target.fixedWingAngularDampingCoefficientRoll = fresh.fixedWingAngularDampingCoefficientRoll; appliedOut.add("fixedWingAngularDampingCoefficientRoll"); }
+  if (!java.util.Objects.equals(target.fixedWingAngularDampingCoefficientYaw, fresh.fixedWingAngularDampingCoefficientYaw)) { target.fixedWingAngularDampingCoefficientYaw = fresh.fixedWingAngularDampingCoefficientYaw; appliedOut.add("fixedWingAngularDampingCoefficientYaw"); }
   // MINECRAFT-533: stepGround reads tuning.toeFrontDegrees/toeRearDegrees fresh every tick via
   // AxleToeDistribution.toeRadians, same "no separate cached field" shape as maxSteerDegrees/
   // brakeBiasFront/driveBiasFront above - no respawn needed for either field.
@@ -4110,9 +4116,22 @@ public final class PhysicsBridge {
    // vehicle being a blimp. A blimp's angular motion must stay completely unaffected by this
    // field regardless of how it or its wing geometry are configured, not merely
    // still-damped-by-something.
-   double effectiveFixedWingAngularDampingCoefficient = FlightForces.gatedFixedWingAngularDampingCoefficient(aspectRatio, motorized.isBlimp, tuning.fixedWingAngularDampingCoefficient);
+   // MINECRAFT-509: tuning.fixedWingAngularDampingCoefficientPitch/Roll/Yaw are each read live off
+   // this tick's tuning object too (see applyLiveSafeFields), independently falling back to this
+   // SAME tuning.fixedWingAngularDampingCoefficient when that axis's own override is unset -
+   // Overrides never fills these three from a separate FALLBACK, so an unconfigured fixed-wing
+   // vehicle (or one that only sets the base scalar) gets the exact same uniform coefficient on
+   // every axis as before this ticket, byte-identical. Each axis is passed through the SAME
+   // aspectRatio>0/!isBlimp gate the base scalar already uses, so a blimp's angular motion stays
+   // completely unaffected regardless of which of the three fields are configured.
+   double rawPitchDampingCoefficient = tuning.fixedWingAngularDampingCoefficientPitch!=null?tuning.fixedWingAngularDampingCoefficientPitch:tuning.fixedWingAngularDampingCoefficient;
+   double rawRollDampingCoefficient = tuning.fixedWingAngularDampingCoefficientRoll!=null?tuning.fixedWingAngularDampingCoefficientRoll:tuning.fixedWingAngularDampingCoefficient;
+   double rawYawDampingCoefficient = tuning.fixedWingAngularDampingCoefficientYaw!=null?tuning.fixedWingAngularDampingCoefficientYaw:tuning.fixedWingAngularDampingCoefficient;
+   double effectivePitchDampingCoefficient = FlightForces.gatedFixedWingAngularDampingCoefficient(aspectRatio, motorized.isBlimp, rawPitchDampingCoefficient);
+   double effectiveRollDampingCoefficient = FlightForces.gatedFixedWingAngularDampingCoefficient(aspectRatio, motorized.isBlimp, rawRollDampingCoefficient);
+   double effectiveYawDampingCoefficient = FlightForces.gatedFixedWingAngularDampingCoefficient(aspectRatio, motorized.isBlimp, rawYawDampingCoefficient);
    Vector3d angularVelocity=handle.getAngularVelocity(new Vector3d());
-   torque.add(rotorAngularDampingTorque(angularVelocity,forward,right,up,inertiaBody,effectiveFixedWingAngularDampingCoefficient,DT));
+   torque.add(rotorAngularDampingTorque(angularVelocity,forward,right,up,inertiaBody,effectivePitchDampingCoefficient,effectiveRollDampingCoefficient,effectiveYawDampingCoefficient,DT));
    handle.applyTorqueImpulse(torque.mul(DT));
    applyTowingCompensation(v);
    return true;
