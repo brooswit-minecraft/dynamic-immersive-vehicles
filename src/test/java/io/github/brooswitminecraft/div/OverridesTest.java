@@ -2669,4 +2669,75 @@ class OverridesTest {
    Overrides.setForTest(java.util.Map.of());
   }
  }
+
+ // MINECRAFT-507: camberFrontDegrees/camberRearDegrees - per-geometric-axle static camber angle,
+ // consumed as a lateral-grip multiplier by AxleCamberDistribution. Same "no FALLBACK entry"
+ // shape as toeFrontDegrees/toeRearDegrees (unset axle field stays null, treated by
+ // AxleCamberDistribution as a 1.0 no-op rather than re-defaulted), bounded well inside
+ // toeFrontDegrees's own range since camber is a grip multiplier, not a steering-angle trim.
+
+ @Test void camberFieldsOutOfRangeFailValidation() {
+  var tooLargeFront = new Overrides.Tuning(); tooLargeFront.camberFrontDegrees = 10.01;
+  assertThrows(IllegalArgumentException.class, tooLargeFront::validate);
+  var tooNegativeRear = new Overrides.Tuning(); tooNegativeRear.camberRearDegrees = -10.01;
+  assertThrows(IllegalArgumentException.class, tooNegativeRear::validate);
+  var nanFront = new Overrides.Tuning(); nanFront.camberFrontDegrees = Double.NaN;
+  assertThrows(IllegalArgumentException.class, nanFront::validate);
+  var atPositiveBoundFront = new Overrides.Tuning(); atPositiveBoundFront.camberFrontDegrees = 10.0;
+  assertDoesNotThrow(atPositiveBoundFront::validate);
+  var atNegativeBoundRear = new Overrides.Tuning(); atNegativeBoundRear.camberRearDegrees = -10.0;
+  assertDoesNotThrow(atNegativeBoundRear::validate);
+  var zeroBoth = new Overrides.Tuning(); zeroBoth.camberFrontDegrees = 0.0; zeroBoth.camberRearDegrees = 0.0;
+  assertDoesNotThrow(zeroBoth::validate);
+ }
+
+ @Test void unsetCamberFieldsHaveNoFallbackAndStayNullWhenNeverConfigured() {
+  // A vehicle that never sets either field must stay null through resolution - the exact pre-
+  // ticket no-op (AxleCamberDistribution's own 1.0-multiplier default for an unconfigured axle,
+  // not a second independently-resolved default).
+  assertNull(Overrides.resolved("packid:not_configured").camberFrontDegrees);
+  assertNull(Overrides.resolved("packid:not_configured").camberRearDegrees);
+  assertNull(Overrides.defaultTuning().camberFrontDegrees);
+  assertNull(Overrides.defaultTuning().camberRearDegrees);
+ }
+
+ @Test void camberFieldsParticipateInTheFullPrecedenceChain() {
+  try {
+   var override = new Overrides.Tuning();
+   override.camberFrontDegrees = 4.0;
+   Overrides.setForTest(java.util.Map.of("packid:camber_tuned_vehicle", override));
+   var resolved = Overrides.resolved("packid:camber_tuned_vehicle");
+   assertEquals(4.0, resolved.camberFrontDegrees,
+     "an explicit operator override must take precedence and stay non-null, unlike the no-FALLBACK base resolution");
+   assertNull(resolved.camberRearDegrees, "the unconfigured axle field must stay null, not fall back to any flat constant");
+
+   var packMetadata = new Overrides.Tuning(); packMetadata.camberRearDegrees = -3.0;
+   assertEquals(-3.0, Overrides.resolved("packid:not_configured", packMetadata, null, null).camberRearDegrees,
+     "pack metadata must win over the (nonexistent) fallback when no operator override exists");
+  } finally {
+   Overrides.setForTest(java.util.Map.of());
+  }
+ }
+
+ @Test void camberFieldsAreRejectedOnAPartOverride() {
+  var front = new Overrides.Tuning(); front.camberFrontDegrees = 2.0;
+  assertThrows(IllegalArgumentException.class, front::validateSupportedForPart);
+  var rear = new Overrides.Tuning(); rear.camberRearDegrees = 2.0;
+  assertThrows(IllegalArgumentException.class, rear::validateSupportedForPart);
+ }
+
+ @Test void camberFieldsAreInheritedThroughExtends() {
+  try {
+   var template = new Overrides.Tuning();
+   template.camberFrontDegrees = 3.0; template.camberRearDegrees = -1.5;
+   var child = new Overrides.Tuning(); child.extendsTemplate = "camber-tuned-template";
+   Overrides.setForTest(java.util.Map.of("camber-tuned-template", template), java.util.Map.of("packid:inherits_camber_tuning", child), java.util.Map.of());
+   var resolved = Overrides.resolved("packid:inherits_camber_tuning");
+   assertEquals(3.0, resolved.camberFrontDegrees,
+     "a child entry leaving camberFrontDegrees unset must inherit its template's own value");
+   assertEquals(-1.5, resolved.camberRearDegrees);
+  } finally {
+   Overrides.setForTest(java.util.Map.of(), java.util.Map.of(), java.util.Map.of());
+  }
+ }
 }

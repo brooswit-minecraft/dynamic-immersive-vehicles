@@ -56,6 +56,9 @@ class PhysicsBridgeLiveOverrideApplicationTest {
   fresh.rotorAirDragCoefficient = 0.9;
   // MINECRAFT-533: toeFrontDegrees/toeRearDegrees must go through this same live-mutation path.
   fresh.toeFrontDegrees = 2.5; fresh.toeRearDegrees = -1.5;
+  // MINECRAFT-507: camberFrontDegrees/camberRearDegrees must go through this same live-mutation
+  // path too.
+  fresh.camberFrontDegrees = 4.0; fresh.camberRearDegrees = -2.5;
   // MINECRAFT-532: axleDriveForceSharing must go through this same live-mutation path too.
   fresh.axleDriveForceSharing = true;
   // MINECRAFT-540: ackermannSteering must go through this same live-mutation path too.
@@ -91,6 +94,7 @@ class PhysicsBridgeLiveOverrideApplicationTest {
   assertEquals(1.5, target.fixedWingAngularDampingCoefficientPitch); assertEquals(1.75, target.fixedWingAngularDampingCoefficientRoll); assertEquals(2.25, target.fixedWingAngularDampingCoefficientYaw);
   assertEquals(0.9, target.rotorAirDragCoefficient);
   assertEquals(2.5, target.toeFrontDegrees); assertEquals(-1.5, target.toeRearDegrees);
+  assertEquals(4.0, target.camberFrontDegrees); assertEquals(-2.5, target.camberRearDegrees);
   assertEquals(true, target.axleDriveForceSharing);
   assertEquals(true, target.ackermannSteering);
   assertEquals(2.5, target.longitudinalWaterDragMultiplier); assertEquals(0.4, target.lateralWaterDragMultiplier); assertEquals(3.0, target.verticalWaterDragMultiplier);
@@ -98,7 +102,7 @@ class PhysicsBridgeLiveOverrideApplicationTest {
   assertEquals(1.8, target.suspensionSpringMultiplierFront); assertEquals(0.75, target.suspensionSpringMultiplierRear);
   assertEquals(true, target.gearRatioAware);
   assertEquals(Set.of("suspensionTravel","friction","driveForce","brakeForce","maxSteerDegrees","marineSteerDegrees","lateralGripMultiplier","waterDrag","propellerForce","angularWaterDrag","antiRollStiffness","stallAngleDegrees","liftSlope","controlSurfaceSlope","aileronAuthorityScale","elevatorAuthorityScale","rudderAuthorityScale","brakeBiasFront","driveBiasFront",
-      "cyclicLimitDegrees","cyclicAuthorityScale","yawAuthorityScale","suspensionDampingRatio","parasiticDragMultiplier","oswaldEfficiency","rotorAngularDampingCoefficient","rotorAngularDampingCoefficientPitch","rotorAngularDampingCoefficientRoll","rotorAngularDampingCoefficientYaw","fixedWingAngularDampingCoefficient","fixedWingAngularDampingCoefficientPitch","fixedWingAngularDampingCoefficientRoll","fixedWingAngularDampingCoefficientYaw","rotorAirDragCoefficient","toeFrontDegrees","toeRearDegrees","axleDriveForceSharing","ackermannSteering","gearRatioAware",
+      "cyclicLimitDegrees","cyclicAuthorityScale","yawAuthorityScale","suspensionDampingRatio","parasiticDragMultiplier","oswaldEfficiency","rotorAngularDampingCoefficient","rotorAngularDampingCoefficientPitch","rotorAngularDampingCoefficientRoll","rotorAngularDampingCoefficientYaw","fixedWingAngularDampingCoefficient","fixedWingAngularDampingCoefficientPitch","fixedWingAngularDampingCoefficientRoll","fixedWingAngularDampingCoefficientYaw","rotorAirDragCoefficient","toeFrontDegrees","toeRearDegrees","camberFrontDegrees","camberRearDegrees","axleDriveForceSharing","ackermannSteering","gearRatioAware",
       "longitudinalWaterDragMultiplier","lateralWaterDragMultiplier","verticalWaterDragMultiplier",
       "suspensionDampingRatioFront","suspensionDampingRatioRear","suspensionSpringMultiplierFront","suspensionSpringMultiplierRear"),
     new TreeSet<>(applied));
@@ -223,6 +227,20 @@ class PhysicsBridgeLiveOverrideApplicationTest {
   assertNull(target.toeFrontDegrees, "must revert to unconfigured (null, no toe applied) once the override is removed");
   assertNull(target.toeRearDegrees, "must revert to unconfigured (null, no toe applied) once the override is removed");
   assertTrue(applied.containsAll(List.of("toeFrontDegrees","toeRearDegrees")), "the revert-to-unconfigured must itself be reported as an applied live change");
+ }
+
+ @Test void removingACamberOverrideLiveAppliesBackDownToTheUnconfiguredNullNoOp() {
+  // MINECRAFT-507: same "no FALLBACK entry" shape as toeFrontDegrees/toeRearDegrees above - an
+  // operator who removes a previously-configured camber entry must see the live vehicle actually
+  // go back to null (no camber grip reduction applied), not get stuck at its last explicit value.
+  var target = Overrides.defaultTuning();
+  target.camberFrontDegrees = 5.0; target.camberRearDegrees = -3.0;
+  var fresh = Overrides.defaultTuning(); // no override at all -> stays null, same as unconfigured
+  List<String> applied = new ArrayList<>();
+  PhysicsBridge.applyLiveSafeFields(target, fresh, applied);
+  assertNull(target.camberFrontDegrees, "must revert to unconfigured (null, no camber grip reduction) once the override is removed");
+  assertNull(target.camberRearDegrees, "must revert to unconfigured (null, no camber grip reduction) once the override is removed");
+  assertTrue(applied.containsAll(List.of("camberFrontDegrees","camberRearDegrees")), "the revert-to-unconfigured must itself be reported as an applied live change");
  }
 
  @Test void removingAnAckermannSteeringOverrideLiveAppliesBackDownToOffDefault() {

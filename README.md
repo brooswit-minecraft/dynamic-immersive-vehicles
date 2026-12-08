@@ -721,6 +721,36 @@ distinction that isn't there" reason. See
 [`AxleToeDistribution`](src/main/java/io/github/brooswitminecraft/div/AxleToeDistribution.java)
 for the implementation.
 
+`camberFrontDegrees`/`camberRearDegrees` (MINECRAFT-507, optional, degrees,
+`-10` to `10`) set a static camber angle for the geometric front/rear axle
+group respectively - same axle grouping as `toeFrontDegrees`/`toeRearDegrees`
+above. Unlike toe, camber is **not** mirrored left/right: a configured
+axle's angle applies the exact same lateral-grip multiplier,
+`cos(radians(angle))`, to both wheels on that axle. A positive or negative
+value of the same magnitude produces the exact same (reduced) grip - this
+class takes no position on which sign means "leaning in" vs "leaning out",
+that convention is left to the operator/pack author. For example,
+`camberFrontDegrees: 5.0` multiplies the front axle's own lateral grip
+ratio by `cos(5deg) ≈ 0.9962` (roughly a 0.4% lateral grip reduction);
+`camberFrontDegrees: 10.0` (the bound) multiplies it by `cos(10deg) ≈
+0.9848` (roughly 1.5%). This composes MULTIPLICATIVELY with
+`lateralGripMultiplier` (and any part-level `lateralGripMultiplier`
+override) - both feed the same per-wheel lateral grip budget
+`MultiContactFrictionSolver.solveFriction` already consumes, never a second
+independent friction system. This is a deliberately SIMPLIFIED, STATIC
+model: a fixed `cos(angle)` grip reduction for the whole tick, identical on
+both sides of a given axle - it is **not** a dynamic camber-gain-under-load
+model (real camber gain/loss from suspension travel, body roll, or load
+transfer is not modeled at all), and it is **not** a visual change (no
+wheel mesh is ever leaned to reflect this value). Leaving either field
+unset is a strict no-op for that axle: it keeps the exact pre-ticket 1.0
+(no grip change) multiplier. A layout with no geometrically-distinguishable
+rear axle (same ambiguous case `toeFrontDegrees`/`toeRearDegrees` fall back
+on) ignores whatever camber is configured and applies none, for the same
+"don't fabricate an axle distinction that isn't there" reason. See
+[`AxleCamberDistribution`](src/main/java/io/github/brooswitminecraft/div/AxleCamberDistribution.java)
+for the implementation.
+
 `massKg` is optional; omit it to use IV's calculated vehicle mass. The seven
 fields above a boat/pontoon hull specifically uses - `hullFillFactor` (the
 fraction of the chassis bounding-box volume the hull actually displaces when
@@ -938,7 +968,7 @@ re-reads every tick: `suspensionTravel`, `friction`, `driveForce`,
 `yawAuthorityScale`, `rotorAngularDampingCoefficient`, `rotorAirDragCoefficient`, `brakeBiasFront`, `driveBiasFront`, `suspensionDampingRatio`,
 `suspensionSpringMultiplier`, `longitudinalWaterDragMultiplier`, `lateralWaterDragMultiplier`,
 `verticalWaterDragMultiplier`, `parasiticDragMultiplier`, `oswaldEfficiency`, `fixedWingAngularDampingCoefficient`, `toeFrontDegrees`,
-`toeRearDegrees`, `axleDriveForceSharing`, `suspensionSpringMultiplierFront`,
+`toeRearDegrees`, `camberFrontDegrees`, `camberRearDegrees`, `axleDriveForceSharing`, `suspensionSpringMultiplierFront`,
 `suspensionSpringMultiplierRear`, `suspensionDampingRatioFront`, `suspensionDampingRatioRear`,
 `suspensionDampingRatioCompression`, `suspensionDampingRatioRebound`.
 Fields baked in at vehicle construction - `massKg`,

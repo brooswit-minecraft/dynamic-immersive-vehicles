@@ -615,6 +615,11 @@ public final class PhysicsBridge {
   // brakeBiasFront/driveBiasFront above - no respawn needed for either field.
   if (!java.util.Objects.equals(target.toeFrontDegrees, fresh.toeFrontDegrees)) { target.toeFrontDegrees = fresh.toeFrontDegrees; appliedOut.add("toeFrontDegrees"); }
   if (!java.util.Objects.equals(target.toeRearDegrees, fresh.toeRearDegrees)) { target.toeRearDegrees = fresh.toeRearDegrees; appliedOut.add("toeRearDegrees"); }
+  // MINECRAFT-507: stepGround reads tuning.camberFrontDegrees/camberRearDegrees fresh every tick
+  // via AxleCamberDistribution.gripMultipliers, same "no separate cached field" shape as
+  // toeFrontDegrees/toeRearDegrees immediately above - no respawn needed for either field.
+  if (!java.util.Objects.equals(target.camberFrontDegrees, fresh.camberFrontDegrees)) { target.camberFrontDegrees = fresh.camberFrontDegrees; appliedOut.add("camberFrontDegrees"); }
+  if (!java.util.Objects.equals(target.camberRearDegrees, fresh.camberRearDegrees)) { target.camberRearDegrees = fresh.camberRearDegrees; appliedOut.add("camberRearDegrees"); }
   // MINECRAFT-532: stepGround reads tuning.axleDriveForceSharing fresh every tick via
   // AxleDriveForceSharing#shareRatios, same "no separate cached field" shape as driveBiasFront.
   if (!java.util.Objects.equals(target.axleDriveForceSharing, fresh.axleDriveForceSharing)) { target.axleDriveForceSharing = fresh.axleDriveForceSharing; appliedOut.add("axleDriveForceSharing"); }
@@ -3244,6 +3249,12 @@ public final class PhysicsBridge {
    // convention. Unset tuning.toeFrontDegrees/toeRearDegrees (both null) reproduces the exact
    // pre-ticket all-zero offset.
    double[] toeRadians=AxleToeDistribution.toeRadians(loadShareX,loadShareZ,tuning.toeFrontDegrees,tuning.toeRearDegrees);
+   // MINECRAFT-507: each wheel's own static CAMBER lateral-grip multiplier, from the same
+   // loadShareZ anchor positions used for the load/brake/drive/toe shares above - see
+   // AxleCamberDistribution's own doc for the front/rear axle grouping and the (deliberately
+   // uniform, not mirrored) per-axle application. Unset tuning.camberFrontDegrees/
+   // camberRearDegrees (both null) reproduces the exact pre-ticket 1.0 (no grip change) no-op.
+   double[] axleCamberGripMultipliers=AxleCamberDistribution.gripMultipliers(loadShareZ,tuning.camberFrontDegrees,tuning.camberRearDegrees);
    // MINECRAFT-540: the existing uniform steer angle (radians) every turnsWithSteer wheel used
    // pre-ticket, unchanged - still the fallback value below whenever Ackermann is disabled or
    // the layout is ambiguous, and still the SAME input AckermannSteeringDistribution redistributes
@@ -3682,7 +3693,14 @@ public final class PhysicsBridge {
     // friction - IS a separate baseline parameter solveFriction multiplies per-contact INSIDE the
     // solver; see FrictionContact.lateralGripOverrideRatio's own doc). tuning.lateralGripMultiplier
     // is always > 0 (Tuning.validate()'s own bound), so this division never degenerates.
-    double tireLateralGripRatio = tirePartLateralGripMultiplier(tireKey, tuning.lateralGripMultiplier)/tuning.lateralGripMultiplier;
+    // MINECRAFT-507: this wheel's own static-camber lateral-grip multiplier (1.0, an exact no-op,
+    // whenever camberFrontDegrees/camberRearDegrees are both unset or this wheel's own axle is
+    // unconfigured/ambiguous - see AxleCamberDistribution's own doc) folded in as a further
+    // multiplicative factor on the SAME ratio tirePartLateralGripMultiplier above already
+    // contributes to - both compose into the one lateral grip budget solveFriction consumes,
+    // never two independent friction systems.
+    double tireLateralGripRatio = (tirePartLateralGripMultiplier(tireKey, tuning.lateralGripMultiplier)/tuning.lateralGripMultiplier)
+      * axleCamberGripMultipliers[h.wheelIndex()];
     return new io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.FrictionContact(
      new Vector3d(h.point()).add(predictorLeverArmCorrection),h.forward(),h.right(),h.normal(),h.skidSteerMultiplier(),
      h.surface().frictionMultiplier()*tireGripRatio,h.surface().rollingResistanceMultiplier()*tireRollingResistance,wheelBrakeMagnitude,h.driveShareRatio(),tireLateralGripRatio);
