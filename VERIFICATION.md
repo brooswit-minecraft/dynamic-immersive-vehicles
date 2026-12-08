@@ -16970,3 +16970,90 @@ brand-new networking payload is a bigger ask than auditing + designing; flagging
 scope boundary for the parent rather than deciding it unilaterally. No merge/Done transition made
 or implied. No client-sync protocol code added in this round - PR #57 remains audit/regression-
 test/checklist only, as characterized by 57745.
+
+## 2026-12-08 — Per Wroosbit's review 57763: the fallback-only payload actually implemented
+
+### What changed
+
+Per 57763's required revision ("implement payload/registration/emission/client clear with
+no-boot codec/orchestration coverage... including clear-before-later-reconnect"), the design
+proposed in the entry above is now real code, not a proposal:
+
+- **`StaleAttachmentClearPayload`** (`playToClient`, same registration convention as
+  `WheelAuxPayload`): carries `towedVehicleUuid` (to resolve the client's local target) AND
+  `towingVehicleUuidAtFallback` - a strengthening beyond the original proposal, added specifically
+  to address 57763's "stale-vehicle cases" and the "clear-before-later-reconnect" scenario: the
+  client only applies the clear if its OWN CURRENT local connection's towing-vehicle identity
+  matches what the server captured at the moment the fallback fired. This is a per-message
+  structural check against CURRENT state, never a stored value compared across messages - it adds
+  no ledger and carries none of the rejected design's replay risk (both counterexamples at
+  54979/55020 exploited a STORED comparison, not a live one).
+- **`PhysicsBridge.resolveTrackingEntity(EntityVehicleF_Physics)`**: re-added (it was removed in
+  98c41cc for having no caller left) - unchanged from the 54998 round's own resolution
+  (`InterfaceInterface.toExternal`), just re-typed against the already-imported
+  `EntityVehicleF_Physics` instead of `AEntityB_Existing` to avoid a new import.
+- **The real fallback `clearConnection` emission site**: sends the new payload to
+  `resolveTrackingEntity(v)`'s own trackers, captured BEFORE `v.towedByConnection` is nulled -
+  same ordering discipline the existing diagnostic observation already used. The unconditional
+  warning log's own wording is corrected: it no longer claims "NO client notification packet
+  sent" (that claim is now false), only that the notification was sent, not that it is
+  received/applied/sufficient.
+- **`StaleAttachmentClearHandler`** (new, `div.client` package, plain static methods - no
+  `@EventBusSubscriber`, nothing to subscribe to): resolves the client's own locally-rendered
+  vehicle by UUID (the EXACT same lookup the removed `ClientTowingConnectionTracker` used -
+  preserved in git history at `98c41cc1d3fdde9a8ea6ef26f7b1a8506f59be5e^` - deliberately copied
+  rather than reinvented, including its own "never fall back to PhysicsBridge's registry"
+  discipline for the integrated-singleplayer-world hazard), then runs the EXISTING, already
+  pure-tested `PhysicsBridge.fallbackClearConnection(V, FallbackClearOps)` orchestration against a
+  client-local adapter - the same four steps the server's own fallback adapter already uses, now
+  made `public` for this cross-package reuse.
+- **`FallbackClearOps`/`fallbackClearConnection`**: both made `public` (were package-private) -
+  the only visibility change to existing code; no behavior change.
+
+### No-boot test coverage (Wroosbit's own explicit ask)
+
+- **`StaleAttachmentClearHandlerTest`** (new, `div.client` test package): 4 tests against the
+  extracted pure decision `shouldApplyStaleAttachmentClear(localTowingVehicleUuid,
+  notifiedTowingVehicleUuid)` - matches when equal, does not apply when the client has no local
+  connection at all, explicitly covers **clear-before-later-reconnect** (a newer local connection
+  to a DIFFERENT towing vehicle must NOT be torn down by a stale notification for the old one),
+  and confirms the match is by `UUID.equals` value, not reference identity. No
+  `EntityVehicleF_Physics`/`Minecraft`/`ClientLevel` construction anywhere in this file.
+- **`StaleAttachmentClearPayloadTest`** (new, `div` test package): a real `StreamCodec`
+  encode/decode round trip through an actual `Unpooled.buffer()`-backed `RegistryFriendlyByteBuf`
+  (constructed with a `null` `RegistryAccess` - `UUIDUtil.STREAM_CODEC` never dereferences it, so
+  this never touches any Minecraft registry bootstrap), confirming both UUIDs and record equality
+  survive; plus a trivial check that the payload's `ResourceLocation` is what the client-side
+  registration in `DynamicImmersiveVehicles.java` actually expects.
+- `findClientTrackedVehicleByUuid` itself is NOT unit-tested - it needs a live
+  `Minecraft`/`ClientLevel` instance, the same native-run territory this investigation has
+  consistently treated `resolveTrackingEntity`'s own client-side mirror as (the removed
+  `ClientTowingConnectionTracker` never unit-tested its own copy of this method either, for the
+  same reason).
+
+### Test receipt
+
+Full suite: **1205 tests** (1199 + 6 new: 4 `StaleAttachmentClearHandlerTest`, 2
+`StaleAttachmentClearPayloadTest`), 0 failures, 0 errors. `compileJava` clean (one real compile
+error caught and fixed before this receipt: `ByteBufCodecs.UUID_CODEC` does not exist in this
+NeoForge version - replaced with `net.minecraft.core.UUIDUtil.STREAM_CODEC.cast()`, confirmed
+against the actual decompiled source, not guessed).
+
+### Checklist correction (57763's second required item)
+
+`docs/boat-trailer-reconnect-checklist.md` updated: the relog/render-distance recovery is no
+longer stated as the only path - it is now framed as a manual FALLBACK, with the automatic
+correction (this round's own payload) stated explicitly as an UNVERIFIED expectation Tayne is
+asked to confirm or refute live, not an already-established fact. Tayne is asked to report
+explicitly whether the automatic correction worked, since that is the first live evidence this
+fix would have.
+
+### Disposition
+
+Implements the design proposed in the entry above, with one addition (the towing-vehicle-identity
+field) made specifically to give 57763's "stale-vehicle cases"/"clear-before-later-reconnect"
+concern a concrete, tested answer rather than relying on packet-ordering reasoning alone. No live
+NeoForge run performed - everything here is no-boot unit coverage plus a real compile, consistent
+with the sprint brief's "no new automated Minecraft boots" bound. Native/live verification is
+Tayne's own focused playtest, per the checklist. No merge/Done transition made or implied; still
+awaiting re-review of this exact head.

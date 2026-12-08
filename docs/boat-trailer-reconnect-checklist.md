@@ -4,9 +4,14 @@ Context: MINECRAFT-547. The dead-handle crash on towing-vehicle replacement is
 already fixed and shipped (`PhysicsBridge.activeOrReclaimStale`, in `main`).
 What remains open is a client-sync gap: in one specific, narrow case, a
 reconnect can leave a tracking client's own local attachment state
-(`towedByConnection`/`towingConnections`/parking brake) stale, with no
-automatic correction. See `VERIFICATION.md`, "M547 client-sync gap" for the
-full code-level trace; this is the short, practical version for playtesting.
+(`towedByConnection`/`towingConnections`/parking brake) stale. A bounded fix
+(`StaleAttachmentClearPayload`) now sends an explicit notification on this
+exact path - but it has NOT been validated live yet (no automated Minecraft
+boot can verify real packet delivery; see VERIFICATION.md). Your playtest is
+the first real confirmation this correction actually reaches a live client,
+not just that it compiles and passes no-boot unit coverage. See
+`VERIFICATION.md`, "M547 client-sync gap" for the full code-level trace; this
+is the short, practical version for playtesting.
 
 ## When this can happen
 
@@ -34,14 +39,25 @@ the fallback fires:
 
 ## How to confirm and clear it manually
 
-1. Have the affected player re-enter render distance of the towed vehicle
-   (leave and come back), or relog. Both force a fresh state send and clear
-   the stale local copy - there's no in-place "nudge" needed.
-2. If that's inconvenient mid-session, having the player open and close the
-   world's pause menu does **not** help; a render-distance change or relog is
-   required because this is a one-time sync model, not a periodic one.
-3. Server-side state is correct throughout - this is a display/interaction
-   bug, not a physics or save-data bug. No server restart is needed.
+**Validation expectation (please confirm or refute, don't assume):** the
+affected client's own state should now correct itself automatically, within
+about a tick or two of the fallback firing, with no action needed from the
+player - that is what `StaleAttachmentClearPayload` is supposed to do. This
+has only been checked at the source/unit level, never against a real running
+client. If you see the symptoms above and they clear on their own almost
+immediately, that's the fix working as intended - please report that
+explicitly, it's the first live confirmation we'd have. If the symptoms
+persist, use the manual fallback below and report that the automatic
+correction did NOT happen - that's the more important finding.
+
+1. **Automatic (expected, unverified):** do nothing for a couple of seconds
+   and see whether the towed vehicle's state corrects itself on its own.
+2. **Manual fallback, if (1) doesn't resolve it:** have the affected player
+   re-enter render distance of the towed vehicle (leave and come back), or
+   relog. Both force a fresh state send and clear the stale local copy.
+3. Server-side state is correct throughout either way - this is a
+   display/interaction bug, not a physics or save-data bug. No server
+   restart is needed.
 
 ## What NOT to do
 
