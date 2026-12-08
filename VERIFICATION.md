@@ -16873,3 +16873,100 @@ the fallback's equivalence-not-fresh-run basis, the open M547 client-sync item) 
 than implied resolved. No merge/Done claimed here. PR #39 is being marked ready for review and
 MINECRAFT-545 moved to In Review as the next step, per John's explicit direction — not implying
 acceptance or approval, which remains the reviewer's own determination.
+
+## 2026-12-08 — Per John's 57711/57745: audit confirms the gap, a smaller, non-stateful design proposed
+
+### Audit (57711): confirming the exact pickup, not duplicating the shipped guard
+
+Re-confirmed against current `main` (`9089369`): `PhysicsBridge.activeOrReclaimStale` (the
+dead-handle NPE guard) is already shipped from PR #39 - this round does not touch or duplicate
+it. Re-confirmed the client-sync gap is unchanged from the "M547 client-sync gap" entry above: a
+repo-wide grep for `ConnectionGenerationPayload`, `ClientTowingConnectionTracker`, and
+`shouldBindAnnouncedGeneration` still returns nothing (removed by `98c41cc`, not merely
+disabled). The one remaining hole is still exactly as documented: `PhysicsBridge`'s fallback
+`clearConnection` (the missing-index path) has no supported way to notify any already-tracking
+client, while the ordinary connect/disconnect path is unaffected and already syncs correctly via
+MTS's own `PacketEntityTowingChange`. PR #57 (this round's own) adds a fast, no-boot regression
+test pinning that exact seam shape and a manual playtest checklist for Tayne - evidence and
+process, not a reconnect fix, per 57745's own correct characterization.
+
+### Why the rejected protocol is not being revived, and what's actually different about this one
+
+John's 57745: "identify the smallest supported way to clear stale attachment state... or document
+the exact upstream limitation and a safe next design... Do not revive the rejected token protocol
+as-is." The rejected design (54974-55033 above) needed a generation/binding ledger because it
+tried to solve a HARDER problem than the one actually open here: announcing EXISTING connections
+to clients that start tracking AFTER the connection already formed (`StartTracking`), which
+requires deciding, after the fact, whether a later announcement/disconnect pair still refers to
+the SAME object a client already bound - exactly the scalar-comparison-as-identity flaw both
+counterexamples (54979/55020 above) exploited.
+
+The actual open gap does not need that. It needs exactly one thing: when the server's own
+fallback fires (synchronously, at a known point in server tick order), tell clients ALREADY
+tracking that vehicle AT THAT MOMENT to run the same cleanup the client-side replay of a normal
+disconnect packet already runs. No announcement direction, no ledger, no generation number, no
+binding predicate, and nothing stored on either side between send and receipt - the proposal
+below is strictly a subset of the rejected design with every stateful piece removed, not a
+smaller version of the same mechanism.
+
+### Proposed design (NOT YET IMPLEMENTED - for review)
+
+- **Payload**: a new DIV-owned `CustomPacketPayload` (`playToClient`, same registration
+  convention as `WheelAuxPayload`), carrying only the towed vehicle's own UUID. No generation
+  field, no identity tuple, no `disconnected` flag - this payload only ever means one thing.
+- **Emission point**: inside the real fallback `clearConnection` adapter (`PhysicsBridge.java`,
+  the exact call site the existing unconditional warning log already sits at), captured BEFORE
+  `v.towedByConnection` is nulled - same ordering discipline already established there.
+- **Recipient routing**: `PhysicsBridge.resolveTrackingEntity(AEntityB_Existing)` ->
+  `PacketDistributor.sendToPlayersTrackingEntity` - both already resolved and wired as real,
+  working mechanisms in the 54998 round above (`InterfaceInterface.toExternal`, a genuinely
+  public, already-shipped MTS method); nothing new needed on this side.
+- **Client handling**: on receipt, resolve the LOCAL vehicle by UUID in the client's OWN
+  `BodyRegistry` (the same `findActiveVehicleByUuid`-shaped lookup the removed design already
+  used, client and server registries confirmed to never cross the network boundary) and
+  unconditionally run the client's own local equivalent of `fallbackClearConnection`'s four steps
+  (reset towing/reset towed/parking brake/clear) - the SAME pure, already-tested orchestration
+  `PhysicsBridge.fallbackClearConnection(V, FallbackClearOps)` already provides, wired to a
+  client-side `FallbackClearOps` adapter instead of the server-side one. No comparison against any
+  stored value - "a notification for vehicle X arrived" is itself sufficient reason to clear X's
+  local state, exactly as a normal disconnect packet's own client replay already behaves
+  unconditionally.
+- **Why no generation/binding check is needed here, specifically**: this proposal never
+  announces anything to a NEWLY-tracking client about a PRE-EXISTING connection - that is the one
+  feature the rejected design needed a ledger for, and this proposal drops it entirely (a client
+  that starts tracking a vehicle after the fallback already fired simply sees no connection, which
+  is already correct and requires no catch-up message). The only message this proposal ever sends
+  is a one-way, fire-once, apply-once "clear this vehicle now" to CURRENTLY-tracking clients, sent
+  synchronously at a point in server tick order that - like the existing, already-trusted normal
+  disconnect packet - is guaranteed to arrive before any LATER packet to the same client over the
+  same connection (ordered delivery is a property of the underlying channel, not something this
+  design asserts or depends on being newly true). Both 54979/55020 counterexamples depended on a
+  client comparing a REPLAYED or OUT-OF-ORDER scalar against stored state; there is no stored
+  state here to compare against, and nothing is ever replayed - each message is applied exactly
+  once, the instant it arrives, with no retry/re-announce queue of any kind (unlike the removed
+  `PendingTrackerAnnounce` mechanism, which existed only to serve the now-dropped announce-to-new-
+  trackers feature).
+- **Open questions, named rather than decided**: (1) whether a client applying this cleanup for a
+  vehicle it currently has NO local connection for at all should be a safe no-op (yes, by
+  construction - the client-side `FallbackClearOps` adapter's own steps are only reached by a
+  caller that already confirmed `hasConnection`, mirroring the server-side orchestration's own
+  guard) or needs an explicit guard restated on the client side; (2) whether this warrants its own
+  focused unit test file or belongs in `PhysicsBridgeClassificationTest.java` alongside the
+  existing fallback-ordering tests; (3) whether `Dist.CLIENT`-side registration should live in a
+  new small class (mirroring the removed `ClientTowingConnectionTracker`'s own registration
+  pattern, structurally much smaller since it no longer needs a ledger/`LevelEvent.Unload`
+  subscription) or inline in `DynamicImmersiveVehicles.java` next to `WheelAuxPayload`'s own
+  registration.
+
+### Disposition
+
+Per 57745's own framing, this entry documents the design rather than implementing it: the actual
+packet/mixin/registration code needs a live NeoForge environment to verify (StreamCodec
+round-trip, `Dist.CLIENT` registration, actual packet delivery) that this investigation has
+consistently treated as requiring a real native run, not a claim this round can make solely from
+reading source. Per the sprint brief's own standing bound ("no repeated native diagnostic boots" /
+"no new automated Minecraft boots"), implementing and then asking for a native boot to verify a
+brand-new networking payload is a bigger ask than auditing + designing; flagging this precise
+scope boundary for the parent rather than deciding it unilaterally. No merge/Done transition made
+or implied. No client-sync protocol code added in this round - PR #57 remains audit/regression-
+test/checklist only, as characterized by 57745.
