@@ -24,6 +24,9 @@ public final class DynamicImmersiveVehicles {
   modEventBus.addListener((RegisterPayloadHandlersEvent event) -> {
    var registrar = event.registrar("1");
    registrar.playToServer(WheelAuxPayload.TYPE, WheelAuxPayload.STREAM_CODEC, WheelAuxPayload::handle);
+   // MINECRAFT-547: the fallback-only stale-attachment-clear notification - see
+   // StaleAttachmentClearPayload's own doc. Server to client, unlike WheelAuxPayload above.
+   registrar.playToClient(StaleAttachmentClearPayload.TYPE, StaleAttachmentClearPayload.STREAM_CODEC, StaleAttachmentClearPayload::handle);
   });
   // MINECRAFT-545/547 (John's comments 54727/54730/54742): orphan-connection release runs on
   // ServerTickEvent.Pre - fires at the HEAD of MinecraftServer#tickServer, before THIS tick's

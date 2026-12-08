@@ -1720,7 +1720,10 @@ public final class PhysicsBridge {
   * safe to pass to the real {@code disconnectTrailer(int)} - {@code List.remove(int)} throws for
   * a negative index, and {@code indexOf} returns {@code -1} when the connection is not actually
   * present in the parent's own list. */
- static boolean canSafelyDisconnectAtIndex(int index) {
+ // MINECRAFT-547: made public - the client-side StaleAttachmentClearHandler (div.client) now
+ // reuses this exact predicate for its own index-vs-fallback dispatch, rather than duplicating
+ // the ">= 0" check.
+ public static boolean canSafelyDisconnectAtIndex(int index) {
   return index >= 0;
  }
  /** The real collect-then-dispatch orchestration {@link #cleanup}'s own sweep calls -
@@ -1779,7 +1782,10 @@ public final class PhysicsBridge {
   * adapter's own implementations of each method are single trivial lines (one real MTS call
   * each), correctness of which is checked by inspection, the same as every other adapter method
   * in this class (e.g. {@link OrphanedConnectionOps#disconnectAtIndex}). */
- interface FallbackClearOps<V> {
+ // MINECRAFT-547: made public - the client-side StaleAttachmentClearHandler (a different
+ // package, div.client) now reuses this exact seam/orchestration for its own local adapter,
+ // rather than duplicating the ordering.
+ public interface FallbackClearOps<V> {
   /** The towing vehicle's own {@code resetAllVariables()} - must be called before {@link
    * #clearConnection}, which nulls the field this reads through. */
   void resetTowingVariables(V v);
@@ -1793,8 +1799,9 @@ public final class PhysicsBridge {
  }
 
  /** The pure, generic ordering the missing-index fallback must follow - see {@link
-  * FallbackClearOps}'s own doc for why this is its own seam. */
- static <V> void fallbackClearConnection(V v, FallbackClearOps<V> ops) {
+  * FallbackClearOps}'s own doc for why this is its own seam. Public for the same cross-package
+  * reuse reason as {@link FallbackClearOps} itself (MINECRAFT-547). */
+ public static <V> void fallbackClearConnection(V v, FallbackClearOps<V> ops) {
   ops.resetTowingVariables(v);
   ops.resetTowedVariables(v);
   ops.engageParkingBrake(v);
@@ -1948,16 +1955,32 @@ public final class PhysicsBridge {
       // Narrowed to state only what is actually confirmed: the server-side clear happened with
       // no notification sent, full stop, with no speculation about if/when/how any affected
       // client's own state is ever corrected.
+      // MINECRAFT-547 (John's 57711/57745/57758, Wroosbit's review 57763): corrected again - a
+      // DIV-owned notification IS now sent on this exact path (StaleAttachmentClearPayload,
+      // below), so this log no longer claims "NO client notification packet sent". It still
+      // does NOT claim the notification is received/applied/sufficient - only that it was sent;
+      // this is still log-only operational visibility, not a substitute for the real evidence a
+      // native run/playtest would provide.
       com.mojang.logging.LogUtils.getLogger().warn(
         "[DIV] missing-index fallback fired for towed vehicle " + v.uniqueUUID + " - this vehicle's own towing connection was cleared"
-          + " server-side with NO client notification packet sent (none of MTS's existing client-sync mechanisms is supported for this"
-          + " exact case - see MINECRAFT-547). Whether, or how, any client already tracking this vehicle ever has its own local state"
-          + " corrected is NOT established by this log line alone.");
+          + " server-side; a StaleAttachmentClearPayload notification was sent to its current trackers (see MINECRAFT-547) because"
+          + " none of MTS's existing client-sync mechanisms is supported for this exact case. Whether, or how, any affected client's own"
+          + " local state is actually corrected by that packet is NOT established by this log line alone.");
       // 54862/54870: the real, direct, bounded observation - a complete no-op unless a caller
       // has explicitly registered for this exact vehicle UUID, and only counts a match if the
       // connection object captured here is reference-identical to what that caller registered.
       // Captured BEFORE nulling - the field this reads would otherwise already be gone.
       recordFallbackClearConnectionObservation(v.uniqueUUID, v.towedByConnection);
+      // MINECRAFT-547: the one-way, stateless fallback notification (see
+      // StaleAttachmentClearPayload's own doc for why this does not revive the rejected
+      // generation/token protocol) - sent to exactly the recipients MTS's own normal disconnect
+      // packet would have reached, captured BEFORE nulling for the same reason the observation
+      // above is.
+      var recipient = resolveTrackingEntity(v);
+      if (recipient != null) {
+       net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntity(recipient,
+         new StaleAttachmentClearPayload(v.uniqueUUID, v.towedByConnection.towingVehicle.uniqueUUID));
+      }
       v.towedByConnection = null;
      }
     });
@@ -2005,6 +2028,19 @@ public final class PhysicsBridge {
   * running, and only the FIRST exception encountered across the WHOLE method is reported, after
   * every step has been attempted - not swallowed, not allowed to block unrelated progress.
   */
+ /**
+  * MINECRAFT-547: the recipient-targeting helper re-added for the fallback-only
+  * StaleAttachmentClearPayload notification (see its own doc, and VERIFICATION.md's "Per John's
+  * 57711/57745" entry for why this is a much smaller re-use of the 54998 round's own resolution
+  * than the rejected generation/token protocol needed). Unchanged from that round:
+  * {@code InterfaceInterface.toExternal} is a genuinely public, already-shipped MTS method that
+  * enumerates every currently-loaded {@code BuilderEntityExisting} in the entity's own world and
+  * returns the one whose {@code entity} field matches via reference equality - a bounded,
+  * same-world lookup, never a cross-network operation.
+  */
+ static net.minecraft.world.entity.Entity resolveTrackingEntity(EntityVehicleF_Physics entity) {
+  return mcinterface1211.InterfaceInterface.toExternal(entity);
+ }
  public static void cleanup() {
   removeIndependentResources(
     new java.util.function.BooleanSupplier[]{ () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true },

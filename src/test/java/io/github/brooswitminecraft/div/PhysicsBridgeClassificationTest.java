@@ -535,6 +535,26 @@ class PhysicsBridgeClassificationTest {
   assertEquals(java.util.List.of("resetTowing", "resetTowed", "brake", "clear"), c.callOrder);
  }
 
+ // MINECRAFT-547 (John's comment 57711 - "audit current main for the bounded remaining gap"):
+ // pins the CURRENT, confirmed-still-open boundary of the fallback-path client-notification gap
+ // (VERIFICATION.md "M547 client-sync gap"), rather than re-asserting the already-covered step
+ // ORDER above. FallbackClearOps is the complete, exhaustive seam the real adapter is wired
+ // through (PhysicsBridge.java's own fallbackClearConnection(EntityVehicleF_Physics) doc comment,
+ // comment 54966/55033): exactly four steps, reset-towing/reset-towed/brake/clear, and NONE of
+ // them notifies any client - the generation/binding protocol that would have added a fifth,
+ // notify-capable step was deliberately removed (98c41cc) pending a reviewed design, not merely
+ // disabled. This test fails on its own, with no native boot, the moment a notify seam is added
+ // here without this comment and the Jira ticket also being updated - it exists to make that
+ // addition a deliberate, reviewed act rather than an incidental one.
+ @Test void fallbackClearOpsHasNoClientNotificationSeamYet() {
+  var methodNames = java.util.Arrays.stream(PhysicsBridge.FallbackClearOps.class.getDeclaredMethods())
+    .map(java.lang.reflect.Method::getName)
+    .collect(java.util.stream.Collectors.toSet());
+  assertEquals(Set.of("resetTowingVariables", "resetTowedVariables", "engageParkingBrake", "clearConnection"), methodNames,
+    "FallbackClearOps gained or lost a step - if this added a client-notification seam, MINECRAFT-547's "
+      + "VERIFICATION.md \"M547 client-sync gap\" section and this test both need a deliberate update, not a silent pass");
+ }
+
  // MINECRAFT-545/547 (John's comments 54862/54870): pure coverage of the bounded, opt-in
  // fallback-observer API - PhysicsBridge.registerFallbackObserver/recordFallbackClearConnectionObservation/
  // unregisterFallbackObserver. Plain UUIDs and Object references throughout - no MTS dependency.
