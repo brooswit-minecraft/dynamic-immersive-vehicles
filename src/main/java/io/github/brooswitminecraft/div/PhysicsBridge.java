@@ -1709,7 +1709,10 @@ public final class PhysicsBridge {
   * safe to pass to the real {@code disconnectTrailer(int)} - {@code List.remove(int)} throws for
   * a negative index, and {@code indexOf} returns {@code -1} when the connection is not actually
   * present in the parent's own list. */
- static boolean canSafelyDisconnectAtIndex(int index) {
+ // MINECRAFT-547: made public - the client-side StaleAttachmentClearHandler (div.client) now
+ // reuses this exact predicate for its own index-vs-fallback dispatch, rather than duplicating
+ // the ">= 0" check.
+ public static boolean canSafelyDisconnectAtIndex(int index) {
   return index >= 0;
  }
  /** The real collect-then-dispatch orchestration {@link #cleanup}'s own sweep calls -

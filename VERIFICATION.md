@@ -17057,3 +17057,58 @@ NeoForge run performed - everything here is no-boot unit coverage plus a real co
 with the sprint brief's "no new automated Minecraft boots" bound. Native/live verification is
 Tayne's own focused playtest, per the checklist. No merge/Done transition made or implied; still
 awaiting re-review of this exact head.
+
+## 2026-12-08 — Per Wroosbit's review 57787: real two-sided clear, not a reimplemented disconnect
+
+### The showstopper, and why it was real
+
+57787: `StaleAttachmentClearHandler`'s own `clearConnection` only nulled `v.towedByConnection` -
+it never removed that connection from `v.towedByConnection.towingVehicle.towingConnections` or
+released the connection-group indexes. Confirmed against MTS 24.0.0's own decompiled
+`disconnectTrailer(int)`: the real method removes the parent-list entry, releases group indexes,
+resets both sides, engages the parking brake, and nulls the child pointer - `clearConnection`
+alone reproduced only the last three of those five effects. The asymmetry that makes this matter:
+the SERVER's own fallback mirror is correct to skip parent-list removal, because by construction
+the connection is ALREADY missing from the server's own list (that is what makes it a fallback
+case at all) - but the CLIENT independently still has the ordinary CONNECT packet's own
+untouched state, so its own parent-list entry is very likely still present and must actually be
+removed, not left as a ghost.
+
+### The fix
+
+`StaleAttachmentClearHandler.handle` now computes the client's own local index
+(`v.towedByConnection.towingVehicle.towingConnections.indexOf(v.towedByConnection)`) and, via a
+new generic `ClearDispatchOps`/`applyClearDispatch` seam (mirroring
+`PhysicsBridge.OrphanedConnectionOps`'s own existing disconnectAtIndex/fallbackClearConnection
+split, reusing its exact `canSafelyDisconnectAtIndex` predicate rather than duplicating it), calls
+the REAL `disconnectTrailer(index)` when that index is present - the full, real two-sided clear,
+not DIV's own reimplementation of it. The narrower 4-step `FallbackClearOps` mirror is retained
+ONLY for the case the client's own index is ALSO missing, for parity with the server's own
+documented limitation in that specific case. `PhysicsBridge.canSafelyDisconnectAtIndex` made
+`public` for this cross-package reuse (no behavior change).
+
+### No-boot coverage added (57787's own explicit list)
+
+- `usesRealDisconnectAtIndexWhenClientIndexIsPresent`/`usesFallbackClearConnectionWhenClientIndexIsMissing`:
+  pure dispatch coverage against a plain fake, confirming which branch runs for each case -
+  "complete two-sided clear" (index path chosen, not the narrower mirror) and "missing-index
+  fallback" both directly exercised.
+- `secondDeliveryOfTheSameNotificationIsANoOpOnceAlreadyCleared`: named explicitly for 57787's own
+  wording - after either dispatch branch runs, `v.towedByConnection` is null, which
+  `shouldApplyStaleAttachmentClear` already treats as a no-op (the exact same case as "no
+  connection at all"), so a replayed/duplicate delivery is a no-op with no separate idempotency
+  mechanism needed.
+- `clear-before-later-reconnect` (prior round's own test) is unchanged and still passes - the new
+  dispatch logic sits entirely downstream of the identity guard, so it cannot affect that case.
+
+### Test receipt
+
+Full suite: **1208 tests** (1205 + 3 new), 0 failures, 0 errors. `StaleAttachmentClearHandlerTest`
+alone: 7 tests, 0 failures. `compileJava`/`compileTestJava` clean.
+
+### Disposition
+
+The real adapter's own two single-line implementations (`indexInParentList`/`disconnectAtIndex`)
+are each one trivial real MTS call, correctness checked by inspection - the same convention
+`OrphanedConnectionOps`'s own real adapter already follows. No live NeoForge run performed; no
+merge/Done transition made or implied. Awaiting re-review of this exact head.
