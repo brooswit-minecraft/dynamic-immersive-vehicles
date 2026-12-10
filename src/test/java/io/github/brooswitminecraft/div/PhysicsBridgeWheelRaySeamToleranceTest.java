@@ -3,7 +3,32 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * MINECRAFT-629: review (comment 58056) correctly rejected an earlier version of this class's
+ * MINECRAFT-629 CORRECTION (Jira comment 58088, John's real Zippy 8x8 playtest trace on the exact
+ * preview build this fix shipped in): the wheel-ray-miss mechanism this class covers is CONFIRMED
+ * NOT the cause of the real, reported Mercedes reversal. On the real trace (entity 39ba1023,
+ * 1,637kg, all four wheel radii 0.33, tick 170-&gt;171: vx +8.842-&gt;-1.521, vy 0-&gt;+1.457), ALL
+ * FOUR wheel rays returned real HITS at the reversal tick - no misses at all, with the two front
+ * wheels together carrying only ~6.0kN. The real cause (see {@code PhysicsBridge
+ * .logChassisCornerGroundClearanceIfDue}'s own read-only "chassisCornerGroundClearanceReceipt"
+ * diagnostic, lines ~4002-4050) is the CHASSIS BOX itself - not any wheel - physically
+ * intersecting the terrain at the seam (both lower front corners logged ~-0.0995 blocks of
+ * clearance, i.e. already penetrating). A back-of-envelope force check confirms this is a real
+ * native Sable/Rapier rigid-body collision event, not a suspension-force artifact: mass*deltaVx/
+ * DT = 1637*(-1.521-8.842)/0.05 ~= -339,000N over that one tick - roughly 19x the vehicle's own
+ * weight (mass*gravity=1637*11~=18,007N) and nothing resembling the realized ~6kN of actual
+ * wheel/tire force that same tick; {@code TireForces.suspension}'s own normal-force cap
+ * (Math.min(mass*gravity,...), see PhysicsBridge's doc on that clamp) bounds anything the
+ * suspension/wheel code could possibly produce FAR below this magnitude. This fix (below) is kept
+ * - it is independently correct and beneficial for the real wheel-ray-miss mechanism
+ * {@link PhysicsBridgeWheelRaySeamToleranceTest#increasingSuspensionTravelAloneDoublesTheDroopMarginAndCanConvertARealMissIntoAHit}
+ * demonstrates with real production-path evidence (see {@code RampSeamFixtureProbe}) - but it
+ * does NOT fix, and was never capable of fixing, the real reported Mercedes incident, which is a
+ * chassis-vs-terrain geometry/collision issue this class's own formulas have no bearing on. Per
+ * John's own explicit instruction, this ticket's PR is NOT to be merged as "the fix" until that
+ * separate issue is actually diagnosed/resolved - see this ticket's own final report/PR
+ * description for that investigation.
+ *
+ * <p>MINECRAFT-629: review (comment 58056) correctly rejected an earlier version of this class's
  * own claim to BE the ticket's acceptance evidence - it is pure formula-level regression
  * coverage for {@link PhysicsBridge#wheelRayLength}/{@link PhysicsBridge#wheelRaySearchLength}
  * (never executes {@code stepGround}, a real raycast, or real terrain), useful for catching a

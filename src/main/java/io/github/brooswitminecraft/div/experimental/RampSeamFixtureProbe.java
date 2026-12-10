@@ -25,7 +25,25 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * MINECRAFT-629 (review 58056/PR #60, Wroosbit's CHANGES_REQUESTED): the formula-level unit
+ * MINECRAFT-629 CORRECTION (Jira comment 58088): John's real Zippy 8x8 ramp playtest, run on the
+ * exact preview build with this probe's own fix active, proved the Mercedes/stepBaseline/
+ * stepIncreasedTravel scenarios below were testing the WRONG mechanism for the real, reported
+ * incident. The real trace shows a genuine seam-crossing velocity reversal (vx +8.842 -&gt;
+ * -1.521, vy 0 -&gt; +1.457, one tick) with ALL FOUR real wheel rays returning hits (no misses at
+ * all) - directly falsifying "wheel-ray miss" as the real-world cause. The real cause is the
+ * CHASSIS BOX itself intersecting the terrain (confirmed by {@code PhysicsBridge}'s own existing
+ * read-only {@code chassisCornerGroundClearanceReceipt} diagnostic logging ~-0.0995 blocks of
+ * clearance at both lower front corners at the reversal), producing a genuine native Sable/
+ * Rapier rigid-body collision impulse - back-of-envelope mass*deltaV/dt ~= 339,000N over that one
+ * tick, ~19x the vehicle's own weight and two orders of magnitude beyond anything the wheel/
+ * suspension force model (capped well under 20,000N here) could produce. This probe's own
+ * {@code suspensionTravel}/ledge scenarios below remain a real, separately-evidenced fix for a
+ * genuine wheel-ray-miss robustness gap (see this ticket's own PR description for that evidence),
+ * but they do NOT explain or fix the real reported Mercedes incident - no chassis-vs-terrain
+ * fixture/fix exists yet (see this ticket's final report). This class is NOT retitled/removed
+ * (both mechanisms are real) but must not be read as having diagnosed the real incident.
+ *
+ * <p>MINECRAFT-629 (review 58056/PR #60, Wroosbit's CHANGES_REQUESTED): the formula-level unit
  * tests this ticket originally shipped (PhysicsBridgeWheelRaySeamToleranceTest,
  * TruckGradeDriveForceBudgetTest) never actually executed {@code PhysicsBridge.stepGround}, a
  * real raycast, or real terrain geometry - review correctly rejected that as insufficient
