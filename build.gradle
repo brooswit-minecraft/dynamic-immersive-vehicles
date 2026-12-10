@@ -157,6 +157,17 @@ neoForge {
     jvmArgument('-Ddiv.experimentalMercPartPresentTraceProbe=true')
     jvmArgument('-Ddiv.diagnosticChassisGroupVisibilityTrace=true')
    }
+   // MINECRAFT-629 (John, Jira 58131): same probe, SAVED-WORLD-REJOIN path - run this AFTER a
+   // prior DIV_MERC_PART_PRESENT_TRACE_PROBE run has settled and been stopped cleanly (so the
+   // world saves), against the SAME run/world directory, to observe the first ticks after the
+   // persisted vehicle's own chunk/entities reload.
+   if (System.getenv('DIV_MERC_PART_PRESENT_TRACE_PROBE_REJOIN') == 'true') {
+    jvmArgument('-Ddiv.experimentalMercPartPresentTraceProbe=true')
+    jvmArgument('-Ddiv.experimentalMercPartPresentTraceProbeRejoinMode=true')
+    jvmArgument('-Ddiv.diagnosticChassisGroupVisibilityTrace=true')
+    jvmArgument('-Ddiv.debugGroundContact=true')
+    jvmArgument('-Ddiv.debugGroundContactTicks=200')
+   }
    // MINECRAFT-508 review (John): opt-in mod-load/tag-resolution smoke test - same gating
    // pattern as every other probe above; OFF for every normal `gradle runServer`.
    if (System.getenv('DIV_GROUND_SURFACE_TAG_PROBE') == 'true') {

@@ -74,7 +74,25 @@ public final class MercPartPresentTraceProbe {
  private static final double FALLBACK_BOTTOM = -0.47; // real, quoted
  private static final Logger LOGGER = LogUtils.getLogger();
 
- private enum Phase { WAIT_TERRAIN, SPAWNING, SETTLE, DONE, FAILED }
+ /**
+  * MINECRAFT-629 (John, Jira 58131): "the synthetic pass does not explain the real -0.47 hull" -
+  * the first probe run only ever exercised a FRESHLY-SPAWNED vehicle (parts added synchronously,
+  * same tick as construction). This flag switches to the SAVED-WORLD-REJOIN path instead: this
+  * run does NOT spawn anything at all - it only force-loads the same chunk grid a PRIOR run
+  * (with this flag OFF) already spawned/settled/saved a vehicle in, then logs every tick for a
+  * bounded window right after the world/chunk loads, so the real persisted vehicle's own
+  * re-attach ordering (chassis multipart entity vs. its four separately-persisted wheel child
+  * entities) can be observed exactly as it happens, not just at steady state. Requires an actual
+  * two-process save-then-restart cycle (this flag OFF, let it SETTLE and get stopped cleanly via
+  * a real "stop" command so the world saves; then this flag ON, same {@code run/world}
+  * directory, fresh JVM) - a single process cannot "rejoin" its own still-running world, so this
+  * is only meaningful across two separate {@code gradle runServer} invocations against the same
+  * world save.
+  */
+ private static final boolean REJOIN_MODE = Boolean.getBoolean("div.experimentalMercPartPresentTraceProbeRejoinMode");
+ private static final int REJOIN_OBSERVE_TICKS = 100;
+
+ private enum Phase { WAIT_TERRAIN, SPAWNING, SETTLE, REJOIN_OBSERVE, DONE, FAILED }
  private static EntityVehicleF_Physics vehicle;
  private static PartEngine engine;
  private static Phase phase = Phase.WAIT_TERRAIN;
@@ -88,11 +106,33 @@ public final class MercPartPresentTraceProbe {
     case WAIT_TERRAIN -> waitTerrain(level);
     case SPAWNING -> spawn(level);
     case SETTLE -> settle();
+    case REJOIN_OBSERVE -> rejoinObserve(level);
     case DONE, FAILED -> {}
    }
   } catch (RuntimeException ex) {
    LOGGER.error("[DIV mercPartPresentTraceProbe] FAILED - unexpected exception in phase " + phase, ex);
    phase = Phase.FAILED;
+  }
+ }
+
+ private static int rejoinTicksObserved = 0;
+ private static void rejoinObserve(ServerLevel level) {
+  rejoinTicksObserved++;
+  // Deliberately does NOT try to locate/cast the persisted EntityVehicleF_Physics itself here -
+  // MTS's real vanilla-side entity is a separate bridge/builder wrapper, not a direct Java
+  // subtype of net.minecraft.world.entity.Entity (confirmed: `instanceof EntityVehicleF_Physics`
+  // against a vanilla Entity is a compile error - genuinely unrelated hierarchies, not merely
+  // inconvenient). The real evidence this mode needs - chassisCornerGroundClearanceReceipt/
+  // diagnosticChassisGroupVisibilityTrace/classify/chassisReceipt - already fires automatically,
+  // every tick, for ANY active vehicle server-wide, as part of DIV's own real
+  // PhysicsBridge.active()/Body.stepGround path - this method only needs to log a tick counter
+  // so the resulting server.log can be sliced tick-by-tick against those real lines by timestamp.
+  if (rejoinTicksObserved == 1 || rejoinTicksObserved % 10 == 0 || rejoinTicksObserved >= REJOIN_OBSERVE_TICKS) {
+   LOGGER.info("[DIV mercPartPresentTraceProbe] REJOIN_MODE tick=" + rejoinTicksObserved);
+  }
+  if (rejoinTicksObserved >= REJOIN_OBSERVE_TICKS) {
+   phase = Phase.DONE;
+   LOGGER.info("[DIV mercPartPresentTraceProbe] COMPLETE (REJOIN_MODE)");
   }
  }
 
@@ -116,7 +156,7 @@ public final class MercPartPresentTraceProbe {
    if (terrainWaitTicksElapsed > MAX_TERRAIN_WAIT_TICKS) { fail("terrain chunk grid never finished loading"); }
    return;
   }
-  phase = Phase.SPAWNING;
+  phase = REJOIN_MODE ? Phase.REJOIN_OBSERVE : Phase.SPAWNING;
  }
 
  private static void buildFlatPlatform(ServerLevel level, int centerX, int centerZ) {
