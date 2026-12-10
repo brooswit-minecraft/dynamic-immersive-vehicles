@@ -2217,6 +2217,45 @@ public final class PhysicsBridge {
   return directionalOverride != null ? directionalOverride : axleResolvedRatio;
  }
  /**
+  * MINECRAFT-629: this wheel's own PHYSICS-REFERENCE ray length - {@code radius+suspensionTravel},
+  * the exact pre-ticket formula {@code stepGround} always used, both for how far the ray's
+  * world-space search window {@code [start-length*up, start]} reaches AND as the reference {@code
+  * compression} is measured against ({@code compression=wheelRayLength(...)-hitDistance}). Kept
+  * as its own pure, Minecraft-free static method (same extraction rationale as {@link
+  * #suspensionSpring}) so the ride-height/compression math this ticket's own triage needed real
+  * numbers for is directly testable. Byte-identical to the original inline {@code
+  * radius+tuning.suspensionTravel} expression in every caller.
+  */
+ static double wheelRayLength(double radius, double suspensionTravel) {
+  return radius + suspensionTravel;
+ }
+ /**
+  * MINECRAFT-629: the ACTUAL cast length {@code stepGround} now searches for ground with - longer
+  * than {@link #wheelRayLength} by one more half-travel of pure search slack, so a wheel whose
+  * real droop/rebound excursion this tick exceeds the old {@code travel*.5} rebound margin (a
+  * sudden chassis pitch at a terrain seam/step - see the real captured Mercedes entry-bump trace,
+  * ticket comments 55713+: 4 positive wheel contacts collapsing to 2 hits + 2 ray MISSES in one
+  * tick, total supporting load ~24.8kN -> ~7.0kN) still finds the real ground and gets a small/
+  * near-zero-compression contact (and, critically, SOME tire force this tick) instead of going
+  * fully airborne.
+  *
+  * <p>{@code compression} is still computed by the caller against {@link #wheelRayLength} (the
+  * UNCHANGED physics reference), never against this longer search length - a wheel found at
+  * exactly its old pre-ticket reach still gets the exact pre-ticket {@code compression} and
+  * {@code normal} (byte-identical default behavior for every already-working contact); only a
+  * wheel that would previously have MISSED, and is now found somewhere in this extra half-travel
+  * of search slack, gets a new (small, or slightly negative before {@link
+  * TireForces#suspension}'s own {@code Math.max(0,...)} clamp) compression instead of no contact
+  * at all. This generalizes across wheel radius/suspensionTravel/mass (MINECRAFT-503's own
+  * shared-physics precedent) rather than special-casing any vehicle: every wheel on every vehicle
+  * gets the SAME proportional (not flat-constant) extra half-travel of miss tolerance, scaled by
+  * its OWN already-configured suspensionTravel, the same input John's own MINECRAFT-629 A/B
+  * (vary suspensionTravel alone, tires fixed) demonstrated fixes the real entry-bump failure.
+  */
+ static double wheelRaySearchLength(double radius, double suspensionTravel) {
+  return wheelRayLength(radius, suspensionTravel) + suspensionTravel * .5;
+ }
+ /**
   * MINECRAFT-520: this wheel's own composed {@code MultiContactFrictionSolver.FrictionContact}
   * brake magnitude, folding the configurable front/rear bias into ONLY the service-pedal
   * component, exactly the way {@link BrakeBiasDistribution}'s own doc promises:
@@ -3346,13 +3385,20 @@ public final class PhysicsBridge {
     GroundOwner wheelOwner=upperOwned?upperCandidate:lowerCandidate;
     Vector3d arm=q.transform(new Vector3d(anchor));
     Vector3d start=new Vector3d(pose.position()).add(arm);
-    double length=radius+tuning.suspensionTravel;
-    Vector3d end=new Vector3d(start).fma(-length,up);
+    // MINECRAFT-629: `length` (the physics-reference length compression is measured against,
+    // unchanged from the original formula) and `searchLength` (the actual cast distance, now one
+    // extra half-travel of pure miss-tolerance slack beyond `length` - see wheelRaySearchLength's
+    // own doc for why this is safe/byte-identical for every already-working contact) are
+    // deliberately DIFFERENT lengths now - only `searchLength` governs where the ray can find
+    // ground at all; `length` alone still governs how much force that contact produces.
+    double length=wheelRayLength(radius,tuning.suspensionTravel);
+    double searchLength=wheelRaySearchLength(radius,tuning.suspensionTravel);
+    Vector3d end=new Vector3d(start).fma(-searchLength,up);
     var hit=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
     if(hit.getType()==HitResult.Type.MISS) {
      wheel.contactThisTick=false;
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
-       +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" MISS");
+       +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength+" MISS");
      continue;
     }
     double compression=length-hit.getLocation().distanceTo(vec(start));
