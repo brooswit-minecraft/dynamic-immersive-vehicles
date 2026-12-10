@@ -3,7 +3,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * MINECRAFT-629 (Mercedes entry-bump): real captured server trace (ticket, John's trace at the
+ * MINECRAFT-629: review (comment 58056) correctly rejected an earlier version of this class's
+ * own claim to BE the ticket's acceptance evidence - it is pure formula-level regression
+ * coverage for {@link PhysicsBridge#wheelRayLength}/{@link PhysicsBridge#wheelRaySearchLength}
+ * (never executes {@code stepGround}, a real raycast, or real terrain), useful for catching a
+ * future regression in those two methods but not a substitute for running the real production
+ * path. The REAL acceptance evidence - a real {@code EntityVehicleF_Physics} driven through the
+ * real {@code PhysicsBridge.stepGround} over a real carved vanilla-block terrain ledge, with and
+ * without this ticket's own fix ({@code -Ddiv.disableWheelRaySeamFix}) - is
+ * {@code io.github.brooswitminecraft.div.experimental.RampSeamFixtureProbe}; see that class's own
+ * doc and this ticket's PR description for the real captured before/after miss/hit/compression
+ * numbers. Kept below, re-scoped to exactly what it actually is.
+ *
+ * <p>MINECRAFT-629 (Mercedes entry-bump): real captured server trace (ticket, John's trace at the
  * eastbound sandstone ramp, X101.54) showed 4 positive wheel contacts collapsing to 2 hits + 2
  * ray MISSES in ONE tick (total supporting load ~24.8kN -&gt; ~7.0kN), with speed dropping from
  * +8.8 to -0.4 blocks/s. John's own follow-up A/B ("large tires installed, the Scout/Mustang/

@@ -2256,6 +2256,17 @@ public final class PhysicsBridge {
   return wheelRayLength(radius, suspensionTravel) + suspensionTravel * .5;
  }
  /**
+  * MINECRAFT-629: opt-in, OFF by default (same shape as {@code EXPERIMENTAL_EFFECTIVE_MASS_DAMPING}/
+  * {@code EXPERIMENTAL_THROTTLE_RAMP_TICKS} above) toggle that reverts {@code stepGround}'s ray
+  * cast to the PRE-ticket {@code wheelRayLength} alone (no extra search slack) - never flipped in
+  * normal play. Exists ONLY so {@code RampSeamFixtureProbe}/CI can run the exact same real
+  * production vehicle/scenario twice, with nothing else different, and show the before/after
+  * difference the fix actually makes on real captured contact/compression evidence - review's own
+  * "demonstrating that the production change prevents the real reversal" ask - rather than relying
+  * solely on the formula-level argument for why it should.
+  */
+ static final boolean DISABLE_WHEEL_RAY_SEAM_FIX = Boolean.getBoolean("div.disableWheelRaySeamFix");
+ /**
   * MINECRAFT-520: this wheel's own composed {@code MultiContactFrictionSolver.FrictionContact}
   * brake magnitude, folding the configurable front/rear bias into ONLY the service-pedal
   * component, exactly the way {@link BrakeBiasDistribution}'s own doc promises:
@@ -3392,7 +3403,7 @@ public final class PhysicsBridge {
     // deliberately DIFFERENT lengths now - only `searchLength` governs where the ray can find
     // ground at all; `length` alone still governs how much force that contact produces.
     double length=wheelRayLength(radius,tuning.suspensionTravel);
-    double searchLength=wheelRaySearchLength(radius,tuning.suspensionTravel);
+    double searchLength=DISABLE_WHEEL_RAY_SEAM_FIX?length:wheelRaySearchLength(radius,tuning.suspensionTravel);
     Vector3d end=new Vector3d(start).fma(-searchLength,up);
     var hit=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
     if(hit.getType()==HitResult.Type.MISS) {

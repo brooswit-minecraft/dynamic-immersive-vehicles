@@ -72,6 +72,14 @@ public final class DynamicImmersiveVehicles {
    var overworld = event.getServer().overworld();
    if (overworld != null) io.github.brooswitminecraft.div.experimental.GroundSupportFixtureProbe.maybeRun(overworld);
   });
+  // Opt-in, CI/isolated-host-only MINECRAFT-629 ramp-seam/grade real-production-path fixture
+  // (review 58056's "add fixture-based test that actually exercises stepGround against real
+  // terrain, not synthetic/illustrative numbers") - OFF by default, a strict no-op otherwise.
+  // Never touches any real vehicle or world content - see RampSeamFixtureProbe's own doc.
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+   var overworld = event.getServer().overworld();
+   if (overworld != null) io.github.brooswitminecraft.div.experimental.RampSeamFixtureProbe.maybeRun(overworld);
+  });
   // Opt-in, CI/isolated-host-only brake-only speed sweep (review comment 53327) - OFF by
   // default, a strict no-op otherwise. Never touches any real vehicle or world content - see
   // BrakeSweepProbe's own doc.

@@ -3,7 +3,26 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * MINECRAFT-629 (truck crest stall, X104.82): the real captured server trace at the stall shows
+ * MINECRAFT-629: review (comment 58056) correctly flagged this class's earlier version for
+ * assuming fallback friction, inferring mass from a dynamic summed normal load rather than a
+ * real configured value, and choosing a plausible grade sweep rather than reading an actual
+ * truck configuration/pose or checking for a chassis-vs-terrain obstruction - none of which this
+ * test can fix on its own, since the real truck pack's mass/driveForce/grade/pose are not
+ * available anywhere in this repo (confirmed: only generic IV parts/items ship in the base jar;
+ * the real content pack is a separate, uninstalled addon - same caveat {@code
+ * computeChassisBounds}'s own doc already records). What this class remains useful for: a pure
+ * sensitivity check on the FORCE-BUDGET ARITHMETIC itself (friction budget vs realized force;
+ * grade-force-required vs a fixed driveForce, across a plausible mass/grade range) - it does not
+ * read any real vehicle's configuration and does not check for chassis contact at all. The REAL
+ * acceptance evidence for the truck case - an EXPLICITLY configured 8000kg/8000N vehicle driven
+ * through the real {@code PhysicsBridge.stepGround} up two real carved vanilla-block staircase
+ * grades, with every wheel's real ray hit/miss status checked throughout - is
+ * {@code io.github.brooswitminecraft.div.experimental.RampSeamFixtureProbe}'s {@code
+ * truckShallow}/{@code truckSteep} scenarios; see that class's own doc and this ticket's PR
+ * description for the real captured climb/speed/contact numbers and the explicit, honest
+ * statement of what that probe still cannot check (native chassis-vs-terrain contact force).
+ *
+ * <p>MINECRAFT-629 (truck crest stall, X104.82): the real captured server trace at the stall shows
  * ALL 10 wheel contacts positive (summed normal load ~91.5kN) and a summed longitudinal tire
  * force of ~8.0kN, with drive request logged as 8000 (newtons) - exactly {@code
  * Overrides.FALLBACK.driveForce} (see {@code Overrides.java}, line ~960), the vehicle-wide

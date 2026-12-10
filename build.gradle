@@ -132,6 +132,25 @@ neoForge {
     jvmArgument('-Ddiv.experimentalFrictionSolverIterations=64')
     jvmArgument('-Ddiv.experimentalThrottleRampTicks=20')
    }
+   // MINECRAFT-629 review 58056: opt-in real-production-path ramp-seam/grade fixture - same
+   // gating pattern as the ground-support fixture above. `debugGroundContactTicks` is large
+   // enough to cover every scenario's own SETTLE+APPROACH+CROSS+STABILIZE (or CLIMB) window.
+   // The *_FIX_OFF variant additionally reverts PhysicsBridge.DISABLE_WHEEL_RAY_SEAM_FIX to the
+   // pre-ticket ray-search formula for the WHOLE run, giving a real before/after comparison of
+   // this ticket's own fix against the exact same scenarios (review's explicit "demonstrate the
+   // production change prevents the real reversal" ask) - a per-JVM static flag, so (like the
+   // ground-support fixture's own OFF variant) it cannot share one server run with the ON case.
+   if (System.getenv('DIV_RAMP_SEAM_FIXTURE_PROBE') == 'true') {
+    jvmArgument('-Ddiv.experimentalRampSeamFixture=true')
+    jvmArgument('-Ddiv.debugGroundContact=true')
+    jvmArgument('-Ddiv.debugGroundContactTicks=1200')
+   }
+   if (System.getenv('DIV_RAMP_SEAM_FIXTURE_PROBE_FIX_OFF') == 'true') {
+    jvmArgument('-Ddiv.experimentalRampSeamFixture=true')
+    jvmArgument('-Ddiv.disableWheelRaySeamFix=true')
+    jvmArgument('-Ddiv.debugGroundContact=true')
+    jvmArgument('-Ddiv.debugGroundContactTicks=1200')
+   }
    // MINECRAFT-508 review (John): opt-in mod-load/tag-resolution smoke test - same gating
    // pattern as every other probe above; OFF for every normal `gradle runServer`.
    if (System.getenv('DIV_GROUND_SURFACE_TAG_PROBE') == 'true') {
