@@ -80,6 +80,14 @@ public final class DynamicImmersiveVehicles {
    var overworld = event.getServer().overworld();
    if (overworld != null) io.github.brooswitminecraft.div.experimental.RampSeamFixtureProbe.maybeRun(overworld);
   });
+  // MINECRAFT-629 (John, Jira 58114): TEMPORARY, BOUNDED diagnostic-only probe for the
+  // part_present_N live-evaluation question - NOT a fix, not permanent. OFF by default. See
+  // MercPartPresentTraceProbe's own doc - safe to delete this listener (and that class) once
+  // this ticket's live question is answered.
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+   var overworld = event.getServer().overworld();
+   if (overworld != null) io.github.brooswitminecraft.div.experimental.MercPartPresentTraceProbe.maybeRun(overworld);
+  });
   // Opt-in, CI/isolated-host-only brake-only speed sweep (review comment 53327) - OFF by
   // default, a strict no-op otherwise. Never touches any real vehicle or world content - see
   // BrakeSweepProbe's own doc.
