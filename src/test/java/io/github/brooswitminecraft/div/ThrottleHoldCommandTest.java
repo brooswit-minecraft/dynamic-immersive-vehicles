@@ -419,4 +419,89 @@ class ThrottleHoldCommandTest {
   assertDoesNotThrow(() -> ThrottleHoldCommand.releaseHold(player, "test"));
   assertEquals(List.of(0.0), throttleValuesSet);
  }
+
+ // --- resolveOriginalBrakeValue: MINECRAFT-629 Jira comment 58337's real regression - John's
+ // Zippy report that a same-vehicle replacement (re-running /div holdthrottle on the SAME
+ // vehicle while an OLD hold on it is still active) lost the real pre-test baseline brake value.
+ // The exact mechanism: startCommand used to read vehicle.brakeVar.currentValue directly at a
+ // point where the OLD hold was STILL actively suppressing brake every tick (clearing it to 0.0)
+ // - installHold, which actually releases the OLD hold and restores the real baseline, had not
+ // run yet - so that read captured the OLD hold's own synthetic 0.0, and the replacement's
+ // eventual release restored 0.0 instead of the real original value. A real PartSeat/
+ // EntityVehicleF_Physics remains infeasible to construct in any unit test (same limitation this
+ // file's own doc already documents), so these use putHeldVehicleIdentityForTest's plain-Object
+ // stand-in for a real vehicle reference - the exact fast end-to-end scenario John asked for:
+ // original brake 1 -> hold/0 -> replace same vehicle -> stop/expiry restores 1. ---
+
+ /**
+  * The exact regression John reported: a same-vehicle replacement must inherit the FIRST hold's
+  * own original baseline (1.0), never the value read while the OLD hold was still actively
+  * suppressing brake (which would read 0.0, the exact bug).
+  */
+ @Test void sameVehicleReplacementChainsThroughTheRealOriginalBrakeValueNeverTheSuppressedOne() {
+  UUID player = UUID.randomUUID();
+  Object vehicle = new Object(); // stand-in for the one real vehicle, used for both holds
+  List<Double> throttleValuesSet = new ArrayList<>();
+  List<Double> brakeValuesSet = new ArrayList<>();
+
+  // Vehicle starts braked (1.0). The FIRST hold captures that real baseline correctly.
+  ThrottleHoldCommand.Hold firstHold = new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, 1.0, Level.OVERWORLD, 100);
+  ThrottleHoldCommand.installHold(player, firstHold, null);
+  ThrottleHoldCommand.putHeldVehicleIdentityForTest(player, vehicle);
+
+  // The first hold is still active, so the vehicle's CURRENT (suppressed) brake reads 0.0 here -
+  // exactly the value startCommand used to wrongly adopt as the replacement's own baseline.
+  double currentBrakeValueWhileFirstHoldActive = 0.0;
+  double resolvedOriginalBrakeValue = ThrottleHoldCommand.resolveOriginalBrakeValue(
+    player, vehicle, currentBrakeValueWhileFirstHoldActive);
+  assertEquals(1.0, resolvedOriginalBrakeValue,
+    "a same-vehicle replacement must inherit the FIRST hold's real baseline (1.0), never the OLD hold's own suppressed current value (0.0)");
+
+  // Replace the hold on the SAME vehicle (installHold funnels the old one through releaseHold
+  // first, restoring 1.0 momentarily, then installs the new one using the correctly-resolved
+  // baseline) - mirroring exactly what startCommand itself does.
+  ThrottleHoldCommand.Hold replacementHold = new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, resolvedOriginalBrakeValue, Level.OVERWORLD, 100);
+  ThrottleHoldCommand.installHold(player, replacementHold, null);
+  ThrottleHoldCommand.putHeldVehicleIdentityForTest(player, vehicle);
+
+  // Stop/expiry of the REPLACEMENT hold must restore the real original value (1.0), not the
+  // buggy 0.0 the un-fixed code would have chained through.
+  assertTrue(ThrottleHoldCommand.releaseHold(player, "test"));
+  assertEquals(1.0, brakeValuesSet.get(brakeValuesSet.size() - 1),
+    "releasing the replacement hold must restore the REAL original brake value (1.0), never the OLD hold's own suppressed 0.0");
+ }
+
+ /** The companion safety requirement: switching to a genuinely DIFFERENT vehicle must NOT reuse
+  * the old vehicle's baseline - the new vehicle's own current brake value must be captured
+  * fresh, uncontaminated by whatever hold was active on the previous vehicle. */
+ @Test void differentVehicleNeverReusesThePreviousVehiclesBaseline() {
+  UUID player = UUID.randomUUID();
+  Object oldVehicle = new Object();
+  Object newVehicle = new Object(); // a genuinely different vehicle
+  List<Double> throttleValuesSet = new ArrayList<>();
+  List<Double> brakeValuesSet = new ArrayList<>();
+
+  ThrottleHoldCommand.Hold holdOnOldVehicle = new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, 1.0, Level.OVERWORLD, 100);
+  ThrottleHoldCommand.installHold(player, holdOnOldVehicle, null);
+  ThrottleHoldCommand.putHeldVehicleIdentityForTest(player, oldVehicle);
+
+  // The NEW vehicle's own real current brake value - e.g. unbraked (0.0) - must win outright,
+  // never the old vehicle's 1.0 baseline.
+  double newVehicleCurrentBrakeValue = 0.0;
+  double resolvedOriginalBrakeValue = ThrottleHoldCommand.resolveOriginalBrakeValue(
+    player, newVehicle, newVehicleCurrentBrakeValue);
+
+  assertEquals(0.0, resolvedOriginalBrakeValue,
+    "a genuinely different vehicle must capture its OWN current brake value fresh, never inherit the previous vehicle's baseline");
+ }
+
+ /** With no existing hold at all, resolveOriginalBrakeValue must simply return the fresh current
+  * value - exactly startCommand's original (pre-58337) behavior for a brand-new hold. */
+ @Test void noExistingHoldAlwaysUsesTheFreshCurrentBrakeValue() {
+  UUID player = UUID.randomUUID();
+  assertEquals(0.7, ThrottleHoldCommand.resolveOriginalBrakeValue(player, new Object(), 0.7));
+ }
 }

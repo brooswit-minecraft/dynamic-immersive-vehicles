@@ -208,6 +208,15 @@ final class ThrottleHoldCommand {
  // removed together) by start()/releaseHold()/tick() - never read or written anywhere else, and
  // never exposed to the testable Hold record above.
  private static final Map<UUID, PartSeat> heldSeats = new HashMap<>();
+ // MINECRAFT-629 Jira comment 58337: a separate, opaque-Object identity of the VEHICLE a
+ // player's current hold targets - kept in lockstep with `holds`/`heldSeats` (same keys, added/
+ // removed together) by installHold()/releaseHold() - exists ONLY so {@link
+ // #resolveOriginalBrakeValue} can tell "this is a same-vehicle replacement" from "this is a
+ // genuinely different vehicle" WITHOUT depending on a real {@code PartSeat}/{@code
+ // EntityVehicleF_Physics} inside a unit test (neither is constructable there - see this class's
+ // test file's own doc). Production passes the real vehicle reference as this identity; tests
+ // may pass any plain Object standing in for one.
+ private static final Map<UUID, Object> heldVehicleIdentity = new HashMap<>();
 
  static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
   dispatcher.register(Commands.literal("div")
@@ -242,10 +251,11 @@ final class ThrottleHoldCommand {
      + " Ask them to run '/div holdthrottle stop', or wait for it to expire, before starting a new one."));
    return 0;
   }
-  // Jira comment 58321: capture the vehicle's CURRENT service-brake value before touching
-  // anything - this is what releaseHold restores to, so a vehicle that was legitimately braked
-  // (e.g. parked) before the hold started is left exactly as braked once the hold ends.
-  double originalBrakeValue = vehicle.brakeVar.currentValue;
+  // Jira comment 58337: see resolveOriginalBrakeValue's own doc - reading
+  // vehicle.brakeVar.currentValue directly HERE, unconditionally, would read the OLD hold's own
+  // synthetic 0.0 on a same-vehicle replacement (the OLD hold is still actively suppressing brake
+  // every tick at this exact point - installHold has not released it yet).
+  double originalBrakeValue = resolveOriginalBrakeValue(uuid, vehicle, vehicle.brakeVar.currentValue);
   installHold(uuid, new Hold(value -> vehicle.throttleVar.setTo(value, true),
       value -> vehicle.brakeVar.setTo(value, true), originalBrakeValue, player.level().dimension(), ticks), seat);
   String vehicleKey = vehicle.definition != null ? vehicle.definition.packID + ":" + vehicle.definition.systemName : "unknown";
@@ -281,6 +291,7 @@ final class ThrottleHoldCommand {
  static boolean releaseHold(UUID playerUuid, String reason) {
   Hold h = holds.remove(playerUuid);
   heldSeats.remove(playerUuid);
+  heldVehicleIdentity.remove(playerUuid);
   if (h == null) return false;
   h.throttleSetter().accept(0.0);
   // Jira comment 58321: restore the service brake to exactly what it was BEFORE this hold ever
@@ -310,6 +321,39 @@ final class ThrottleHoldCommand {
   releaseHold(playerUuid, "replaced by new hold");
   holds.put(playerUuid, newHold);
   heldSeats.put(playerUuid, newSeat);
+  // Jira comment 58337: track the NEW hold's own vehicle identity (the real vehicle the new
+  // seat sits on, or null if there is no seat) so a FUTURE startCommand call's own
+  // resolveOriginalBrakeValue can tell a same-vehicle replacement from a genuinely different one.
+  heldVehicleIdentity.put(playerUuid, newSeat != null ? newSeat.vehicleOn : null);
+ }
+
+ /**
+  * Pure (reads only the tracked-hold maps for {@code playerUuid}) - MINECRAFT-629 Jira comment
+  * 58337: John's real Zippy report - a same-vehicle replacement (the SAME player re-running
+  * {@code /div holdthrottle} on the SAME vehicle while an OLD hold on it is still active) was
+  * losing the REAL pre-test baseline brake value. The exact mechanism: {@link #startCommand}
+  * used to read {@code vehicle.brakeVar.currentValue} directly, at a point where the OLD hold is
+  * STILL actively suppressing brake every tick (clearing it to 0.0) - {@link #installHold}, which
+  * actually releases the OLD hold (restoring the real baseline), has not run yet. That read
+  * therefore captured the OLD hold's own synthetic 0.0, not the real baseline - and the
+  * replacement hold's eventual release (stop/dismount/disconnect/world-change/expiry) then
+  * restored 0.0 instead of the real original value.
+  *
+  * <p>Fixed by never trusting {@code currentBrakeValue} on a same-vehicle replacement: if {@code
+  * playerUuid} already has an active hold AND that hold's own tracked vehicle identity ({@link
+  * #heldVehicleIdentity}) equals {@code vehicleIdentity}, the NEW hold inherits the OLD hold's own
+  * {@code originalBrakeValue} - the real baseline from BEFORE any hold ever touched this vehicle,
+  * chained through every replacement no matter how many times the command is re-run. A hold for a
+  * genuinely DIFFERENT vehicle (identity mismatch), or no existing hold at all, must NOT reuse
+  * that baseline - it falls through to {@code currentBrakeValue}, a fresh read of the real
+  * current brake value, exactly as before 58337.
+  */
+ static double resolveOriginalBrakeValue(UUID playerUuid, Object vehicleIdentity, double currentBrakeValue) {
+  Hold existingHold = holds.get(playerUuid);
+  Object existingVehicleIdentity = heldVehicleIdentity.get(playerUuid);
+  return (existingHold != null && existingVehicleIdentity != null && existingVehicleIdentity.equals(vehicleIdentity))
+      ? existingHold.originalBrakeValue()
+      : currentBrakeValue;
  }
 
  /** Pure - the one existing holder, if any, actually CONFLICTS with a new request from
@@ -469,7 +513,12 @@ final class ThrottleHoldCommand {
 
  // Package-private test seams - mirrors Overrides#setForTest's own established pattern for
  // exercising static, otherwise-process-lifetime state directly and in isolation.
- static void resetForTest() { holds.clear(); heldSeats.clear(); }
+ static void resetForTest() { holds.clear(); heldSeats.clear(); heldVehicleIdentity.clear(); }
  static void putHoldForTest(UUID playerUuid, Hold hold) { holds.put(playerUuid, hold); }
  static boolean isHeldForTest(UUID playerUuid) { return holds.containsKey(playerUuid); }
+ // Jira comment 58337: a real PartSeat/EntityVehicleF_Physics remains infeasible to construct
+ // in any unit test (same limitation this class's own test file already documents) - this seam
+ // lets a test set the tracked vehicle identity for resolveOriginalBrakeValue directly, using any
+ // plain Object as a stand-in for a real vehicle reference.
+ static void putHeldVehicleIdentityForTest(UUID playerUuid, Object vehicleIdentity) { heldVehicleIdentity.put(playerUuid, vehicleIdentity); }
 }
