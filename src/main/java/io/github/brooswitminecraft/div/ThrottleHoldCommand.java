@@ -89,13 +89,37 @@ import java.util.function.DoubleConsumer;
  *  {@code 0.0}. Fixed via {@link #installHold}, now the ONE place a hold is ever installed -
  *  it always releases (zeroing) any pre-existing hold for that UUID FIRST, then installs the
  *  new one, whether the replaced target was the same vehicle or a different one.</li>
- *  <li>{@link #tick} checked {@link #hasExpiredAfterDecrement} BEFORE ever writing the current
+ *  <li>{@link #tick} checked whether the hold had run out BEFORE ever writing the current
  *  tick's own throttle value, so a hold started with {@code ticks=1} expired and released on its
  *  very first tick with the real throttle setter never once called with {@code 1.0} - the
  *  requested tick count did not match what was actually written. Fixed via {@link
  *  #applyTickToHold}, which now writes {@code 1.0} for the current tick unconditionally before
  *  deciding whether the hold has run out, so {@code ticks=N} performs exactly {@code N} real
  *  {@code 1.0} writes for every {@code N >= 1}.</li>
+ * </ul>
+ *
+ * <p><b>Jira comment 58261 (one further real bug found reviewing commit 904c007):</b>
+ * <ul>
+ *  <li>{@link #applyTickToHold} wrote {@code 1.0} for the final tick AND the release
+ *  {@code 0.0} inside the SAME {@code ServerTickEvent.Post} invocation. {@code ServerTickEvent
+ *  .Post} is registered (see {@code DynamicImmersiveVehicles}) to fire AFTER entity/physics
+ *  ticking has already run for that same tick - confirmed by this codebase's own comments on
+ *  that exact ordering ({@code RampSeamFixtureProbe}: "{@code ServerTickEvent.Post} fires after
+ *  the real per-tick physics/log output"; {@code BuoyantHitchProbe}: "{@code ServerTickEvent
+ *  .Post}, i.e. AFTER entity ticking (where both bodies' own {@code step()} already ran...)").
+ *  So the real MTS physics step that matters for throttle is whatever value was last written
+ *  BEFORE that step ran - i.e. during the PREVIOUS {@code Post} invocation - never a value
+ *  written during the {@code Post} invocation that follows it. Writing {@code 1.0} then
+ *  immediately {@code 0.0} inside one single {@code Post} call means that {@code 1.0} is never
+ *  in place for any real physics step at all - {@code ticks=1} "held" throttle for zero real
+ *  physics ticks, even though the setter-call test from Jira 58258 (which only asserts the
+ *  SEQUENCE {@code [1.0, 0.0]} of setter calls, never what a physics step sampling the value
+ *  BETWEEN callbacks would see) appeared to show it working. Fixed: {@link #applyTickToHold} now
+ *  writes {@code 1.0} and leaves it in place across the ENTIRE gap until the next {@code Post}
+ *  invocation whenever a real write is still owed; the release-to-{@code 0.0} write for the
+ *  final tick is deferred to that NEXT {@code Post} invocation instead, so the physics step that
+ *  runs in between - the one BEFORE that next {@code Post} fires - actually sees {@code 1.0} as
+ *  its input, for every one of the requested {@code N} ticks, before release ever happens.</li>
  * </ul>
  */
 final class ThrottleHoldCommand {
@@ -288,29 +312,25 @@ final class ThrottleHoldCommand {
  }
 
  /**
-  * MINECRAFT-629 Jira comment 58258: {@code tick} used to check {@link #hasExpiredAfterDecrement}
-  * BEFORE ever writing this tick's own throttle value, so a hold started with {@code ticks=1}
-  * (remainingTicks=1) expired and released on its very FIRST tick without the real throttle
-  * setter ever once being called with {@code 1.0} - the user-requested tick count did not match
-  * what was actually written at all. This writes {@code 1.0} for THIS tick unconditionally first,
-  * THEN decides whether the hold has now run out - so a {@code ticks=N} hold performs exactly
-  * {@code N} real {@code 1.0} writes (one per tick, this one included) before the final release
-  * zeroes it, for every {@code N >= 1}. Extracted (like {@link #decideAutomaticRelease}/{@link
-  * #hasExpiredAfterDecrement} before it) so this exact ordering is directly unit-testable with a
-  * plain capturing fake, no live tick/server needed.
+  * MINECRAFT-629 Jira comment 58261: {@code remainingTicks() <= 0} is the "already wrote this
+  * hold's final {@code 1.0}, nothing left to write - release for real now" state. A hold is
+  * NEVER released by writing its final {@code 1.0} and {@code 0.0} inside the same {@code
+  * ServerTickEvent.Post} invocation (see this class's own doc for why that is observably
+  * equivalent to never holding throttle at all, for any real physics step) - instead, the tick
+  * that writes the LAST requested {@code 1.0} leaves the hold tracked with {@code remainingTicks
+  * == 0} and does nothing else; only the NEXT {@code Post} invocation - one full physics step
+  * later - performs the actual release ({@code 0.0}) via {@link #releaseHold}. This is the same
+  * reason {@link #tick}'s automatic-release checks (disconnect/world-change/seat-change) are
+  * unaffected: those already release immediately through {@link #releaseHold} the instant they
+  * fire, with no pending-write state to defer, exactly as before.
   */
  static void applyTickToHold(UUID playerUuid, Hold h) {
+  if (h.remainingTicks() <= 0) {
+   releaseHold(playerUuid, ReleaseReason.EXPIRY.toString());
+   return;
+  }
   h.throttleSetter().accept(1.0);
-  if (hasExpiredAfterDecrement(h.remainingTicks())) { releaseHold(playerUuid, ReleaseReason.EXPIRY.toString()); return; }
   holds.put(playerUuid, h.withRemaining(h.remainingTicks() - 1));
- }
-
- /** Pure - whether a hold with {@code remainingTicksBeforeThisTick} ticks left BEFORE this
-  * tick's own decrement has now run out (i.e. {@code remainingTicksBeforeThisTick - 1 <= 0}).
-  * Extracted from {@link #tick} so the expiry decision is directly unit-testable too, alongside
-  * {@link #decideAutomaticRelease}'s other three. */
- static boolean hasExpiredAfterDecrement(int remainingTicksBeforeThisTick) {
-  return remainingTicksBeforeThisTick - 1 <= 0;
  }
 
  /** Immediate (same-tick, zero-latency) release on disconnect - defense in depth on top of

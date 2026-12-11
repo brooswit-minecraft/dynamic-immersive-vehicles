@@ -29,8 +29,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * ({@link ThrottleHoldCommand#decideAutomaticRelease}: disconnect, world-change, "no longer in
  * the expected driver seat" - which {@link #driverToPassengerSeatSwapOnTheSameVehicleReleases}
  * exercises specifically for the real driver-to-passenger case Jira 58255 named, not merely a
- * generic "different vehicle" case) and expiry ({@link
- * ThrottleHoldCommand#hasExpiredAfterDecrement}) as pure logic, each directly asserted; {@link
+ * generic "different vehicle" case) and expiry (via {@link ThrottleHoldCommand#applyTickToHold},
+ * covering both the real-write-count and - per Jira comment 58261 - the across-Post-invocations
+ * release timing) as pure logic, each directly asserted; {@link
  * ThrottleHoldCommand#releaseHold} - the ONE real method every one of the 5 conditions
  * (including explicit stop) funnels through - asserted to ACTUALLY call the fake throttle setter
  * with exactly {@code 0.0} and ACTUALLY remove the tracked hold, not merely to return a
@@ -101,16 +102,6 @@ class ThrottleHoldCommandTest {
   // reason just because the other two booleans also happen to read false.
   assertEquals(ThrottleHoldCommand.ReleaseReason.DISCONNECT,
     ThrottleHoldCommand.decideAutomaticRelease(false, false, false));
- }
-
- // --- hasExpiredAfterDecrement: the 4th automatic condition (really: the 5th release
- // condition overall, alongside the 3 above and explicit stop) ---
-
- @Test void expiresExactlyWhenTheDecrementedCountReachesZeroOrBelow() {
-  assertTrue(ThrottleHoldCommand.hasExpiredAfterDecrement(1));
-  assertTrue(ThrottleHoldCommand.hasExpiredAfterDecrement(0));
-  assertFalse(ThrottleHoldCommand.hasExpiredAfterDecrement(2));
-  assertFalse(ThrottleHoldCommand.hasExpiredAfterDecrement(60));
  }
 
  // --- releaseHold: the ONE real mechanism every one of the 5 conditions (including explicit
@@ -230,14 +221,18 @@ class ThrottleHoldCommandTest {
   ThrottleHoldCommand.Hold hold = new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 1);
   ThrottleHoldCommand.putHoldForTest(player, hold);
 
+  // ticks=1: one Post invocation writes the real 1.0 and defers release (Jira 58261 - never in
+  // the same invocation); the NEXT Post invocation is the one that actually releases.
   ThrottleHoldCommand.applyTickToHold(player, hold);
+  assertTrue(ThrottleHoldCommand.isHeldForTest(player), "the final 1.0 write and the release must not happen in the same Post invocation");
+  ThrottleHoldCommand.applyTickToHold(player, new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 0));
 
   assertEquals(List.of(1.0, 0.0), throttleValuesSet,
-    "ticks=1 must still perform its one requested throttle write (1.0) before releasing (0.0) - never skip straight to release with zero writes");
+    "ticks=1 must still perform its one requested throttle write (1.0), released (0.0) only on the following Post invocation");
   assertFalse(ThrottleHoldCommand.isHeldForTest(player), "a ticks=1 hold has now fully expired and must be released");
  }
 
- @Test void multiTickHoldWritesOnceEachTickAndKeepsCountingDownUntilItExpiresOnTheLastOne() {
+ @Test void multiTickHoldWritesOnceEachTickAndKeepsCountingDownUntilItExpiresOneInvocationAfterTheLastWrite() {
   UUID player = UUID.randomUUID();
   List<Double> throttleValuesSet = new ArrayList<>();
   ThrottleHoldCommand.Hold hold = new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 2);
@@ -249,8 +244,67 @@ class ThrottleHoldCommandTest {
 
   ThrottleHoldCommand.Hold stillHeld = new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 1);
   ThrottleHoldCommand.applyTickToHold(player, stillHeld);
+  assertEquals(List.of(1.0, 1.0), throttleValuesSet, "second (last) of 2 ticks: another real write, STILL held - release is deferred");
+  assertTrue(ThrottleHoldCommand.isHeldForTest(player), "the last requested write must not release in the same Post invocation that made it");
+
+  ThrottleHoldCommand.Hold pendingRelease = new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 0);
+  ThrottleHoldCommand.applyTickToHold(player, pendingRelease);
   assertEquals(List.of(1.0, 1.0, 0.0), throttleValuesSet,
-    "second (last) of 2 ticks: another real write, then released - exactly 2 real 1.0 writes for ticks=2");
+    "a THIRD Post invocation - one after the last real write - is the one that actually releases, exactly 2 real 1.0 writes for ticks=2");
+  assertFalse(ThrottleHoldCommand.isHeldForTest(player));
+ }
+
+ // --- MINECRAFT-629 Jira comment 58261: John's real bug - the previous fix wrote the final
+ // 1.0 and the release 0.0 inside the SAME ServerTickEvent.Post invocation. Post fires AFTER
+ // entity/physics ticking for that same tick (confirmed in this codebase's own comments: see
+ // RampSeamFixtureProbe and BuoyantHitchProbe), so the real physics step that matters for any
+ // given tick is whatever was last written BEFORE that step ran - i.e. during the PREVIOUS Post
+ // invocation, never during the Post invocation that follows it. A setter-call-sequence test
+ // (like the ones above) cannot catch this at all, because [1.0, 0.0] is exactly what it shows
+ // whether or not any real physics step ever actually saw 1.0. These tests instead sample the
+ // CURRENT throttle value BETWEEN Post invocations - i.e. at the moment a real physics step
+ // between one Post call and the next would read it - for exactly N steps (including N=1), and
+ // assert it is actually 1.0 at every one of those N sample points, before it is ever allowed to
+ // resolve to 0.0 on the (N+1)th Post invocation. ---
+
+ @Test void ticksEqualsOneLeavesThrottleAtOneForExactlyOnePhysicsStepBeforeReleasing() {
+  assertHoldLeavesThrottleAtOneForExactlyNPhysicsStepsThenReleases(1);
+ }
+
+ @Test void multiTickHoldLeavesThrottleAtOneForExactlyNPhysicsStepsBeforeReleasing() {
+  assertHoldLeavesThrottleAtOneForExactlyNPhysicsStepsThenReleases(5);
+ }
+
+ /**
+  * Drives {@link ThrottleHoldCommand#applyTickToHold} exactly like repeated {@code
+  * ServerTickEvent.Post} invocations would (mirroring how {@link
+  * #multiTickHoldWritesOnceEachTickAndKeepsCountingDownUntilItExpiresOneInvocationAfterTheLastWrite}
+  * threads a manually-decremented {@code Hold} between calls, since there is no test seam to
+  * read the tracked {@code Hold} back out of the real map), but - unlike every test above -
+  * samples the fake setter's CURRENT value after each invocation rather than the full call
+  * sequence, which is exactly what a real physics step running between two {@code Post}
+  * invocations would see.
+  */
+ private void assertHoldLeavesThrottleAtOneForExactlyNPhysicsStepsThenReleases(int n) {
+  UUID player = UUID.randomUUID();
+  double[] currentThrottle = {-1.0}; // sentinel - no physics step samples before the first write below
+  ThrottleHoldCommand.Hold hold = new ThrottleHoldCommand.Hold(v -> currentThrottle[0] = v, Level.OVERWORLD, n);
+  ThrottleHoldCommand.putHoldForTest(player, hold);
+
+  for (int step = 1; step <= n; step++) {
+   ThrottleHoldCommand.applyTickToHold(player, hold);
+   int stepNumber = step;
+   assertEquals(1.0, currentThrottle[0], () -> "step " + stepNumber + " of " + n
+     + ": the physics step between this Post invocation and the next must see throttle=1.0");
+   assertTrue(ThrottleHoldCommand.isHeldForTest(player),
+     "the hold must still be tracked after step " + step + " - release must never happen in the same invocation as the last write");
+   hold = new ThrottleHoldCommand.Hold(hold.throttleSetter(), hold.dimension(), hold.remainingTicks() - 1);
+  }
+
+  // The (n+1)th Post invocation - one full physics step after the last real 1.0 write - is the
+  // one that actually releases.
+  ThrottleHoldCommand.applyTickToHold(player, hold);
+  assertEquals(0.0, currentThrottle[0], "release must only happen on the Post invocation AFTER the Nth physics step, never during it");
   assertFalse(ThrottleHoldCommand.isHeldForTest(player));
  }
 }
