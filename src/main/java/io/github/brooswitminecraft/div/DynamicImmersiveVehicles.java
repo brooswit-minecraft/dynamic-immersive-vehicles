@@ -51,6 +51,13 @@ public final class DynamicImmersiveVehicles {
   // Ticket MINECRAFT-546: /div tuning <target> - the read-only, permission-checked tuning-
   // provenance diagnostic. See TuningCommand's own doc.
   NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> TuningCommand.register(event.getDispatcher()));
+  // MINECRAFT-629 (John, Jira 58249): /div holdthrottle <ticks> / /div holdthrottle stop - a
+  // real, always-registered, permission-gated command (no system-property opt-in, unlike every
+  // experimental probe below) so Tayne can hold throttle on the REAL merc230/gmcbrig vehicles on
+  // the real Zippy server, where their own remote tooling cannot hold W. See
+  // ThrottleHoldCommand's own doc.
+  NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> ThrottleHoldCommand.register(event.getDispatcher()));
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> ThrottleHoldCommand.tick());
   // Opt-in, CI/isolated-host-only anchor-frame probe (ticket comment 53243/53244) - OFF by
   // default (Boolean.getBoolean read once inside the probe itself), a strict no-op otherwise.
   // Never touches any real vehicle or world content - see AnchorFrameProbe's own doc.
