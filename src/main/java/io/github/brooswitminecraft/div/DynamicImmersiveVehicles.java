@@ -51,13 +51,17 @@ public final class DynamicImmersiveVehicles {
   // Ticket MINECRAFT-546: /div tuning <target> - the read-only, permission-checked tuning-
   // provenance diagnostic. See TuningCommand's own doc.
   NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> TuningCommand.register(event.getDispatcher()));
-  // MINECRAFT-629 (John, Jira 58249): /div holdthrottle <ticks> / /div holdthrottle stop - a
-  // real, always-registered, permission-gated command (no system-property opt-in, unlike every
-  // experimental probe below) so Tayne can hold throttle on the REAL merc230/gmcbrig vehicles on
-  // the real Zippy server, where their own remote tooling cannot hold W. See
-  // ThrottleHoldCommand's own doc.
+  // MINECRAFT-629 (John, Jira 58249/58252): /div holdthrottle <ticks> / /div holdthrottle stop -
+  // a disposable-test-only command, gated OFF by default via ThrottleHoldTestConfig (a per-world
+  // config file, not a system property - Tayne cannot relaunch Zippy with custom JVM args) so
+  // Tayne can hold throttle on the REAL merc230/gmcbrig vehicles on a DISPOSABLE test world where
+  // their own remote tooling cannot hold W. Bound to the actual player+seat, released on
+  // dismount/disconnect/world-change/explicit-stop/expiry - see ThrottleHoldCommand's own doc for
+  // the full 58252 correction.
   NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> ThrottleHoldCommand.register(event.getDispatcher()));
-  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> ThrottleHoldCommand.tick());
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> ThrottleHoldCommand.tick(event.getServer()));
+  NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) -> ThrottleHoldCommand.onPlayerLoggedOut(event));
+  NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> ThrottleHoldCommand.onPlayerChangedDimension(event));
   // Opt-in, CI/isolated-host-only anchor-frame probe (ticket comment 53243/53244) - OFF by
   // default (Boolean.getBoolean read once inside the probe itself), a strict no-op otherwise.
   // Never touches any real vehicle or world content - see AnchorFrameProbe's own doc.
