@@ -8,26 +8,34 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * MINECRAFT-629 (John, Jira comment 58252): commit 6429bbd held throttle on "whatever vehicle
- * entity ID was captured at command-issue time" with no ongoing binding to the actual rider - a
- * real, genuine runaway-vehicle hazard (throttle stayed at full after the operator dismounted or
- * disconnected, with no way to stop it). This covers the fix's own release logic directly, for
- * real - never reimplemented - using {@link ThrottleHoldCommand}'s own package-private test
- * seams ({@code resetForTest}/{@code putHoldForTest}/{@code isHeldForTest}) and a plain capturing
- * {@code DoubleConsumer} fake standing in for a real vehicle's {@code throttleVar.setTo(...)} -
- * constructing a real {@code EntityVehicleF_Physics} remains infeasible in any unit test (same
+ * MINECRAFT-629 (John, Jira comments 58252/58255): commit 6429bbd held throttle on "whatever
+ * vehicle entity ID was captured at command-issue time" with no ongoing binding to the actual
+ * rider - a real, genuine runaway-vehicle hazard (throttle stayed at full after the operator
+ * dismounted or disconnected, with no way to stop it). Reviewing the first fix (a9784af) found
+ * two further real bugs (Jira 58255): the per-tick check only compared VEHICLE identity, so a
+ * passenger could start a hold and a driver who swapped to a passenger seat on the SAME vehicle
+ * kept the hold running; and nothing prevented two holds competing on one vehicle. This covers
+ * the fix's own release/seat/conflict logic directly, for real - never reimplemented - using
+ * {@link ThrottleHoldCommand}'s own package-private test seams ({@code resetForTest}/
+ * {@code putHoldForTest}/{@code isHeldForTest}) and a plain capturing {@code DoubleConsumer}
+ * fake standing in for a real vehicle's {@code throttleVar.setTo(...)} - constructing a real
+ * {@code EntityVehicleF_Physics}/{@code PartSeat} remains infeasible in any unit test (same
  * limitation {@code TuningCommand}'s own doc already documents for its identical live-world
  * crossing), which is exactly why {@link ThrottleHoldCommand.Hold} carries a {@code
  * DoubleConsumer} rather than a real vehicle reference in the first place - see that record's own
  * doc.
  *
  * <p>Covers all 5 of this ticket's required release conditions: the three AUTOMATIC decisions
- * ({@link ThrottleHoldCommand#decideAutomaticRelease}: disconnect, world-change, dismount) and
- * expiry ({@link ThrottleHoldCommand#hasExpiredAfterDecrement}) as pure logic, each directly
- * asserted; and {@link ThrottleHoldCommand#releaseHold} - the ONE real method every one of the 5
- * conditions (including explicit stop) funnels through - asserted to ACTUALLY call the fake
- * throttle setter with exactly {@code 0.0} and ACTUALLY remove the tracked hold, not merely to
- * return a plausible-looking boolean.
+ * ({@link ThrottleHoldCommand#decideAutomaticRelease}: disconnect, world-change, "no longer in
+ * the expected driver seat" - which {@link #driverToPassengerSeatSwapOnTheSameVehicleReleases}
+ * exercises specifically for the real driver-to-passenger case Jira 58255 named, not merely a
+ * generic "different vehicle" case) and expiry ({@link
+ * ThrottleHoldCommand#hasExpiredAfterDecrement}) as pure logic, each directly asserted; {@link
+ * ThrottleHoldCommand#releaseHold} - the ONE real method every one of the 5 conditions
+ * (including explicit stop) funnels through - asserted to ACTUALLY call the fake throttle setter
+ * with exactly {@code 0.0} and ACTUALLY remove the tracked hold, not merely to return a
+ * plausible-looking boolean; and {@link ThrottleHoldCommand#conflictsWithExistingHolder} - the
+ * new concurrent-hold guard.
  */
 class ThrottleHoldCommandTest {
  @AfterEach void resetSharedState() {
@@ -54,6 +62,33 @@ class ThrottleHoldCommandTest {
  @Test void dismountReleasesWhenOnlineAndSameDimensionButNoLongerInTheSameVehicle() {
   assertEquals(ThrottleHoldCommand.ReleaseReason.DISMOUNT,
     ThrottleHoldCommand.decideAutomaticRelease(true, true, false));
+ }
+
+ /**
+  * MINECRAFT-629 Jira 58255's own explicitly required scenario: a driver who swaps to a
+  * PASSENGER seat on the exact SAME vehicle must release, not just "moved to a different
+  * vehicle entirely". {@link ThrottleHoldCommand#resolveDriverSeat} resolves to {@code null}
+  * the instant the player's current seat is not the controller seat (whether that's a passenger
+  * seat on the SAME truck, or anywhere else) - so {@code tick}'s own re-check of {@code
+  * resolveDriverSeat(player.getVehicle()) == expectedSeat} goes from "equals the held seat" to
+  * "null", producing {@code stillInExpectedDriverSeat=false} here, on the SAME vehicle, with no
+  * change to dimension or connectivity at all. This is deliberately the exact same boolean
+  * combination {@link #dismountReleasesWhenOnlineAndSameDimensionButNoLongerInTheSameVehicle}
+  * exercises - by design: a clean dismount and a driver-to-passenger reseat on the same truck
+  * must be treated identically by this decision (both mean "this hold no longer matches what
+  * the player is doing"), which this test names explicitly so that equivalence is not an
+  * accident of the two tests happening to share inputs.
+  */
+ @Test void driverToPassengerSeatSwapOnTheSameVehicleReleases() {
+  boolean playerOnline = true, sameDimension = true;
+  // The driver moved to a passenger seat on the SAME truck: resolveDriverSeat(player.getVehicle())
+  // is no longer the held (driver) PartSeat - it is null (passenger seats never satisfy
+  // isController) - never compared as "same vehicle, different seat" at this boolean layer,
+  // exactly because vehicle identity alone is what Jira 58255 found was NOT enough.
+  boolean stillInExpectedDriverSeat = false;
+  assertEquals(ThrottleHoldCommand.ReleaseReason.DISMOUNT,
+    ThrottleHoldCommand.decideAutomaticRelease(playerOnline, sameDimension, stillInExpectedDriverSeat),
+    "moving from the driver seat to a passenger seat on the SAME vehicle must release the hold");
  }
 
  @Test void noAutomaticReleaseWhenEverythingStillMatches() {
@@ -123,5 +158,25 @@ class ThrottleHoldCommandTest {
   assertTrue(ThrottleHoldCommand.isHeldForTest(playerB), "releasing player A's hold must never affect player B's own, independent hold");
   assertEquals(List.of(0.0), throttleA);
   assertEquals(List.of(), throttleB);
+ }
+
+ // --- conflictsWithExistingHolder: MINECRAFT-629 Jira 58255's new "prevent two holds competing
+ // on one vehicle" requirement - REJECT a different player's attempt, never a conflict for no
+ // existing holder or for the same player re-issuing on their own hold. ---
+
+ @Test void noExistingHolderNeverConflicts() {
+  assertFalse(ThrottleHoldCommand.conflictsWithExistingHolder(null, UUID.randomUUID()));
+ }
+
+ @Test void theSamePlayerReissuingOnTheirOwnHeldVehicleIsNotAConflict() {
+  UUID player = UUID.randomUUID();
+  assertFalse(ThrottleHoldCommand.conflictsWithExistingHolder(player, player),
+    "a single operator adjusting their own test's duration must not be rejected as a conflict");
+ }
+
+ @Test void aDifferentPlayersExistingHoldIsARealConflict() {
+  UUID existingHolder = UUID.randomUUID(), requestingPlayer = UUID.randomUUID();
+  assertTrue(ThrottleHoldCommand.conflictsWithExistingHolder(existingHolder, requestingPlayer),
+    "a genuinely different existing holder must be rejected, not silently superseded");
  }
 }

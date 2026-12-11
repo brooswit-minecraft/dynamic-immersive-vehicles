@@ -6,6 +6,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import minecrafttransportsimulator.entities.instances.APart;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
+import minecrafttransportsimulator.entities.instances.PartSeat;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -23,35 +24,60 @@ import java.util.UUID;
 import java.util.function.DoubleConsumer;
 
 /**
- * MINECRAFT-629 (John, Jira comments 58249/58252): Tayne's own remote-control tooling on the
- * real Zippy server cannot hold the throttle (W) key down for a sustained drive test.
+ * MINECRAFT-629 (John, Jira comments 58249/58252/58255): Tayne's own remote-control tooling on
+ * the real Zippy server cannot hold the throttle (W) key down for a sustained drive test.
  * {@code RampSeamFixtureProbe}'s own bounded-throttle-input routine
  * ({@code vehicle.throttleVar.setTo(1.0, ...)} held for a fixed tick count) already solves
  * exactly this - this reuses ONLY that one line, bound to whatever REAL vehicle the commanding
- * player is actually riding, with no synthetic vehicle and no carved terrain.
+ * player is actually DRIVING, with no synthetic vehicle and no carved terrain.
  *
- * <p><b>Jira 58252 correction (John, real-server verification of the first version, commit
- * 6429bbd):</b> that version held throttle on "whatever vehicle entity ID was captured at
- * command-issue time" with no ongoing binding to the actual rider - a live vehicle kept full
- * throttle forever (until expiry) after the operator dismounted or disconnected, and
- * {@code stop} looked up the commander's CURRENT mount (null/different after dismounting),
- * never the one actually being held. On a real server with a human physically in the vehicle,
- * that is a genuine runaway-vehicle hazard, not a UX bug. Fixed here:
+ * <p><b>Jira 58252 (real-server verification of the first version, commit 6429bbd):</b> that
+ * version held throttle on "whatever vehicle entity ID was captured at command-issue time" with
+ * no ongoing binding to the actual rider - a live vehicle kept full throttle forever (until
+ * expiry) after the operator dismounted or disconnected, and {@code stop} looked up the
+ * commander's CURRENT mount (null/different after dismounting), never the one actually held. On
+ * a real server with a human physically in the vehicle, that is a genuine runaway-vehicle
+ * hazard, not a UX bug. Fixed in that round:
  * <ul>
- *  <li>Disposable-test-only gate: {@link ThrottleHoldTestConfig#isEnabled()} - a per-world
- *  config file, default OFF, checked fresh on every {@code start} invocation. See that class's
- *  own doc for why this is a separate file from {@code Overrides}, and why it is a file rather
- *  than the system-property pattern every {@code experimental} probe in this ticket uses.</li>
+ *  <li>Disposable-test-only gate, default OFF - see {@link ThrottleHoldTestConfig}.</li>
  *  <li>Bound to the actual player+seat relationship, re-resolved FRESH every tick (never a
- *  cached reference) via {@link #resolveRiddenVehicle} - see that method's own doc for the real,
+ *  cached reference) via {@link #resolveDriverSeat} - see that method's own doc for the real,
  *  decompiled-confirmed MTS rider-proxy mechanism this crosses.</li>
  *  <li>Released - throttle explicitly forced back to {@code 0.0}, never merely abandoned - on
- *  ALL of: disconnect, dismount, world/dimension change, explicit {@code /div holdthrottle
- *  stop}, and tick-count expiry. The three automatic conditions (disconnect/world-change/
- *  dismount) are each covered by {@code ServerTickEvent.Post}'s own fresh-every-tick check
+ *  disconnect, dismount, world/dimension change, explicit {@code /div holdthrottle stop}, and
+ *  tick-count expiry, each covered by {@code ServerTickEvent.Post}'s own fresh-every-tick check
  *  ({@link #tick}) AND, for disconnect/world-change specifically, an immediate, zero-tick-
- *  latency event hook ({@link #onPlayerLoggedOut}/{@link #onPlayerChangedDimension}) - defense
- *  in depth, not either/or.</li>
+ *  latency event hook - defense in depth, not either/or.</li>
+ * </ul>
+ *
+ * <p><b>Jira 58255 (two further real bugs found reviewing that exact commit):</b>
+ * <ul>
+ *  <li>The gate's config file lived under {@code FMLPaths.CONFIGDIR} - per launcher PROFILE on a
+ *  NeoForge integrated server, not per save; enabling one disposable save silently enabled every
+ *  other save in that profile too. Fixed by {@link ThrottleHoldTestConfig} binding to the actual
+ *  save root ({@code MinecraftServer#getWorldPath(LevelResource.ROOT)}) instead - see that
+ *  class's own doc.</li>
+ *  <li>{@link #resolveDriverSeat} (then {@code resolveRiddenVehicle}) accepted ANY {@code APart}
+ *  the player was linked to, and {@link #tick} only ever re-checked "same VEHICLE", never "same
+ *  SEAT" - a passenger could start a hold at all, and a driver who swapped to a passenger seat
+ *  on the SAME vehicle kept the hold running. Fixed: {@link #resolveDriverSeat} now specifically
+ *  requires the resolved part be a {@code PartSeat} whose own {@code placementDefinition.
+ *  isController} is {@code true} (MTS's own real "is this the driver/controller seat" flag,
+ *  confirmed via the decompiled {@code JSONPartDefinition} field) - a passenger seat, or no seat
+ *  at all, resolves to {@code null} and cannot start a hold; {@link #tick} re-resolves and
+ *  compares the exact {@code PartSeat} IDENTITY every tick (not merely "same vehicle"), so moving
+ *  to ANY different seat on the same vehicle - including passenger-to-driver, not only
+ *  driver-to-passenger - also releases.</li>
+ *  <li>New requirement: two holds competing on one vehicle. {@link #startCommand} now rejects a
+ *  new hold outright if the target vehicle already has an ACTIVE hold from a DIFFERENT player
+ *  ({@link #currentHolderOf}) - chosen over silently superseding the existing hold because a
+ *  silent takeover could cut off another operator's in-progress test with no feedback at all;
+ *  rejecting forces an explicit {@code /div holdthrottle stop} from whoever already holds it
+ *  first, which is the safer, less surprising behavior for a tool whose whole point is
+ *  controlling a vehicle a human may be relying on mid-test. The SAME player re-issuing the
+ *  command on their OWN already-held vehicle is NOT treated as a conflict - that is a single
+ *  operator adjusting their own test's duration, not two holds racing each other, so it simply
+ *  replaces their own prior hold.</li>
  * </ul>
  */
 final class ThrottleHoldCommand {
@@ -62,19 +88,20 @@ final class ThrottleHoldCommand {
  /** Deliberately carries a {@code DoubleConsumer}, never a real {@code EntityVehicleF_Physics}
   * directly - constructing one is infeasible in a plain unit test (same limitation
   * {@code TuningCommand}'s own doc already documents for its identical live-world crossing), so
-  * keeping the testable fields (this record) separate from the production-only vehicle-identity
-  * bookkeeping ({@link #heldVehicles}) lets {@link #decideAutomaticRelease}/{@link #releaseHold}
-  * be exercised directly, for real, with a plain capturing fake in place of a real vehicle's own
-  * {@code throttleVar}. */
+  * keeping the testable fields (this record) separate from the production-only seat-identity
+  * bookkeeping ({@link #heldSeats}) lets {@link #decideAutomaticRelease}/{@link #releaseHold}/
+  * {@link #conflictsWithExistingHolder} be exercised directly, for real, with a plain capturing
+  * fake in place of a real vehicle's own {@code throttleVar}. */
  record Hold(DoubleConsumer throttleSetter, ResourceKey<Level> dimension, int remainingTicks) {
   Hold withRemaining(int r) { return new Hold(throttleSetter, dimension, r); }
  }
  private static final Map<UUID, Hold> holds = new HashMap<>();
- // Production-only vehicle-IDENTITY bookkeeping for tick()'s own "still seated in the SAME
- // vehicle" check - kept in lockstep with `holds` (same keys, added/removed together) by
- // start()/releaseHold()/tick() - never read or written anywhere else, and never exposed to the
- // testable Hold record above.
- private static final Map<UUID, EntityVehicleF_Physics> heldVehicles = new HashMap<>();
+ // Production-only seat-IDENTITY bookkeeping for tick()'s own "still in the SAME controlling
+ // seat" check (Jira 58255 - comparing vehicle identity alone was not enough) AND for
+ // currentHolderOf's own concurrent-hold guard - kept in lockstep with `holds` (same keys, added/
+ // removed together) by start()/releaseHold()/tick() - never read or written anywhere else, and
+ // never exposed to the testable Hold record above.
+ private static final Map<UUID, PartSeat> heldSeats = new HashMap<>();
 
  static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
   dispatcher.register(Commands.literal("div")
@@ -86,27 +113,36 @@ final class ThrottleHoldCommand {
  }
 
  private static int startCommand(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
-  if (!ThrottleHoldTestConfig.isEnabled()) {
-   ctx.getSource().sendFailure(Component.literal("[DIV] This disposable test tool is disabled on this world."
-     + " Create config/dynamic-immersive-vehicles-throttlehold-test.json with {\"enabled\": true}"
-     + " on a DISPOSABLE test world only - never on a real/production world - to enable it."));
+  MinecraftServer server = ctx.getSource().getServer();
+  if (!ThrottleHoldTestConfig.isEnabled(server)) {
+   ctx.getSource().sendFailure(Component.literal("[DIV] This disposable test tool is disabled on this save."
+     + " Create " + ThrottleHoldTestConfig.FILE_NAME + " with {\"enabled\": true} directly in THIS save's own"
+     + " world folder (not the profile-wide config directory) on a DISPOSABLE test save only - never on a"
+     + " real/production save - to enable it."));
    return 0;
   }
   ServerPlayer player = ctx.getSource().getPlayerOrException();
   int ticks = IntegerArgumentType.getInteger(ctx, "ticks");
-  EntityVehicleF_Physics vehicle = resolveRiddenVehicle(player.getVehicle());
-  if (vehicle == null) {
-   ctx.getSource().sendFailure(Component.literal("[DIV] You must be riding a real vehicle to hold its throttle."));
+  PartSeat seat = resolveDriverSeat(player.getVehicle());
+  if (seat == null) {
+   ctx.getSource().sendFailure(Component.literal("[DIV] You must be in the DRIVER seat of a real vehicle to hold its throttle - a passenger seat cannot."));
    return 0;
   }
+  EntityVehicleF_Physics vehicle = seat.vehicleOn;
   UUID uuid = player.getUUID();
+  UUID existingHolder = currentHolderOf(vehicle);
+  if (conflictsWithExistingHolder(existingHolder, uuid)) {
+   ctx.getSource().sendFailure(Component.literal("[DIV] This vehicle already has an active throttle hold from another session."
+     + " Ask them to run '/div holdthrottle stop', or wait for it to expire, before starting a new one."));
+   return 0;
+  }
   holds.put(uuid, new Hold(value -> vehicle.throttleVar.setTo(value, true), player.level().dimension(), ticks));
-  heldVehicles.put(uuid, vehicle);
+  heldSeats.put(uuid, seat);
   String vehicleKey = vehicle.definition != null ? vehicle.definition.packID + ":" + vehicle.definition.systemName : "unknown";
   LOGGER.info("[DIV holdThrottle] player=" + player.getGameProfile().getName() + " vehicleKey=" + vehicleKey
     + " ticks=" + ticks + " - starting bounded throttle hold");
   ctx.getSource().sendSuccess(() -> Component.literal("[DIV] Holding throttle for " + ticks + " ticks (" + (ticks / 20.0)
-    + "s). Releases automatically on dismount/disconnect/world-change/expiry, or run '/div holdthrottle stop'."), true);
+    + "s). Releases automatically on dismount/seat-change/disconnect/world-change/expiry, or run '/div holdthrottle stop'."), true);
   return 1;
  }
 
@@ -124,52 +160,77 @@ final class ThrottleHoldCommand {
   * The ONE place a hold is ever actually ended - removes BOTH tracking maps' entries AND sets
   * the real throttle back to {@code 0.0} (never merely stops touching it), for every one of the
   * 5 release conditions this ticket requires: explicit stop calls this directly; {@link #tick}/
-  * {@link #onPlayerLoggedOut}/{@link #onPlayerChangedDimension} all funnel dismount/disconnect/
-  * world-change/expiry through this exact same method, never a separate ad hoc release path.
-  * Returns {@code false} if there was no active hold to release - not an error: a player running
-  * {@code /div holdthrottle stop} with nothing held, or a disconnect/dimension-change event
-  * firing for a player who was never holding one, are both legitimate no-ops here.
+  * {@link #onPlayerLoggedOut}/{@link #onPlayerChangedDimension} all funnel dismount/seat-change/
+  * disconnect/world-change/expiry through this exact same method, never a separate ad hoc
+  * release path. Returns {@code false} if there was no active hold to release - not an error: a
+  * player running {@code /div holdthrottle stop} with nothing held, or a disconnect/dimension-
+  * change event firing for a player who was never holding one, are both legitimate no-ops here.
   */
  static boolean releaseHold(UUID playerUuid, String reason) {
   Hold h = holds.remove(playerUuid);
-  heldVehicles.remove(playerUuid);
+  heldSeats.remove(playerUuid);
   if (h == null) return false;
   h.throttleSetter().accept(0.0);
   LOGGER.info("[DIV holdThrottle] released player=" + playerUuid + " reason=" + reason);
   return true;
  }
 
+ /** Pure - the one existing holder, if any, actually CONFLICTS with a new request from
+  * {@code requestingPlayer}. {@code null} (nothing currently holds the target vehicle) never
+  * conflicts; the SAME player re-issuing on their own already-held vehicle never conflicts
+  * either (a single operator adjusting their own test, not two holds racing) - see this class's
+  * own doc for why a genuine conflict (a DIFFERENT player) is rejected outright rather than
+  * silently superseded. */
+ static boolean conflictsWithExistingHolder(UUID existingHolderOrNull, UUID requestingPlayer) {
+  return existingHolderOrNull != null && !existingHolderOrNull.equals(requestingPlayer);
+ }
+
+ /** The player currently holding a throttle hold on {@code vehicle}, if any - a plain linear
+  * scan over {@link #heldSeats} (never more than a small handful of real, simultaneous, human-
+  * driven test sessions at once, so this is not a hot-path concern) rather than a second,
+  * separately-maintained reverse-index map that could drift out of sync with {@link #holds}/
+  * {@link #heldSeats} on its own. */
+ private static UUID currentHolderOf(EntityVehicleF_Physics vehicle) {
+  for (var entry : heldSeats.entrySet()) {
+   if (entry.getValue().vehicleOn == vehicle) return entry.getKey();
+  }
+  return null;
+ }
+
  enum ReleaseReason { DISCONNECT, WORLD_CHANGE, DISMOUNT, EXPIRY }
 
  /**
-  * Pure decision logic - never touches a real player/vehicle/{@code ComputedVariable}, so it is
-  * directly unit-testable with plain booleans, no live world needed at all.
+  * Pure decision logic - never touches a real player/vehicle/seat/{@code ComputedVariable}, so
+  * it is directly unit-testable with plain booleans, no live world needed at all.
   * <p>{@code playerOnline}: is the holding player still connected to this server right now (a
   * fresh lookup by UUID every tick, never a cached {@code ServerPlayer} reference - a stale
   * reference could stay non-null across a disconnect/reconnect and silently keep holding for
   * the WRONG session). {@code sameDimension}: is that player still in the exact dimension the
-  * hold started in. {@code stillSeatedInSameVehicle}: re-resolving "what vehicle is this player
-  * riding right now" via the SAME {@link #resolveRiddenVehicle} the hold started with, compared
-  * by identity against the vehicle the hold is actually for - covers a clean dismount (resolves
-  * to {@code null}) and a mid-hold reseat into a DIFFERENT vehicle (resolves to something, just
-  * not the right one) identically, as it should: either way this specific hold no longer
-  * matches what the player is currently doing.
+  * hold started in. {@code stillInExpectedDriverSeat}: re-resolving "what SEAT is this player
+  * in right now, and is it still the controlling/driver seat" via the SAME
+  * {@link #resolveDriverSeat} the hold started with, compared by IDENTITY against the specific
+  * {@code PartSeat} the hold is actually for (Jira 58255 - comparing only the VEHICLE was not
+  * enough) - covers a clean dismount (resolves to {@code null}), moving to a DIFFERENT seat on
+  * the SAME vehicle including driver-to-passenger or passenger-to-driver (resolves to a
+  * different {@code PartSeat}, or to {@code null} if the new seat is not a controller seat), and
+  * moving to a different vehicle entirely, all identically: any of these means this specific
+  * hold no longer matches what the player is currently doing.
   */
- static ReleaseReason decideAutomaticRelease(boolean playerOnline, boolean sameDimension, boolean stillSeatedInSameVehicle) {
+ static ReleaseReason decideAutomaticRelease(boolean playerOnline, boolean sameDimension, boolean stillInExpectedDriverSeat) {
   if (!playerOnline) return ReleaseReason.DISCONNECT;
   if (!sameDimension) return ReleaseReason.WORLD_CHANGE;
-  if (!stillSeatedInSameVehicle) return ReleaseReason.DISMOUNT;
+  if (!stillInExpectedDriverSeat) return ReleaseReason.DISMOUNT;
   return null;
  }
 
  /**
   * Registered on {@code ServerTickEvent.Post}. Re-derives every input {@link
-  * #decideAutomaticRelease} needs FRESH, every tick, from the live server/player/vehicle state -
+  * #decideAutomaticRelease} needs FRESH, every tick, from the live server/player/seat state -
   * never from anything captured once at hold-start - so a player who reconnects as a genuinely
-  * different session, or whose current mount changes mid-hold, can never be mistaken for the
-  * same still-valid hold. Iterates a snapshot of the key set (not the live map) specifically so
-  * {@link #releaseHold} - called from inside this same loop - can safely remove entries without
-  * a {@code ConcurrentModificationException}.
+  * different session, or whose current seat changes mid-hold (Jira 58255), can never be mistaken
+  * for the same still-valid hold. Iterates a snapshot of the key set (not the live map)
+  * specifically so {@link #releaseHold} - called from inside this same loop - can safely remove
+  * entries without a {@code ConcurrentModificationException}.
   */
  static void tick(MinecraftServer server) {
   if (holds.isEmpty()) return;
@@ -179,10 +240,10 @@ final class ThrottleHoldCommand {
    ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
    boolean playerOnline = player != null;
    boolean sameDimension = playerOnline && player.level().dimension().equals(h.dimension());
-   EntityVehicleF_Physics expectedVehicle = heldVehicles.get(playerUuid);
-   boolean stillSeatedInSameVehicle = playerOnline && expectedVehicle != null && expectedVehicle.isValid
-     && resolveRiddenVehicle(player.getVehicle()) == expectedVehicle;
-   ReleaseReason reason = decideAutomaticRelease(playerOnline, sameDimension, stillSeatedInSameVehicle);
+   PartSeat expectedSeat = heldSeats.get(playerUuid);
+   boolean stillInExpectedDriverSeat = playerOnline && expectedSeat != null && expectedSeat.vehicleOn != null
+     && expectedSeat.vehicleOn.isValid && resolveDriverSeat(player.getVehicle()) == expectedSeat;
+   ReleaseReason reason = decideAutomaticRelease(playerOnline, sameDimension, stillInExpectedDriverSeat);
    if (reason != null) { releaseHold(playerUuid, reason.toString()); continue; }
    if (hasExpiredAfterDecrement(h.remainingTicks())) { releaseHold(playerUuid, ReleaseReason.EXPIRY.toString()); continue; }
    h.throttleSetter().accept(1.0);
@@ -192,8 +253,7 @@ final class ThrottleHoldCommand {
 
  /** Pure - whether a hold with {@code remainingTicksBeforeThisTick} ticks left BEFORE this
   * tick's own decrement has now run out (i.e. {@code remainingTicksBeforeThisTick - 1 <= 0}).
-  * Extracted from {@link #tick} so the expiry decision - the 5th and last of this ticket's
-  * required release conditions - is directly unit-testable too, alongside
+  * Extracted from {@link #tick} so the expiry decision is directly unit-testable too, alongside
   * {@link #decideAutomaticRelease}'s other three. */
  static boolean hasExpiredAfterDecrement(int remainingTicksBeforeThisTick) {
   return remainingTicksBeforeThisTick - 1 <= 0;
@@ -214,23 +274,19 @@ final class ThrottleHoldCommand {
 
  /**
   * Crosses from whatever vanilla {@code Entity} a player is riding to the real MTS
-  * {@code EntityVehicleF_Physics}, if any - NOT the same single-hop crossing
-  * {@link TuningCommand#wrappedMtsEntity} does. Decompiling the exact pinned MTS jar
-  * ({@code mcinterface1211.WrapperEntity#setRiding}) confirms a rider does NOT vanilla-mount the
-  * vehicle's own wrapper entity directly: MTS spawns a SEPARATE per-rider proxy entity
-  * ({@code BuilderEntityLinkedSeat}, whose own public {@code entity} field points at the actual
-  * MTS part/seat being ridden, e.g. a {@code PartSeat}) and vanilla-mounts the player on THAT
-  * proxy instead - confirmed via that exact class's own decompiled fields/constructor. This
-  * checks for that proxy first and unwraps its {@code entity} field directly (a public field, no
-  * reflection needed); only falls back to {@link TuningCommand#wrappedMtsEntity} for a
-  * hypothetical direct-mount case this repo has no way to verify is unreachable in every real
-  * MTS vehicle configuration. Either path can resolve to a {@code PartSeat} (or similar) rather
-  * than the vehicle itself - {@code APart#vehicleOn} (a real, public, {@code final} field)
-  * reaches the owning vehicle from there. Never throws - degrades to {@code null} ("not riding
-  * any real vehicle") for anything else, the same safety contract {@code wrappedMtsEntity}
-  * itself already documents.
+  * {@code PartSeat} they occupy, WITHOUT yet checking whether it is the controlling/driver seat.
+  * Decompiling the exact pinned MTS jar ({@code mcinterface1211.WrapperEntity#setRiding})
+  * confirms a rider does NOT vanilla-mount the vehicle's own wrapper entity directly: MTS spawns
+  * a SEPARATE per-rider proxy entity ({@code BuilderEntityLinkedSeat}, whose own public
+  * {@code entity} field points at the actual MTS part/seat being ridden) and vanilla-mounts the
+  * player on THAT proxy instead - confirmed via that exact class's own decompiled fields/
+  * constructor. This checks for that proxy first and unwraps its {@code entity} field directly
+  * (a public field, no reflection needed); only falls back to
+  * {@link TuningCommand#wrappedMtsEntity} for a hypothetical direct-mount case this repo has no
+  * way to verify is unreachable in every real MTS vehicle configuration. Never throws -
+  * degrades to {@code null} for anything else, or for a resolved part that is not a seat at all.
   */
- static EntityVehicleF_Physics resolveRiddenVehicle(Entity ridden) {
+ private static PartSeat resolveRiddenSeat(Entity ridden) {
   if (ridden == null) return null;
   Object mtsEntity;
   if (ridden instanceof mcinterface1211.BuilderEntityLinkedSeat seatProxy) {
@@ -238,14 +294,27 @@ final class ThrottleHoldCommand {
   } else {
    mtsEntity = TuningCommand.wrappedMtsEntity(ridden);
   }
-  if (mtsEntity instanceof EntityVehicleF_Physics vehicle) return vehicle;
-  if (mtsEntity instanceof APart part) return part.vehicleOn;
-  return null;
+  return mtsEntity instanceof PartSeat seat ? seat : null;
+ }
+
+ /**
+  * MINECRAFT-629 Jira 58255: the actual CONTROLLING/driver seat the player is in right now, or
+  * {@code null} if they are not seated at all, or are seated in a non-controller (passenger)
+  * seat - {@code PartSeat.placementDefinition.isController} is MTS's own real, pack-authored
+  * "is this specific seat slot the vehicle's driver/controller position" flag (confirmed via the
+  * decompiled {@code JSONPartDefinition} field), not inferred or guessed. A passenger seat on
+  * the exact same vehicle a driver is also seated in resolves to {@code null} here just as
+  * surely as not being seated at all - the ONLY thing this ever returns non-null for is the one
+  * real driver seat, which is exactly what {@link #startCommand}/{@link #tick} both need.
+  */
+ static PartSeat resolveDriverSeat(Entity ridden) {
+  PartSeat seat = resolveRiddenSeat(ridden);
+  return seat != null && seat.placementDefinition.isController ? seat : null;
  }
 
  // Package-private test seams - mirrors Overrides#setForTest's own established pattern for
  // exercising static, otherwise-process-lifetime state directly and in isolation.
- static void resetForTest() { holds.clear(); heldVehicles.clear(); }
+ static void resetForTest() { holds.clear(); heldSeats.clear(); }
  static void putHoldForTest(UUID playerUuid, Hold hold) { holds.put(playerUuid, hold); }
  static boolean isHeldForTest(UUID playerUuid) { return holds.containsKey(playerUuid); }
 }
