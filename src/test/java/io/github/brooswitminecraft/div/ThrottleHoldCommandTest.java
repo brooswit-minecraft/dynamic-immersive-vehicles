@@ -307,4 +307,116 @@ class ThrottleHoldCommandTest {
   assertEquals(0.0, currentThrottle[0], "release must only happen on the Post invocation AFTER the Nth physics step, never during it");
   assertFalse(ThrottleHoldCommand.isHeldForTest(player));
  }
+
+ // --- MINECRAFT-629 Jira comment 58321: John's real Zippy test on exact bdc21c0 - throttle=1.0
+ // held for the full 87 captured ticks but drive=0.0 the whole time, because the real service
+ // brake (brakeVar) stayed asserted (braking=true/brakeActive=true, parkingBrakeActive=false).
+ // Decompiling the pinned MTS jar confirms a real forward keypress ALWAYS also clears
+ // powered.brakeVar (ControlSystem.controlGroundVehicle, right after its throttle-write packet) -
+ // the synthetic server-side throttle write this whole class performs never did. Fixed: Hold now
+ // also carries a brakeSetter + originalBrakeValue; applyTickToHold asserts the brake released
+ // (0.0) on the SAME tick it writes throttle=1.0, and releaseHold restores it to EXACTLY what it
+ // was before the hold started (never a bare 0.0) - same "never both the final write and the
+ // actual release in one Post invocation" discipline Jira 58261 already established for
+ // throttle, applied identically here for brake. ---
+
+ /**
+  * The exact bug Jira 58321 reported: a vehicle already braked (brakeVar.currentValue > 0,
+  * e.g. parked) when the hold starts must have that brake released for the FIRST tick's own
+  * physics step, not merely "eventually" - applyTickToHold must write both throttle=1.0 AND
+  * brake=0.0 together, every tick, the same real mechanism a legitimate forward keypress uses.
+  */
+ @Test void applyTickToHoldReleasesAnAlreadyAssertedServiceBrakeOnTheSameTickItAssertsThrottle() {
+  UUID player = UUID.randomUUID();
+  List<Double> throttleValuesSet = new ArrayList<>();
+  List<Double> brakeValuesSet = new ArrayList<>();
+  ThrottleHoldCommand.Hold hold = new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, 1.0, Level.OVERWORLD, 3);
+  ThrottleHoldCommand.putHoldForTest(player, hold);
+
+  ThrottleHoldCommand.applyTickToHold(player, hold);
+
+  assertEquals(List.of(1.0), throttleValuesSet, "throttle must be asserted to 1.0");
+  assertEquals(List.of(0.0), brakeValuesSet,
+    "the service brake must be released (0.0) on the SAME tick throttle is asserted - the same real mechanism a forward keypress uses");
+ }
+
+ /**
+  * Jira 58321's own required duration behavior: the brake must stay released for EVERY tick the
+  * hold covers, not merely the first one - mirroring {@link
+  * #multiTickHoldWritesOnceEachTickAndKeepsCountingDownUntilItExpiresOneInvocationAfterTheLastWrite}
+  * for throttle.
+  */
+ @Test void multiTickHoldKeepsTheServiceBrakeReleasedOnEveryTickUntilItExpires() {
+  UUID player = UUID.randomUUID();
+  List<Double> throttleValuesSet = new ArrayList<>();
+  List<Double> brakeValuesSet = new ArrayList<>();
+  ThrottleHoldCommand.Hold hold = new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, 1.0, Level.OVERWORLD, 2);
+  ThrottleHoldCommand.putHoldForTest(player, hold);
+
+  ThrottleHoldCommand.applyTickToHold(player, hold);
+  assertEquals(List.of(0.0), brakeValuesSet, "first tick: brake released alongside throttle");
+
+  ThrottleHoldCommand.Hold stillHeld = new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, 1.0, Level.OVERWORLD, 1);
+  ThrottleHoldCommand.applyTickToHold(player, stillHeld);
+  assertEquals(List.of(0.0, 0.0), brakeValuesSet, "second (last) tick: brake released again - release of the HOLD is deferred, brake stays released");
+
+  ThrottleHoldCommand.Hold pendingRelease = new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, 1.0, Level.OVERWORLD, 0);
+  ThrottleHoldCommand.applyTickToHold(player, pendingRelease);
+  assertEquals(List.of(1.0), throttleValuesSet.subList(0, 1), "sanity: throttle writes happened");
+  assertEquals(List.of(0.0, 0.0, 1.0), brakeValuesSet,
+    "the THIRD invocation is the actual hold release - it must restore the brake to its ORIGINAL value (1.0), not leave it at the synthetic 0.0 override");
+ }
+
+ /**
+  * Jira 58321's own explicit safety requirement: restoring is NEVER a bare {@code 0.0} - a
+  * vehicle that was legitimately braked (e.g. parked) before the hold started must be left
+  * EXACTLY as braked once the hold ends, never forced open with no driver (the same class of
+  * runaway-vehicle hazard this ticket's history, Jira 58252, already fixed once for throttle).
+  */
+ @Test void releaseHoldRestoresTheServiceBrakeToItsExactOriginalValueNeverABareZero() {
+  UUID player = UUID.randomUUID();
+  List<Double> throttleValuesSet = new ArrayList<>();
+  List<Double> brakeValuesSet = new ArrayList<>();
+  // The vehicle was parked with a half-applied brake pedal (0.7) before the hold ever started.
+  ThrottleHoldCommand.putHoldForTest(player, new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, 0.7, Level.OVERWORLD, 100));
+
+  boolean released = ThrottleHoldCommand.releaseHold(player, "test");
+
+  assertTrue(released);
+  assertEquals(List.of(0.7), brakeValuesSet,
+    "release must restore the EXACT original brake value (0.7), never a bare 0.0 that would leave the vehicle unbraked with no driver");
+ }
+
+ /** A vehicle that was NOT braked at all (originalBrakeValue=0.0) before the hold started must
+  * simply end up unbraked again on release - restoring to 0.0 is correct in that specific case,
+  * not a special one needing different handling from the 0.7 case above. */
+ @Test void releaseHoldRestoresToZeroWhenTheVehicleWasNotBrakedBeforeTheHoldStarted() {
+  UUID player = UUID.randomUUID();
+  List<Double> throttleValuesSet = new ArrayList<>();
+  List<Double> brakeValuesSet = new ArrayList<>();
+  ThrottleHoldCommand.putHoldForTest(player, new ThrottleHoldCommand.Hold(
+    throttleValuesSet::add, brakeValuesSet::add, 0.0, Level.OVERWORLD, 100));
+
+  assertTrue(ThrottleHoldCommand.releaseHold(player, "test"));
+
+  assertEquals(List.of(0.0), brakeValuesSet);
+ }
+
+ /** The legacy 3-arg {@link ThrottleHoldCommand.Hold} constructor (every pre-58321 test in this
+  * file uses it) must still behave safely with no explicit brake wiring at all: a no-op brake
+  * setter and originalBrakeValue=0.0, so release never throws and never asserts a brake value a
+  * test never configured. */
+ @Test void theLegacyThreeArgHoldConstructorStillWorksSafelyWithNoBrakeWiring() {
+  UUID player = UUID.randomUUID();
+  List<Double> throttleValuesSet = new ArrayList<>();
+  ThrottleHoldCommand.putHoldForTest(player, new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 10));
+
+  assertDoesNotThrow(() -> ThrottleHoldCommand.releaseHold(player, "test"));
+  assertEquals(List.of(0.0), throttleValuesSet);
+ }
 }

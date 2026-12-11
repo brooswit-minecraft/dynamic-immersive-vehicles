@@ -121,21 +121,85 @@ import java.util.function.DoubleConsumer;
  *  runs in between - the one BEFORE that next {@code Post} fires - actually sees {@code 1.0} as
  *  its input, for every one of the requested {@code N} ticks, before release ever happens.</li>
  * </ul>
+ *
+ * <p><b>Jira comment 58321 (John, real Zippy test on exact bdc21c0): the service brake, not the
+ * throttle, was the real bug.</b> On the copied 8x8 ramp with the stock GMC Brigadier, {@code
+ * /div holdthrottle 100} ran the full 87 captured ticks with {@code throttle=1.0} but {@code
+ * drive=0.0} the entire time - {@code PhysicsBridge}'s own diagnostic log line ({@code "drive="
+ * +drive+" braking="+braking+...+" brakeActive="+v.brakeVar.isActive+" parkingBrakeActive="
+ * +v.parkingBrakeVar.isActive}) showed {@code braking=true}/{@code brakeActive=true} the whole
+ * time, with {@code parkingBrakeActive=false} - the PARKING brake was never the issue; the
+ * SERVICE brake ({@code brakeVar}) was. Decompiling the exact pinned MTS jar ({@code
+ * minecraft-transport-simulator-286703-7926606.jar}, via {@code vineflower}) confirms why: the
+ * real, human-facing forward-key path - {@code ControlSystem.controlGroundVehicle}'s
+ * non-{@code hasIncrementalThrottle} branch - does TWO sends on every press, not one (confirmed
+ * adjacent in the decompiled {@code ControlSystem.java}):
+ * <pre>
+ * if (throttleRequest != -999.0 &amp;&amp; throttleRequestLastCheck != throttleRequest) {
+ *   InterfaceManager.packetInterface.sendToServer(new PacketEntityVariableSet(powered.throttleVar, throttleRequest));
+ * }
+ * if (throttleRequest &gt; 0.0 &amp;&amp; powered.brakeVar.currentValue &gt; 0.0) {
+ *   InterfaceManager.packetInterface.sendToServer(new PacketEntityVariableSet(powered.brakeVar, 0.0));
+ * }
+ * </pre>
+ * A real forward keypress ALWAYS also clears {@code powered.brakeVar} - MTS's own real "is the
+ * service brake asserted" {@code ComputedVariable} (public, final, on {@code
+ * AEntityVehicleD_Moving}, the exact class that also defines {@code parkingBrakeVar}) - whenever
+ * it was nonzero. {@link #startCommand}'s synthetic throttle write (a direct {@code
+ * vehicle.throttleVar.setTo(...)} server-side call, bypassing the client {@code ControlSystem}
+ * entirely) never went anywhere near that packet path, so a vehicle already braked when the hold
+ * started - e.g. parked, or simply never driven since spawn - stayed braked for the hold's
+ * entire duration. {@code MultiContactFrictionSolver}'s own per-contact code confirms the
+ * consequence: {@code boolean braking = c.brakeMagnitude()>0.0}, and the drive-force branch is
+ * reached only in the {@code else} of that exact check - a braked wheel never receives any drive
+ * force at all, which is exactly John's own "invalid drive attempt, not evidence of truck slope
+ * failure" read of the capture.
+ *
+ * <p>Fixed, applying the SAME real mechanism a legitimate forward-key press uses (never a
+ * vehicle-specific hack, so it applies identically to the Mercedes, the GMC Brigadier, or any
+ * other MTS ground vehicle): {@link Hold} now also carries a {@code brakeSetter} (the real
+ * {@code vehicle.brakeVar.setTo(value, true)}) and the {@code originalBrakeValue} captured at
+ * hold-start. {@link #applyTickToHold} asserts the brake RELEASED ({@code 0.0}) on every tick it
+ * writes throttle {@code 1.0} - same tick, same real write, same tick-ordering care already
+ * established for throttle (Jira 58261): the final release-worthy write and the actual release
+ * are never performed in the same {@code Post} invocation. {@link #releaseHold} - still the ONE
+ * place any hold ever actually ends, for every one of the 5 release conditions - now restores
+ * {@code brakeVar} to {@code originalBrakeValue} (never a bare {@code 0.0}) in that same call,
+ * right alongside the existing throttle-to-{@code 0.0} restore: a vehicle that was legitimately
+ * braked (e.g. parked) before the hold started is left exactly as braked as it was once the hold
+ * ends - not forced open with no driver, which would be a new runaway-vehicle hazard of its own,
+ * the same class of bug this ticket's history (Jira 58252) already fixed once for throttle.
  */
 final class ThrottleHoldCommand {
  private ThrottleHoldCommand() {}
  static final int MAX_HOLD_TICKS = 1200; // 60s at 20tps
  private static final Logger LOGGER = LogUtils.getLogger();
 
- /** Deliberately carries a {@code DoubleConsumer}, never a real {@code EntityVehicleF_Physics}
+ /** Deliberately carries {@code DoubleConsumer}s, never a real {@code EntityVehicleF_Physics}
   * directly - constructing one is infeasible in a plain unit test (same limitation
   * {@code TuningCommand}'s own doc already documents for its identical live-world crossing), so
   * keeping the testable fields (this record) separate from the production-only seat-identity
   * bookkeeping ({@link #heldSeats}) lets {@link #decideAutomaticRelease}/{@link #releaseHold}/
-  * {@link #conflictsWithExistingHolder} be exercised directly, for real, with a plain capturing
-  * fake in place of a real vehicle's own {@code throttleVar}. */
- record Hold(DoubleConsumer throttleSetter, ResourceKey<Level> dimension, int remainingTicks) {
-  Hold withRemaining(int r) { return new Hold(throttleSetter, dimension, r); }
+  * {@link #conflictsWithExistingHolder} be exercised directly, for real, with plain capturing
+  * fakes in place of a real vehicle's own {@code throttleVar}/{@code brakeVar}.
+  *
+  * <p>Jira comment 58321: {@code brakeSetter} and {@code originalBrakeValue} are the service-
+  * brake half of this same hold - see this class's own top-level doc for why a real forward
+  * keypress always also clears MTS's real {@code brakeVar}, and why a synthetic server-side
+  * throttle write (this whole class's reason for existing) never did. {@code originalBrakeValue}
+  * is captured ONCE, at hold-start ({@link #startCommand}), specifically so {@link #releaseHold}
+  * can restore it exactly - never a bare {@code 0.0} - rather than unconditionally leaving a
+  * vehicle that was legitimately braked before the hold started unbraked with no driver once the
+  * hold ends. The 3-arg constructor below exists ONLY so every pre-existing throttle-only test
+  * (predating Jira 58321) keeps compiling unchanged - it installs a real no-op brake setter and
+  * {@code originalBrakeValue=0.0}, which is exactly correct for those tests since none of them
+  * exercise brake behavior at all. */
+ record Hold(DoubleConsumer throttleSetter, DoubleConsumer brakeSetter, double originalBrakeValue,
+     ResourceKey<Level> dimension, int remainingTicks) {
+  Hold(DoubleConsumer throttleSetter, ResourceKey<Level> dimension, int remainingTicks) {
+   this(throttleSetter, ignored -> {}, 0.0, dimension, remainingTicks);
+  }
+  Hold withRemaining(int r) { return new Hold(throttleSetter, brakeSetter, originalBrakeValue, dimension, r); }
  }
  private static final Map<UUID, Hold> holds = new HashMap<>();
  // Production-only seat-IDENTITY bookkeeping for tick()'s own "still in the SAME controlling
@@ -178,7 +242,12 @@ final class ThrottleHoldCommand {
      + " Ask them to run '/div holdthrottle stop', or wait for it to expire, before starting a new one."));
    return 0;
   }
-  installHold(uuid, new Hold(value -> vehicle.throttleVar.setTo(value, true), player.level().dimension(), ticks), seat);
+  // Jira comment 58321: capture the vehicle's CURRENT service-brake value before touching
+  // anything - this is what releaseHold restores to, so a vehicle that was legitimately braked
+  // (e.g. parked) before the hold started is left exactly as braked once the hold ends.
+  double originalBrakeValue = vehicle.brakeVar.currentValue;
+  installHold(uuid, new Hold(value -> vehicle.throttleVar.setTo(value, true),
+      value -> vehicle.brakeVar.setTo(value, true), originalBrakeValue, player.level().dimension(), ticks), seat);
   String vehicleKey = vehicle.definition != null ? vehicle.definition.packID + ":" + vehicle.definition.systemName : "unknown";
   LOGGER.info("[DIV holdThrottle] player=" + player.getGameProfile().getName() + " vehicleKey=" + vehicleKey
     + " ticks=" + ticks + " - starting bounded throttle hold");
@@ -199,7 +268,9 @@ final class ThrottleHoldCommand {
 
  /**
   * The ONE place a hold is ever actually ended - removes BOTH tracking maps' entries AND sets
-  * the real throttle back to {@code 0.0} (never merely stops touching it), for every one of the
+  * the real throttle back to {@code 0.0} (never merely stops touching it), AND - Jira comment
+  * 58321 - restores the real service brake to exactly {@code originalBrakeValue} (the value it
+  * held before this hold ever touched it, never a bare {@code 0.0}), for every one of the
   * 5 release conditions this ticket requires: explicit stop calls this directly; {@link #tick}/
   * {@link #onPlayerLoggedOut}/{@link #onPlayerChangedDimension} all funnel dismount/seat-change/
   * disconnect/world-change/expiry through this exact same method, never a separate ad hoc
@@ -212,6 +283,10 @@ final class ThrottleHoldCommand {
   heldSeats.remove(playerUuid);
   if (h == null) return false;
   h.throttleSetter().accept(0.0);
+  // Jira comment 58321: restore the service brake to exactly what it was BEFORE this hold ever
+  // touched it - never a bare 0.0 - so a vehicle that was legitimately braked (e.g. parked)
+  // before the hold started is not left unbraked with no driver once the hold ends.
+  h.brakeSetter().accept(h.originalBrakeValue());
   LOGGER.info("[DIV holdThrottle] released player=" + playerUuid + " reason=" + reason);
   return true;
  }
@@ -330,6 +405,12 @@ final class ThrottleHoldCommand {
    return;
   }
   h.throttleSetter().accept(1.0);
+  // Jira comment 58321: assert the service brake RELEASED on the exact same tick throttle=1.0
+  // is written - the same real mechanism a legitimate forward keypress uses (see this class's
+  // own top-level doc) - with the same tick-ordering care as the throttle write itself: this
+  // happens every tick a real 1.0 is owed, never deferred, so the brake is actually released for
+  // every physics step the hold is supposed to cover, not merely on the first tick.
+  h.brakeSetter().accept(0.0);
   holds.put(playerUuid, h.withRemaining(h.remainingTicks() - 1));
  }
 
