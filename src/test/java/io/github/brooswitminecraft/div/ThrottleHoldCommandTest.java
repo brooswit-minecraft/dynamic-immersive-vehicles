@@ -179,4 +179,78 @@ class ThrottleHoldCommandTest {
   assertTrue(ThrottleHoldCommand.conflictsWithExistingHolder(existingHolder, requestingPlayer),
     "a genuinely different existing holder must be rejected, not silently superseded");
  }
+
+ // --- installHold: MINECRAFT-629 Jira comment 58258's first new bug - startCommand used to
+ // overwrite a player's tracked hold directly, with no call through releaseHold, so switching
+ // to a genuinely different vehicle mid-hold orphaned the OLD vehicle's throttle setter at
+ // whatever value it last had. installHold is now the ONE place a hold is ever installed, and
+ // must always release (zero) any pre-existing hold for that UUID FIRST. ---
+
+ /**
+  * The specific scenario Jira comment 58258 named: the SAME player switches to a DIFFERENT
+  * vehicle mid-hold and issues the command again. Distinct from {@link
+  * #driverToPassengerSeatSwapOnTheSameVehicleReleases} above, which covers the automatic
+  * same-vehicle seat-change release decision - this covers the actual INSTALL path overwriting
+  * a hold outright, which that pure decision logic never touches at all.
+  */
+ @Test void switchingToADifferentVehicleMidHoldZeroesTheOldVehiclesThrottleBeforeInstallingTheNew() {
+  UUID player = UUID.randomUUID();
+  List<Double> oldVehicleThrottle = new ArrayList<>();
+  List<Double> newVehicleThrottle = new ArrayList<>();
+  ThrottleHoldCommand.putHoldForTest(player, new ThrottleHoldCommand.Hold(oldVehicleThrottle::add, Level.OVERWORLD, 100));
+
+  ThrottleHoldCommand.installHold(player,
+    new ThrottleHoldCommand.Hold(newVehicleThrottle::add, Level.OVERWORLD, 50), null);
+
+  assertEquals(List.of(0.0), oldVehicleThrottle,
+    "the OLD vehicle's throttle setter must receive a zero call when the player switches to a different vehicle mid-hold");
+  assertEquals(List.of(), newVehicleThrottle,
+    "installing the new hold must not, by itself, write anything to the new setter yet");
+  assertTrue(ThrottleHoldCommand.isHeldForTest(player), "the new hold must now be the tracked one for this player");
+ }
+
+ @Test void installHoldWithNoPreExistingHoldIsASafeNoOpBeforeInstalling() {
+  UUID player = UUID.randomUUID();
+  List<Double> throttleValuesSet = new ArrayList<>();
+
+  ThrottleHoldCommand.installHold(player, new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 50), null);
+
+  assertEquals(List.of(), throttleValuesSet, "nothing was held before - there is no old setter to zero");
+  assertTrue(ThrottleHoldCommand.isHeldForTest(player));
+ }
+
+ // --- applyTickToHold: MINECRAFT-629 Jira comment 58258's second new bug - tick() checked
+ // expiry BEFORE ever writing the current tick's own throttle value, so ticks=1 released
+ // without ever once calling the real setter with 1.0. The fix writes 1.0 for the current tick
+ // UNCONDITIONALLY first, so ticks=N performs exactly N real 1.0 writes for every N >= 1. ---
+
+ @Test void ticksEqualsOneStillPerformsExactlyOneThrottleWriteBeforeItExpires() {
+  UUID player = UUID.randomUUID();
+  List<Double> throttleValuesSet = new ArrayList<>();
+  ThrottleHoldCommand.Hold hold = new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 1);
+  ThrottleHoldCommand.putHoldForTest(player, hold);
+
+  ThrottleHoldCommand.applyTickToHold(player, hold);
+
+  assertEquals(List.of(1.0, 0.0), throttleValuesSet,
+    "ticks=1 must still perform its one requested throttle write (1.0) before releasing (0.0) - never skip straight to release with zero writes");
+  assertFalse(ThrottleHoldCommand.isHeldForTest(player), "a ticks=1 hold has now fully expired and must be released");
+ }
+
+ @Test void multiTickHoldWritesOnceEachTickAndKeepsCountingDownUntilItExpiresOnTheLastOne() {
+  UUID player = UUID.randomUUID();
+  List<Double> throttleValuesSet = new ArrayList<>();
+  ThrottleHoldCommand.Hold hold = new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 2);
+  ThrottleHoldCommand.putHoldForTest(player, hold);
+
+  ThrottleHoldCommand.applyTickToHold(player, hold);
+  assertEquals(List.of(1.0), throttleValuesSet, "first of 2 ticks: one write, still held");
+  assertTrue(ThrottleHoldCommand.isHeldForTest(player));
+
+  ThrottleHoldCommand.Hold stillHeld = new ThrottleHoldCommand.Hold(throttleValuesSet::add, Level.OVERWORLD, 1);
+  ThrottleHoldCommand.applyTickToHold(player, stillHeld);
+  assertEquals(List.of(1.0, 1.0, 0.0), throttleValuesSet,
+    "second (last) of 2 ticks: another real write, then released - exactly 2 real 1.0 writes for ticks=2");
+  assertFalse(ThrottleHoldCommand.isHeldForTest(player));
+ }
 }

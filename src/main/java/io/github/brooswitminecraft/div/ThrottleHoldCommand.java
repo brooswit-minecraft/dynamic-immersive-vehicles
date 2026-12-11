@@ -79,6 +79,24 @@ import java.util.function.DoubleConsumer;
  *  operator adjusting their own test's duration, not two holds racing each other, so it simply
  *  replaces their own prior hold.</li>
  * </ul>
+ *
+ * <p><b>Jira 58258 (two further real bugs found reviewing commit fb1b9ff):</b>
+ * <ul>
+ *  <li>{@link #startCommand} overwrote {@code holds}/{@link #heldSeats} directly for the
+ *  issuing player's UUID, bypassing {@link #releaseHold} entirely - the SAME player switching
+ *  to a genuinely DIFFERENT vehicle and re-issuing before {@link #tick}'s next pass orphaned the
+ *  OLD vehicle at whatever throttle value it last had, since nothing ever told its setter
+ *  {@code 0.0}. Fixed via {@link #installHold}, now the ONE place a hold is ever installed -
+ *  it always releases (zeroing) any pre-existing hold for that UUID FIRST, then installs the
+ *  new one, whether the replaced target was the same vehicle or a different one.</li>
+ *  <li>{@link #tick} checked {@link #hasExpiredAfterDecrement} BEFORE ever writing the current
+ *  tick's own throttle value, so a hold started with {@code ticks=1} expired and released on its
+ *  very first tick with the real throttle setter never once called with {@code 1.0} - the
+ *  requested tick count did not match what was actually written. Fixed via {@link
+ *  #applyTickToHold}, which now writes {@code 1.0} for the current tick unconditionally before
+ *  deciding whether the hold has run out, so {@code ticks=N} performs exactly {@code N} real
+ *  {@code 1.0} writes for every {@code N >= 1}.</li>
+ * </ul>
  */
 final class ThrottleHoldCommand {
  private ThrottleHoldCommand() {}
@@ -136,8 +154,7 @@ final class ThrottleHoldCommand {
      + " Ask them to run '/div holdthrottle stop', or wait for it to expire, before starting a new one."));
    return 0;
   }
-  holds.put(uuid, new Hold(value -> vehicle.throttleVar.setTo(value, true), player.level().dimension(), ticks));
-  heldSeats.put(uuid, seat);
+  installHold(uuid, new Hold(value -> vehicle.throttleVar.setTo(value, true), player.level().dimension(), ticks), seat);
   String vehicleKey = vehicle.definition != null ? vehicle.definition.packID + ":" + vehicle.definition.systemName : "unknown";
   LOGGER.info("[DIV holdThrottle] player=" + player.getGameProfile().getName() + " vehicleKey=" + vehicleKey
     + " ticks=" + ticks + " - starting bounded throttle hold");
@@ -173,6 +190,27 @@ final class ThrottleHoldCommand {
   h.throttleSetter().accept(0.0);
   LOGGER.info("[DIV holdThrottle] released player=" + playerUuid + " reason=" + reason);
   return true;
+ }
+
+ /**
+  * MINECRAFT-629 Jira comment 58258: {@link #startCommand} used to overwrite {@code holds}/
+  * {@link #heldSeats} directly for the issuing player's UUID, with no call through {@link
+  * #releaseHold} at all. If the SAME player switched to a genuinely DIFFERENT vehicle (or seat)
+  * and ran {@code /div holdthrottle} again before {@link #tick}'s own next pass, the OLD
+  * vehicle's throttle setter was simply dropped - never told to go back to {@code 0.0} - leaving
+  * it silently orphaned at whatever throttle value it last had. This is the ONE place a new
+  * hold is ever installed: it ALWAYS funnels any pre-existing hold for this same UUID through
+  * {@link #releaseHold} first (a genuine no-op, by that method's own contract, if there was
+  * none) - zeroing the OLD target before the NEW one is tracked at all - then installs the new
+  * hold/seat. This applies uniformly whether the replaced hold was for the SAME vehicle (a single
+  * operator just adjusting their own test's duration) or a DIFFERENT one (a vehicle switch) -
+  * either way the previous throttle setter, if any, is told {@code 0.0} exactly once before the
+  * new one starts being driven.
+  */
+ static void installHold(UUID playerUuid, Hold newHold, PartSeat newSeat) {
+  releaseHold(playerUuid, "replaced by new hold");
+  holds.put(playerUuid, newHold);
+  heldSeats.put(playerUuid, newSeat);
  }
 
  /** Pure - the one existing holder, if any, actually CONFLICTS with a new request from
@@ -245,10 +283,26 @@ final class ThrottleHoldCommand {
      && expectedSeat.vehicleOn.isValid && resolveDriverSeat(player.getVehicle()) == expectedSeat;
    ReleaseReason reason = decideAutomaticRelease(playerOnline, sameDimension, stillInExpectedDriverSeat);
    if (reason != null) { releaseHold(playerUuid, reason.toString()); continue; }
-   if (hasExpiredAfterDecrement(h.remainingTicks())) { releaseHold(playerUuid, ReleaseReason.EXPIRY.toString()); continue; }
-   h.throttleSetter().accept(1.0);
-   holds.put(playerUuid, h.withRemaining(h.remainingTicks() - 1));
+   applyTickToHold(playerUuid, h);
   }
+ }
+
+ /**
+  * MINECRAFT-629 Jira comment 58258: {@code tick} used to check {@link #hasExpiredAfterDecrement}
+  * BEFORE ever writing this tick's own throttle value, so a hold started with {@code ticks=1}
+  * (remainingTicks=1) expired and released on its very FIRST tick without the real throttle
+  * setter ever once being called with {@code 1.0} - the user-requested tick count did not match
+  * what was actually written at all. This writes {@code 1.0} for THIS tick unconditionally first,
+  * THEN decides whether the hold has now run out - so a {@code ticks=N} hold performs exactly
+  * {@code N} real {@code 1.0} writes (one per tick, this one included) before the final release
+  * zeroes it, for every {@code N >= 1}. Extracted (like {@link #decideAutomaticRelease}/{@link
+  * #hasExpiredAfterDecrement} before it) so this exact ordering is directly unit-testable with a
+  * plain capturing fake, no live tick/server needed.
+  */
+ static void applyTickToHold(UUID playerUuid, Hold h) {
+  h.throttleSetter().accept(1.0);
+  if (hasExpiredAfterDecrement(h.remainingTicks())) { releaseHold(playerUuid, ReleaseReason.EXPIRY.toString()); return; }
+  holds.put(playerUuid, h.withRemaining(h.remainingTicks() - 1));
  }
 
  /** Pure - whether a hold with {@code remainingTicksBeforeThisTick} ticks left BEFORE this
