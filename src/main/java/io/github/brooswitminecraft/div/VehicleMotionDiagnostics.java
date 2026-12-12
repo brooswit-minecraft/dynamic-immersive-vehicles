@@ -47,6 +47,20 @@ import java.util.concurrent.atomic.AtomicLong;
  *  budget at that exact moment (review 58450).</li>
  * </ul>
  *
+ * <p>Review 58458's finding: {@code logClientMove}/{@code logServerMove} had no {@code
+ * System.nanoTime()} at all (only {@code frameNanoTime} did), so a tick row and a frame row could
+ * not be time-aligned within the same integrated JVM run; both now carry their own {@code
+ * tickNanoTime}. Separately, {@code CameraSystem.adjustCamera} multiplies its {@code orientation}
+ * out-param's rotation matrix in place but does NOT refresh that object's own cached {@code
+ * .angles} Point3D - IV's own renderer only calls {@code convertToAngles()} (which refreshes that
+ * cache) AFTER {@code adjustCamera} returns, i.e. after this mixin's hook already ran. Reading
+ * {@code orientation.angles} directly at that point returned the PRIOR frame's cached angles, not
+ * the angles the matrix this frame actually computes - useless for diagnosing jerk.
+ * {@code VehicleMotionCameraMixin} now derives {@code finalCameraAngles} from a scratch copy of
+ * the matrix ({@code new RotationMatrix().set(orientation).convertToAngles()}), never calling
+ * {@code convertToAngles()} on the real camera object, so the real camera's own cache is never
+ * mutated by this diagnostic.
+ *
  * <p>Bounded by a remaining-TICK budget PER (entity UUID, side) - review 58427's second finding:
  * a single shared counter meant one active vehicle (client tick + server tick, both decrementing
  * the same counter) exhausted a nominal "1200 ticks = 60s at 20 TPS" budget in ~30s, and the
@@ -165,7 +179,8 @@ public final class VehicleMotionDiagnostics {
   if (!ENABLED) return;
   int ticksRemaining = consumeTick(entityId, true);
   if (ticksRemaining < 0) return;
-  LOGGER.info("[DIV debugMotion] entity="+entityId+" side=client packetsArrivedThisTick="+packetsArrivedThisTick
+  LOGGER.info("[DIV debugMotion] entity="+entityId+" side=client tickNanoTime="+System.nanoTime()
+    +" packetsArrivedThisTick="+packetsArrivedThisTick
     +" serverDeltaM="+serverDeltaM+" serverDeltaR="+serverDeltaR
     +" clientDeltaMBefore="+clientDeltaMBefore+" clientDeltaRBefore="+clientDeltaRBefore
     +" motionApplied="+motionApplied+" rotationApplied="+rotationApplied
@@ -179,7 +194,8 @@ public final class VehicleMotionDiagnostics {
   if (!ENABLED) return;
   int ticksRemaining = consumeTick(entityId, false);
   if (ticksRemaining < 0) return;
-  LOGGER.info("[DIV debugMotion] entity="+entityId+" side=server positionBefore="+positionBefore
+  LOGGER.info("[DIV debugMotion] entity="+entityId+" side=server tickNanoTime="+System.nanoTime()
+    +" positionBefore="+positionBefore
     +" positionAfter="+positionAfter+" motionApplied="+motionApplied+" ticksRemaining="+ticksRemaining);
  }
 

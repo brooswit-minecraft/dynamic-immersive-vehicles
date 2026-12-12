@@ -29,6 +29,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * prevRiderCameraPosition}/{@code riderCameraPosition}, so the two are never conflated again. The
  * logged vehicle UUID is the vehicle's own {@code uniqueUUID} - the same one
  * {@code VehicleMovementMixin}'s per-tick log uses - so the two logs join directly.
+ *
+ * <p>Review 58458's finding: {@code adjustCamera} multiplies {@code orientation}'s matrix
+ * (m00..m22) in place but does NOT refresh that object's own cached {@code .angles} Point3D - IV's
+ * own renderer only calls {@code convertToAngles()} (which refreshes that cache) AFTER
+ * {@code adjustCamera} returns, i.e. after this very hook already ran. Reading
+ * {@code orientation.angles} directly here therefore returned the PRIOR frame's angles, not what
+ * this frame's matrix actually computes. Fixed by deriving the logged angles from a throwaway
+ * {@code new RotationMatrix().set(orientation)} copy's own {@code convertToAngles()} - this reads
+ * the real matrix correctly without ever calling {@code convertToAngles()} on (and so without
+ * mutating) the real camera object IV's renderer still owns.
  */
 @Mixin(value=CameraSystem.class, remap=false)
 public abstract class VehicleMotionCameraMixin {
@@ -40,9 +50,12 @@ public abstract class VehicleMotionCameraMixin {
   if (!(ridden instanceof APart)) return;
   EntityVehicleF_Physics vehicle = ((APart) ridden).vehicleOn;
   if (vehicle == null || !VehicleMotionDiagnostics.frameBudgetOpen(vehicle.uniqueUUID)) return;
+  // Scratch copy: convertToAngles() refreshes a RotationMatrix's own cached .angles - calling it
+  // on the real `orientation` camera object would mutate IV's own camera state (see class doc).
+  Point3D finalCameraAngles = new RotationMatrix().set(orientation).convertToAngles();
   VehicleMotionDiagnostics.logCameraFrame(player.getID(), partialTicks, cir.getReturnValue(),
     vehicle.uniqueUUID, vehicle.prevPosition, vehicle.position, vehicle.prevOrientation.angles, vehicle.orientation.angles,
     ridden.uniqueUUID, ridden.prevPosition, ridden.position,
-    ridden.prevRiderCameraPosition, ridden.riderCameraPosition, position, orientation.angles);
+    ridden.prevRiderCameraPosition, ridden.riderCameraPosition, position, finalCameraAngles);
  }
 }
