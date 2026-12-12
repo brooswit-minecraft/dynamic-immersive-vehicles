@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * MINECRAFT-638: opt-in diagnostic for the "jerky car body/camera during normal driving" report.
@@ -29,8 +30,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  *  just read), the entity's own {@code riderCameraPosition}/{@code prevRiderCameraPosition}, AND
  *  the final camera position/orientation {@code adjustCamera} computed into its own out-params -
  *  the actual rendered chassis pose and the actual final seat-camera transform, same-tick-pair/
- *  {@code partialTicks} timeline as the physics-tick log above, with no external video or
- *  {@code nanoTime} sync needed (review 58408's second finding).</li>
+ *  {@code partialTicks} timeline as the physics-tick log above, with no external video sync
+ *  needed (review 58408's second finding). Each line also carries a monotonic {@code frameSeq}/
+ *  {@code frameNanoTime} (review 58416: a bare one-off {@code nanoTime()} with no running
+ *  sequence could not prove consecutive lines were actually consecutive, so the frame-stall
+ *  branch - one frame's gap from the previous being anomalously large even with steady ticks -
+ *  was not actually testable) so a capture can compute inter-frame gaps and detect a stall
+ *  directly from the log, independent of any external recording.</li>
  * </ul>
  *
  * <p>Bounded by a total remaining-TICK budget (like {@code GroundContactDiagnostics}'
@@ -50,6 +56,15 @@ public final class VehicleMotionDiagnostics {
  private static final Logger LOGGER = LogUtils.getLogger();
  private static volatile int ticksRemaining = TOTAL_TICKS;
  private static final Map<UUID, AtomicInteger> pendingArrivals = new ConcurrentHashMap<>();
+ // MINECRAFT-638 review 58416: frame logs need a monotonic sequence/time so a frame-stall (one
+ // frame's gap from the previous being anomalously large, even with steady server/client ticks)
+ // is actually testable from the log - a bare per-call System.nanoTime() with no running
+ // sequence cannot be told apart from an out-of-order or dropped log line. frameSequence is a
+ // single incrementing counter (not per-entity: one capture drives one camera at a time) so
+ // consecutive lines are provably consecutive; frameNanoTime is System.nanoTime() (monotonic,
+ // immune to wall-clock adjustments, unlike currentTimeMillis) so consecutive frames' time gap is
+ // directly computable from the log alone.
+ private static final AtomicLong frameSequence = new AtomicLong();
  private VehicleMotionDiagnostics() {}
 
  /** Called from the {@code addToServerDeltas} inject whenever a real (non-null-motion) server
@@ -106,7 +121,8 @@ public final class VehicleMotionDiagnostics {
      Point3D seatCameraPrevPosition, Point3D seatCameraPosition,
      Point3D finalCameraPosition, Point3D finalCameraAngles) {
   if (!ENABLED || ticksRemaining <= 0) return;
-  LOGGER.info("[DIV debugMotion] side=client frame player="+playerId+" partialTicks="+partialTicks
+  LOGGER.info("[DIV debugMotion] side=client frame frameSeq="+frameSequence.getAndIncrement()+" frameNanoTime="+System.nanoTime()
+    +" player="+playerId+" partialTicks="+partialTicks
     +" chassisPrevPosition="+chassisPrevPosition+" chassisPosition="+chassisPosition
     +" chassisPrevAngles="+chassisPrevAngles+" chassisAngles="+chassisAngles
     +" seatCameraPrevPosition="+seatCameraPrevPosition+" seatCameraPosition="+seatCameraPosition
