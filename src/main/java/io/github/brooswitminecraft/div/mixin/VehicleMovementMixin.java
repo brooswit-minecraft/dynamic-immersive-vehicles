@@ -37,7 +37,8 @@ public abstract class VehicleMovementMixin {
    clientDeltaM.set(serverDeltaM);
    clientDeltaR.set(serverDeltaR);
    if (VehicleMotionDiagnostics.ENABLED) {
-    VehicleMotionDiagnostics.logClientMove(vehicle.uniqueUUID, serverDeltaM, serverDeltaR,
+    int packetsArrivedThisTick = VehicleMotionDiagnostics.drainPacketArrivals(vehicle.uniqueUUID);
+    VehicleMotionDiagnostics.logClientMove(vehicle.uniqueUUID, packetsArrivedThisTick, serverDeltaM, serverDeltaR,
       clientDeltaMBefore, clientDeltaRBefore, motionApplied, rotationApplied,
       vehicle.position, vehicle.orientation.angles);
    }
@@ -51,5 +52,19 @@ public abstract class VehicleMovementMixin {
    }
   }
   ci.cancel();
+ }
+
+ // Fires once per real PacketVehicleServerMovement#handle call on the client (confirmed by
+ // decompiling that packet: it calls this exact method with a non-null motion) - a genuine
+ // network-delta arrival, distinct from this project's own server-side bookkeeping call
+ // immediately above (addToServerDeltas(null, null, 0)), which the null check excludes. This is
+ // the actual per-packet arrival count review 58408 asked for, not an inference from whether
+ // motionApplied came out non-zero (which a tick with two opposite-signed arrivals could make
+ // read as zero even though two packets really landed).
+ @Inject(method="addToServerDeltas", at=@At("HEAD"))
+ private void div$recordServerDelta(Point3D motion, Point3D rotation, double parentDelta, CallbackInfo ci) {
+  if (!VehicleMotionDiagnostics.ENABLED || motion == null) return;
+  EntityVehicleF_Physics vehicle = (EntityVehicleF_Physics)(Object)this;
+  if (vehicle.world.isClient()) VehicleMotionDiagnostics.recordPacketArrival(vehicle.uniqueUUID);
  }
 }
