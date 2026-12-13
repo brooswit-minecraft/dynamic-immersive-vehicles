@@ -827,6 +827,27 @@ blimp's angular motion stays completely unaffected by this field
 regardless of how it OR its wing geometry are configured. `0.0`
 reproduces the model's exact prior behavior (no angular-rate damping term
 at all).
+`fixedWingAngularDampingCoefficientPitch`/`fixedWingAngularDampingCoefficientRoll`/
+`fixedWingAngularDampingCoefficientYaw` (MINECRAFT-509, fixed-wing aircraft
+only, each finite, `[0, 1000]`, no separate default) let a vehicle
+override `fixedWingAngularDampingCoefficient` above independently for one
+axis - pitch (about the right/lateral axis), roll (about the
+forward/longitudinal axis), yaw (about the up/vertical axis), the same
+right/forward/up grouping `aileronAuthorityScale`/`elevatorAuthorityScale`/
+`rudderAuthorityScale` already use for control torque. Leaving any of the
+three unset is NOT a second hardcoded `0.0`: that axis simply inherits
+this same vehicle's own already-resolved `fixedWingAngularDampingCoefficient`,
+so a vehicle that never sets any of the three fields is byte-identical, on
+every axis, to a vehicle with none of this ticket's fields at all, and a
+vehicle that sets only one axis still gets the exact uniform coefficient,
+unchanged, on the other two. Each axis is independently passed through the
+SAME `aspectRatio>0` AND not-a-blimp gate the base scalar uses above, so a
+blimp's angular motion stays completely unaffected regardless of which of
+the three are configured. Re-read live every tick, same as
+`fixedWingAngularDampingCoefficient`; vehicle-only, like the base field -
+not supported as a part override (no part-level consumer yet). See
+[`PhysicsBridge#rotorAngularDampingTorque`](src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java)
+for the shared per-axis model.
 `rotorAirDragCoefficient` (MINECRAFT-543, rotorcraft only, finite,
 `[0, 5]`, default `0.0` - off) is a bounded MULTIPLIER on a quadratic
 aerodynamic drag force ADDED to (never replacing) the thrust force above -
@@ -967,7 +988,9 @@ re-reads every tick: `suspensionTravel`, `friction`, `driveForce`,
 `cyclicLimitDegrees`, `cyclicAuthorityScale`,
 `yawAuthorityScale`, `rotorAngularDampingCoefficient`, `rotorAirDragCoefficient`, `brakeBiasFront`, `driveBiasFront`, `suspensionDampingRatio`,
 `suspensionSpringMultiplier`, `longitudinalWaterDragMultiplier`, `lateralWaterDragMultiplier`,
-`verticalWaterDragMultiplier`, `parasiticDragMultiplier`, `oswaldEfficiency`, `fixedWingAngularDampingCoefficient`, `toeFrontDegrees`,
+`verticalWaterDragMultiplier`, `parasiticDragMultiplier`, `oswaldEfficiency`, `fixedWingAngularDampingCoefficient`,
+`fixedWingAngularDampingCoefficientPitch`, `fixedWingAngularDampingCoefficientRoll`,
+`fixedWingAngularDampingCoefficientYaw`, `toeFrontDegrees`,
 `toeRearDegrees`, `camberFrontDegrees`, `camberRearDegrees`, `axleDriveForceSharing`, `suspensionSpringMultiplierFront`,
 `suspensionSpringMultiplierRear`, `suspensionDampingRatioFront`, `suspensionDampingRatioRear`,
 `suspensionDampingRatioCompression`, `suspensionDampingRatioRebound`.
