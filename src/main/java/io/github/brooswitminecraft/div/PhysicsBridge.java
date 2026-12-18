@@ -2217,6 +2217,56 @@ public final class PhysicsBridge {
   return directionalOverride != null ? directionalOverride : axleResolvedRatio;
  }
  /**
+  * MINECRAFT-629: this wheel's own PHYSICS-REFERENCE ray length - {@code radius+suspensionTravel},
+  * the exact pre-ticket formula {@code stepGround} always used, both for how far the ray's
+  * world-space search window {@code [start-length*up, start]} reaches AND as the reference {@code
+  * compression} is measured against ({@code compression=wheelRayLength(...)-hitDistance}). Kept
+  * as its own pure, Minecraft-free static method (same extraction rationale as {@link
+  * #suspensionSpring}) so the ride-height/compression math this ticket's own triage needed real
+  * numbers for is directly testable. Byte-identical to the original inline {@code
+  * radius+tuning.suspensionTravel} expression in every caller.
+  */
+ static double wheelRayLength(double radius, double suspensionTravel) {
+  return radius + suspensionTravel;
+ }
+ /**
+  * MINECRAFT-629: the ACTUAL cast length {@code stepGround} now searches for ground with - longer
+  * than {@link #wheelRayLength} by one more half-travel of pure search slack, so a wheel whose
+  * real droop/rebound excursion this tick exceeds the old {@code travel*.5} rebound margin (a
+  * sudden chassis pitch at a terrain seam/step - see the real captured Mercedes entry-bump trace,
+  * ticket comments 55713+: 4 positive wheel contacts collapsing to 2 hits + 2 ray MISSES in one
+  * tick, total supporting load ~24.8kN -> ~7.0kN) still finds the real ground and gets a small/
+  * near-zero-compression contact (and, critically, SOME tire force this tick) instead of going
+  * fully airborne.
+  *
+  * <p>{@code compression} is still computed by the caller against {@link #wheelRayLength} (the
+  * UNCHANGED physics reference), never against this longer search length - a wheel found at
+  * exactly its old pre-ticket reach still gets the exact pre-ticket {@code compression} and
+  * {@code normal} (byte-identical default behavior for every already-working contact); only a
+  * wheel that would previously have MISSED, and is now found somewhere in this extra half-travel
+  * of search slack, gets a new (small, or slightly negative before {@link
+  * TireForces#suspension}'s own {@code Math.max(0,...)} clamp) compression instead of no contact
+  * at all. This generalizes across wheel radius/suspensionTravel/mass (MINECRAFT-503's own
+  * shared-physics precedent) rather than special-casing any vehicle: every wheel on every vehicle
+  * gets the SAME proportional (not flat-constant) extra half-travel of miss tolerance, scaled by
+  * its OWN already-configured suspensionTravel, the same input John's own MINECRAFT-629 A/B
+  * (vary suspensionTravel alone, tires fixed) demonstrated fixes the real entry-bump failure.
+  */
+ static double wheelRaySearchLength(double radius, double suspensionTravel) {
+  return wheelRayLength(radius, suspensionTravel) + suspensionTravel * .5;
+ }
+ /**
+  * MINECRAFT-629: opt-in, OFF by default (same shape as {@code EXPERIMENTAL_EFFECTIVE_MASS_DAMPING}/
+  * {@code EXPERIMENTAL_THROTTLE_RAMP_TICKS} above) toggle that reverts {@code stepGround}'s ray
+  * cast to the PRE-ticket {@code wheelRayLength} alone (no extra search slack) - never flipped in
+  * normal play. Exists ONLY so {@code RampSeamFixtureProbe}/CI can run the exact same real
+  * production vehicle/scenario twice, with nothing else different, and show the before/after
+  * difference the fix actually makes on real captured contact/compression evidence - review's own
+  * "demonstrating that the production change prevents the real reversal" ask - rather than relying
+  * solely on the formula-level argument for why it should.
+  */
+ static final boolean DISABLE_WHEEL_RAY_SEAM_FIX = Boolean.getBoolean("div.disableWheelRaySeamFix");
+ /**
   * MINECRAFT-520: this wheel's own composed {@code MultiContactFrictionSolver.FrictionContact}
   * brake magnitude, folding the configurable front/rear bias into ONLY the service-pedal
   * component, exactly the way {@link BrakeBiasDistribution}'s own doc promises:
@@ -2710,9 +2760,37 @@ public final class PhysicsBridge {
    *  inspection, not assumed from decompiled IV consumer code alone.</li>
    * </ul>
    */
+  /**
+   * MINECRAFT-629 (John, Jira comment 58114): TEMPORARY, BOUNDED diagnostic only - NOT a fix,
+   * NOT part of the shipped PR #60 ray-reach fix, and not intended to stay forever. Default OFF
+   * (opt-in via {@code -Ddiv.diagnosticChassisGroupVisibilityTrace=true}). John's own confirmed
+   * on-disk merc230.json has the four wheel mounts in slots 1-4 (ruling out the slot-index-
+   * mismatch theory this ticket floated earlier) and asked to directly observe, at LIVE
+   * evaluation time, for each collision group: whether its switchbox includes/excludes it, the
+   * resolved value of any VISIBILITY-animation variable driving that decision (e.g.
+   * {@code part_present_N}), and that group's own min/max Y contribution - rather than inferring
+   * it from static code reading alone. Logs via the SAME {@code LOGGER}/tag convention
+   * {@code GroundContactDiagnostics} already uses, under its own distinct, grep-able line prefix
+   * so it is trivially removable later and never confused with that shipped diagnostic's own
+   * output. Safe to delete this whole method (and its two call sites below) once this ticket's
+   * live question is answered - it changes no behavior, only adds logging.
+   */
+  private static final boolean DIAGNOSTIC_CHASSIS_GROUP_VISIBILITY_TRACE = Boolean.getBoolean("div.diagnosticChassisGroupVisibilityTrace");
+  private static void traceChassisGroupVisibility(EntityVehicleF_Physics v, int groupIndex, JSONCollisionGroup group,
+      boolean included, Double resolvedVariableValue, String variableName, Double clampMin, Double clampMax,
+      Vector3d groupMin, Vector3d groupMax) {
+   LOGGER.info("[DIV diagnosticChassisGroupVisibilityTrace] entity="+v.uniqueUUID+" key="+v.definition.packID+":"+v.definition.systemName
+     +" groupIndex="+groupIndex+" collisionTypes="+group.collisionTypes+" numCollisionBoxes="+group.collisions.size()
+     +" hasAnimations="+(group.animations!=null && !group.animations.isEmpty())
+     +" variable="+variableName+" resolvedValue="+resolvedVariableValue+" clampMin="+clampMin+" clampMax="+clampMax
+     +" included="+included
+     +" groupContributionMin="+(groupMin!=null?vfull(groupMin):"n/a")+" groupContributionMax="+(groupMax!=null?vfull(groupMax):"n/a"));
+  }
   private static Vector3d[] computeChassisBounds(EntityVehicleF_Physics v) {
    Vector3d min=new Vector3d(Double.POSITIVE_INFINITY), max=new Vector3d(Double.NEGATIVE_INFINITY);
+   int groupIndex=-1;
    for (var group : v.definition.collisionGroups) {
+    groupIndex++;
     // Review 53393: REVERTED the BLOCK filter immediately on real data - Zippy's own read-only
     // pack receipt shows NEITHER the quad NOR merc230 has a single group with BLOCK (or ENTITY)
     // explicitly set; both packs' real physical-hull groups simply OMIT collisionTypes entirely.
@@ -2724,21 +2802,46 @@ public final class PhysicsBridge {
     minecrafttransportsimulator.baseclasses.TransformationMatrix netMatrix = null;
     if (group.animations != null && !group.animations.isEmpty()) {
      var switchbox = new minecrafttransportsimulator.baseclasses.AnimationSwitchbox(v, group.animations, group.applyAfter);
-     if (!switchbox.runSwitchbox(0f, false)) continue;
+     boolean included = switchbox.runSwitchbox(0f, false);
+     if (DIAGNOSTIC_CHASSIS_GROUP_VISIBILITY_TRACE) {
+      // Best-effort: report the LAST visibility clock's own variable/value/clamp (the one that
+      // actually decided include/exclude, when the switchbox stopped early) - matches
+      // switchbox.lastVisibilityClock/lastVisibilityValue's own documented semantics exactly.
+      String variableName=null; Double resolvedValue=null, clampMin=null, clampMax=null;
+      if (switchbox.lastVisibilityClock != null) {
+       variableName=switchbox.lastVisibilityClock.animation.variable;
+       resolvedValue=switchbox.lastVisibilityValue;
+       clampMin=switchbox.lastVisibilityClock.animation.clampMin;
+       clampMax=switchbox.lastVisibilityClock.animation.clampMax;
+      }
+      traceChassisGroupVisibility(v, groupIndex, group, included, resolvedValue, variableName, clampMin, clampMax, null, null);
+     }
+     if (!included) continue;
      netMatrix = switchbox.netMatrix;
+    } else if (DIAGNOSTIC_CHASSIS_GROUP_VISIBILITY_TRACE) {
+     traceChassisGroupVisibility(v, groupIndex, group, true, null, null, null, null, null, null);
     }
+    Vector3d groupMinForTrace=DIAGNOSTIC_CHASSIS_GROUP_VISIBILITY_TRACE?new Vector3d(Double.POSITIVE_INFINITY):null;
+    Vector3d groupMaxForTrace=DIAGNOSTIC_CHASSIS_GROUP_VISIBILITY_TRACE?new Vector3d(Double.NEGATIVE_INFINITY):null;
     for (var c : group.collisions) {
+     Vector3d boxMin, boxMax;
      if (netMatrix != null) {
       // Mirrors AEntityE_Interactable.updateCollisionBoxes' own
       // globalCenter.set(localCenter); globalCenter.transform(netMatrix) exactly - an animated
       // group's boxes union at their LIVE transformed center, not their static JSON position.
       var transformedCenter = c.pos.copy().transform(netMatrix);
-      min.min(new Vector3d(transformedCenter.x-c.width/2,transformedCenter.y-c.height/2,transformedCenter.z-c.width/2));
-      max.max(new Vector3d(transformedCenter.x+c.width/2,transformedCenter.y+c.height/2,transformedCenter.z+c.width/2));
+      boxMin=new Vector3d(transformedCenter.x-c.width/2,transformedCenter.y-c.height/2,transformedCenter.z-c.width/2);
+      boxMax=new Vector3d(transformedCenter.x+c.width/2,transformedCenter.y+c.height/2,transformedCenter.z+c.width/2);
      } else {
-      min.min(new Vector3d(c.pos.x-c.width/2,c.pos.y-c.height/2,c.pos.z-c.width/2));
-      max.max(new Vector3d(c.pos.x+c.width/2,c.pos.y+c.height/2,c.pos.z+c.width/2));
+      boxMin=new Vector3d(c.pos.x-c.width/2,c.pos.y-c.height/2,c.pos.z-c.width/2);
+      boxMax=new Vector3d(c.pos.x+c.width/2,c.pos.y+c.height/2,c.pos.z+c.width/2);
      }
+     min.min(boxMin); max.max(boxMax);
+     if (DIAGNOSTIC_CHASSIS_GROUP_VISIBILITY_TRACE) { groupMinForTrace.min(boxMin); groupMaxForTrace.max(boxMax); }
+    }
+    if (DIAGNOSTIC_CHASSIS_GROUP_VISIBILITY_TRACE) {
+     LOGGER.info("[DIV diagnosticChassisGroupVisibilityTrace] entity="+v.uniqueUUID+" groupIndex="+groupIndex
+       +" actualContributionMin="+vfull(groupMinForTrace)+" actualContributionMax="+vfull(groupMaxForTrace));
     }
    }
    return new Vector3d[]{min, max};
@@ -3346,13 +3449,20 @@ public final class PhysicsBridge {
     GroundOwner wheelOwner=upperOwned?upperCandidate:lowerCandidate;
     Vector3d arm=q.transform(new Vector3d(anchor));
     Vector3d start=new Vector3d(pose.position()).add(arm);
-    double length=radius+tuning.suspensionTravel;
-    Vector3d end=new Vector3d(start).fma(-length,up);
+    // MINECRAFT-629: `length` (the physics-reference length compression is measured against,
+    // unchanged from the original formula) and `searchLength` (the actual cast distance, now one
+    // extra half-travel of pure miss-tolerance slack beyond `length` - see wheelRaySearchLength's
+    // own doc for why this is safe/byte-identical for every already-working contact) are
+    // deliberately DIFFERENT lengths now - only `searchLength` governs where the ray can find
+    // ground at all; `length` alone still governs how much force that contact produces.
+    double length=wheelRayLength(radius,tuning.suspensionTravel);
+    double searchLength=DISABLE_WHEEL_RAY_SEAM_FIX?length:wheelRaySearchLength(radius,tuning.suspensionTravel);
+    Vector3d end=new Vector3d(start).fma(-searchLength,up);
     var hit=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
     if(hit.getType()==HitResult.Type.MISS) {
      wheel.contactThisTick=false;
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
-       +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" MISS");
+       +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength+" MISS");
      continue;
     }
     double compression=length-hit.getLocation().distanceTo(vec(start));

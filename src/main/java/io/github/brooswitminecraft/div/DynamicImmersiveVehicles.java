@@ -51,6 +51,17 @@ public final class DynamicImmersiveVehicles {
   // Ticket MINECRAFT-546: /div tuning <target> - the read-only, permission-checked tuning-
   // provenance diagnostic. See TuningCommand's own doc.
   NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> TuningCommand.register(event.getDispatcher()));
+  // MINECRAFT-629 (John, Jira 58249/58252): /div holdthrottle <ticks> / /div holdthrottle stop -
+  // a disposable-test-only command, gated OFF by default via ThrottleHoldTestConfig (a per-world
+  // config file, not a system property - Tayne cannot relaunch Zippy with custom JVM args) so
+  // Tayne can hold throttle on the REAL merc230/gmcbrig vehicles on a DISPOSABLE test world where
+  // their own remote tooling cannot hold W. Bound to the actual player+seat, released on
+  // dismount/disconnect/world-change/explicit-stop/expiry - see ThrottleHoldCommand's own doc for
+  // the full 58252 correction.
+  NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> ThrottleHoldCommand.register(event.getDispatcher()));
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> ThrottleHoldCommand.tick(event.getServer()));
+  NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) -> ThrottleHoldCommand.onPlayerLoggedOut(event));
+  NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> ThrottleHoldCommand.onPlayerChangedDimension(event));
   // Opt-in, CI/isolated-host-only anchor-frame probe (ticket comment 53243/53244) - OFF by
   // default (Boolean.getBoolean read once inside the probe itself), a strict no-op otherwise.
   // Never touches any real vehicle or world content - see AnchorFrameProbe's own doc.
@@ -71,6 +82,22 @@ public final class DynamicImmersiveVehicles {
   NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
    var overworld = event.getServer().overworld();
    if (overworld != null) io.github.brooswitminecraft.div.experimental.GroundSupportFixtureProbe.maybeRun(overworld);
+  });
+  // Opt-in, CI/isolated-host-only MINECRAFT-629 ramp-seam/grade real-production-path fixture
+  // (review 58056's "add fixture-based test that actually exercises stepGround against real
+  // terrain, not synthetic/illustrative numbers") - OFF by default, a strict no-op otherwise.
+  // Never touches any real vehicle or world content - see RampSeamFixtureProbe's own doc.
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+   var overworld = event.getServer().overworld();
+   if (overworld != null) io.github.brooswitminecraft.div.experimental.RampSeamFixtureProbe.maybeRun(overworld);
+  });
+  // MINECRAFT-629 (John, Jira 58114): TEMPORARY, BOUNDED diagnostic-only probe for the
+  // part_present_N live-evaluation question - NOT a fix, not permanent. OFF by default. See
+  // MercPartPresentTraceProbe's own doc - safe to delete this listener (and that class) once
+  // this ticket's live question is answered.
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+   var overworld = event.getServer().overworld();
+   if (overworld != null) io.github.brooswitminecraft.div.experimental.MercPartPresentTraceProbe.maybeRun(overworld);
   });
   // Opt-in, CI/isolated-host-only brake-only speed sweep (review comment 53327) - OFF by
   // default, a strict no-op otherwise. Never touches any real vehicle or world content - see
