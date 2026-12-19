@@ -7,10 +7,14 @@ import java.util.function.Function;
 
 /**
  * MINECRAFT-629 follow-up: opt-in, read-only trace that says on one log line, per tick, whether the
- * chassis collision box is touching terrain (and on which face, with what normal, at which block)
- * and what each wheel ray did on that same tick. It exists to tell a horizontal body strike (the
- * bumper pressed against the face of a rise, which the downward corner probe reads as "clear")
- * apart from a wheel miss.
+ * chassis collision box is within {@value #CONTACT_GAP} m of terrain (and on which face, with what
+ * normal, at which block) and what each wheel ray did on that same tick. It exists to tell the box
+ * touching terrain horizontally (e.g. the bumper against the face of a rise, which the downward
+ * corner probe reads as "clear") apart from a wheel that is not grounded.
+ *
+ * <p>What it reports is observed geometry only: box-to-block proximity. It does not see the native
+ * solver's contacts or forces, and it does not say what made the vehicle slow or stop - correlate
+ * the tagged face and block with the logged speed and same-tick wheel loads for that.
  *
  * <p>Off by default. It only traces when ALL of these hold:
  * <ul>
@@ -41,7 +45,7 @@ public final class ChassisContactTrace {
  static final int MAX_TICKS = 2400;
  /** Box-to-block distance (m) at or below which a pair counts as touching. */
  static final double CONTACT_GAP = 0.02;
- /** A contact whose normal is within 45 degrees of horizontal counts as a horizontal strike. */
+ /** A contact whose normal is within 45 degrees of horizontal counts as a horizontal touch. */
  static final double HORIZONTAL_MAX_UP_DOT = Math.cos(Math.toRadians(45));
 
  /** Resolved flags. {@link #CONFIG} is read once from system properties. */
@@ -113,7 +117,16 @@ public final class ChassisContactTrace {
    return new WheelState(localX, localY, localZ, radius, false, Double.NaN, Double.NaN, null, null, null);
   }
  }
- public enum Verdict { NONE, BODY_BOTTOM, BODY_HORIZONTAL_STRIKE, WHEEL_MISS, BODY_HORIZONTAL_STRIKE_AND_WHEEL_MISS, BODY_BOTTOM_AND_WHEEL_MISS }
+ /**
+  * Geometric summary of one tick, never a cause. Box touches are ranked horizontal, then bottom
+  * (a non-horizontal touch on the box's own {@link Face#BOTTOM}), then other (any remaining touch:
+  * the roof against a ceiling, or a non-horizontal touch on a side face) - only the actual bottom
+  * face ever reads as a bottom touch. Every contact stays on the line whatever the verdict.
+  */
+ public enum Verdict {
+  NONE, BOX_HORIZONTAL_TOUCH, BOX_BOTTOM_TOUCH, BOX_OTHER_TOUCH, WHEEL_NOT_GROUNDED,
+  BOX_HORIZONTAL_TOUCH_AND_WHEEL_NOT_GROUNDED, BOX_BOTTOM_TOUCH_AND_WHEEL_NOT_GROUNDED, BOX_OTHER_TOUCH_AND_WHEEL_NOT_GROUNDED
+ }
 
  /** All box/block pairs touching within {@link #CONTACT_GAP}, against world up (0,1,0). */
  public static List<Contact> contacts(Box box, List<BlockBox> blocks) {
@@ -192,12 +205,17 @@ public final class ChassisContactTrace {
  }
 
  public static Verdict verdict(List<Contact> contacts, List<WheelState> wheels) {
-  boolean horizontal = false, bottom = false, miss = false;
-  for (Contact c : contacts) { if (c.horizontal) horizontal = true; else bottom = true; }
-  for (WheelState w : wheels) if (!w.grounded) miss = true;
-  if (horizontal) return miss ? Verdict.BODY_HORIZONTAL_STRIKE_AND_WHEEL_MISS : Verdict.BODY_HORIZONTAL_STRIKE;
-  if (miss) return bottom ? Verdict.BODY_BOTTOM_AND_WHEEL_MISS : Verdict.WHEEL_MISS;
-  return bottom ? Verdict.BODY_BOTTOM : Verdict.NONE;
+  boolean horizontal = false, bottom = false, other = false, notGrounded = false;
+  for (Contact c : contacts) {
+   if (c.horizontal) horizontal = true;
+   else if (c.face == Face.BOTTOM) bottom = true;
+   else other = true;
+  }
+  for (WheelState w : wheels) if (!w.grounded) notGrounded = true;
+  if (horizontal) return notGrounded ? Verdict.BOX_HORIZONTAL_TOUCH_AND_WHEEL_NOT_GROUNDED : Verdict.BOX_HORIZONTAL_TOUCH;
+  if (bottom) return notGrounded ? Verdict.BOX_BOTTOM_TOUCH_AND_WHEEL_NOT_GROUNDED : Verdict.BOX_BOTTOM_TOUCH;
+  if (other) return notGrounded ? Verdict.BOX_OTHER_TOUCH_AND_WHEEL_NOT_GROUNDED : Verdict.BOX_OTHER_TOUCH;
+  return notGrounded ? Verdict.WHEEL_NOT_GROUNDED : Verdict.NONE;
  }
 
  /** The single log line for one traced tick (without the logger prefix). */
@@ -207,7 +225,7 @@ public final class ChassisContactTrace {
   sb.append("chassisContact tick=").append(tick).append(" entity=").append(entity).append(" key=").append(key)
     .append(" box=").append(boxLabel).append(" verdict=").append(verdict(contacts, wheels))
     .append(" throttle=").append(f(throttle)).append(" localVelocity=").append(v(localVelocity))
-    .append(" impulse=unavailable contacts=").append(contacts.size()).append(" [");
+    .append(" contactSource=geometry(boxToBlockWithin").append(CONTACT_GAP).append("m) impulse=unavailable contacts=").append(contacts.size()).append(" [");
   for (int i = 0; i < contacts.size(); i++) {
    Contact c = contacts.get(i);
    if (i > 0) sb.append("; ");

@@ -17,8 +17,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Proves the two things the opt-in chassis contact trace must do: stay silent unless explicitly
- * enabled for one named vehicle, and tell a horizontal body strike (bumper on the face of a rise,
- * all wheels loaded) apart from a wheel miss. Geometry uses the merc230 numbers recorded in this
+ * enabled for one named vehicle, and tell the box touching terrain horizontally (bumper at the face of
+ * a rise, all wheels loaded) apart from a wheel that is not grounded. Geometry uses the merc230 numbers recorded in this
  * repo (floor-group box half extents 1.1875 x 0.75 x 2.8125, wheel anchors x=+-.90625,
  * z=-.03125/3.1875, stock radius .33), which put the box bottom 0.1425 m above level ground.
  */
@@ -85,10 +85,10 @@ class ChassisContactTraceTest {
   assertEquals(ChassisContactTrace.MAX_TICKS, ChassisContactTrace.parseTicks(String.valueOf(ChassisContactTrace.MAX_TICKS)));
  }
 
- // --- strike vs miss ------------------------------------------------------------------------
+ // --- horizontal touch vs wheel not grounded ------------------------------------------------------------------------
 
  @Test
- void bumperAgainstTheRiseWithAllWheelsLoadedIsAHorizontalStrikeNotAMiss() {
+ void bumperAtTheRiseFaceWithAllWheelsLoadedReadsHorizontalTouchNotWheelNotGrounded() {
   double frontZ = 10;
   Box box = levelBox(frontZ - HALF[2]); // +z face exactly at z=10
   List<BlockBox> terrain = floor();
@@ -102,17 +102,17 @@ class ChassisContactTraceTest {
   assertEquals(0, c.gap(), 1e-9);
   assertEquals(10, c.pointWorld()[2], 1e-6);
   assertTrue(c.pointWorld()[1] >= GROUND_Y && c.pointWorld()[1] <= GROUND_Y + 1);
-  assertEquals(Verdict.BODY_HORIZONTAL_STRIKE, ChassisContactTrace.verdict(contacts, allGrounded()));
+  assertEquals(Verdict.BOX_HORIZONTAL_TOUCH, ChassisContactTrace.verdict(contacts, allGrounded()));
  }
 
  @Test
- void aWheelMissWithTheBoxClearOfTerrainIsAWheelMissNotAStrike() {
+ void wheelNotGroundedWithTheBoxClearOfTerrainReadsWheelNotGroundedNotATouch() {
   Box box = levelBox(0);
   List<Contact> contacts = ChassisContactTrace.contacts(box, floor());
   assertTrue(contacts.isEmpty());
   var wheels = allGrounded();
   wheels.set(0, WheelState.notGrounded(-0.90625, 0, 3.1875, 0.33));
-  assertEquals(Verdict.WHEEL_MISS, ChassisContactTrace.verdict(contacts, wheels));
+  assertEquals(Verdict.WHEEL_NOT_GROUNDED, ChassisContactTrace.verdict(contacts, wheels));
  }
 
  @Test
@@ -122,18 +122,42 @@ class ChassisContactTraceTest {
   terrain.add(block(0, 140, 10));
   var wheels = allGrounded();
   wheels.set(1, WheelState.notGrounded(0.90625, 0, 3.1875, 0.33));
-  assertEquals(Verdict.BODY_HORIZONTAL_STRIKE_AND_WHEEL_MISS,
+  assertEquals(Verdict.BOX_HORIZONTAL_TOUCH_AND_WHEEL_NOT_GROUNDED,
     ChassisContactTrace.verdict(ChassisContactTrace.contacts(box, terrain), wheels));
  }
 
  @Test
- void bellyOnTheFloorIsABottomContactNotAHorizontalStrike() {
+ void bellyOnTheFloorReadsBottomTouchNotHorizontal() {
   double centerY = GROUND_Y + HALF[1]; // box bottom flush on the floor
   Box box = new Box(new double[]{0.5, centerY, 0}, identity(), HALF);
   List<Contact> contacts = ChassisContactTrace.contacts(box, floor());
   assertFalse(contacts.isEmpty());
   for (Contact c : contacts) { assertFalse(c.horizontal()); assertEquals(Face.BOTTOM, c.face()); }
-  assertEquals(Verdict.BODY_BOTTOM, ChassisContactTrace.verdict(contacts, allGrounded()));
+  assertEquals(Verdict.BOX_BOTTOM_TOUCH, ChassisContactTrace.verdict(contacts, allGrounded()));
+ }
+
+ @Test
+ void roofAgainstACeilingIsAnOtherTouchNeverABottomTouch() {
+  Box box = levelBox(0);
+  double roofY = box.center()[1] + HALF[1]; // low tunnel: ceiling blocks start exactly at the roof
+  List<BlockBox> terrain = floor();
+  for (int x = -1; x <= 1; x++) for (int z = -3; z <= 3; z++)
+   terrain.add(new BlockBox(x, roofY, z, x + 1, roofY + 1, z + 1, x, (int) Math.floor(roofY), z));
+  List<Contact> contacts = ChassisContactTrace.contacts(box, terrain);
+  assertFalse(contacts.isEmpty());
+  for (Contact c : contacts) { assertEquals(Face.TOP, c.face()); assertFalse(c.horizontal()); }
+  assertEquals(Verdict.BOX_OTHER_TOUCH, ChassisContactTrace.verdict(contacts, allGrounded()));
+ }
+
+ @Test
+ void nonHorizontalTouchOnASideFaceIsAnOtherTouchNeverABottomTouch() {
+  // e.g. a steeply rolled box whose side face meets the ground: normal mostly up, face PLUS_X.
+  Contact side = new Contact(0, 139, 0, 0, new double[]{0, 0.9, 0.436}, new double[]{-0.9, 0.1, 0},
+    new double[]{0, 140, 0}, new double[]{1, 0, 0}, Face.PLUS_X, false);
+  assertEquals(Verdict.BOX_OTHER_TOUCH, ChassisContactTrace.verdict(List.of(side), allGrounded()));
+  var wheels = allGrounded();
+  wheels.set(2, WheelState.notGrounded(-0.90625, 0, 3.1875, 0.33));
+  assertEquals(Verdict.BOX_OTHER_TOUCH_AND_WHEEL_NOT_GROUNDED, ChassisContactTrace.verdict(List.of(side), wheels));
  }
 
  @Test
@@ -145,7 +169,7 @@ class ChassisContactTraceTest {
  }
 
  @Test
- void pitchedNoseUpBoxStillReadsAFrontFaceStrikeAsHorizontal() {
+ void pitchedNoseUpBoxStillReadsAFrontFaceTouchAsHorizontal() {
   double pitch = Math.toRadians(10); // nose (+z) up 10 degrees
   double[][] axes = {{1, 0, 0}, {0, Math.cos(pitch), -Math.sin(pitch)}, {0, Math.sin(pitch), Math.cos(pitch)}};
   double cz = 10 - HALF[2] * Math.cos(pitch) - HALF[1] * Math.sin(pitch); // lowest front corner at z=10
@@ -167,10 +191,11 @@ class ChassisContactTraceTest {
   var contacts = ChassisContactTrace.contacts(box, terrain);
   String line = ChassisContactTrace.line(UUID, KEY, 7, "single", 0.2, new double[]{0, 0, 0.4}, contacts, allGrounded());
   assertTrue(line.startsWith("chassisContact tick=7 "));
-  assertTrue(line.contains("verdict=BODY_HORIZONTAL_STRIKE "));
+  assertTrue(line.contains("verdict=BOX_HORIZONTAL_TOUCH "));
   assertTrue(line.contains("block=0,140,10 face=PLUS_Z horizontal=true"));
   assertTrue(line.contains("normalWorld=(0.0000,0.0000,-1.0000)"));
   assertTrue(line.contains("impulse=unavailable"));
+  assertTrue(line.contains("contactSource=geometry(boxToBlockWithin0.02m)"));
   for (int i = 0; i < 4; i++) assertTrue(line.contains("wheel" + i + " "));
  }
 

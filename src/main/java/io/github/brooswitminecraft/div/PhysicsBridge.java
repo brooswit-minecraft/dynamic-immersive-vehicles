@@ -3963,9 +3963,10 @@ public final class PhysicsBridge {
   }
   /**
    * MINECRAFT-629 follow-up: one {@code [DIV debugChassisContact] chassisContact} line per box per
-   * traced tick - the chassis box's geometric terrain contacts (block, face, normal, point, gap)
-   * next to every wheel's ray result from this same tick, so a horizontal body strike and a wheel
-   * miss read differently. Read-only: block states/shapes and the box's own live pose are only
+   * traced tick - the chassis box's geometric proximity to terrain (block, face, normal, point,
+   * gap) next to every wheel's ray result from this same tick, so the box touching terrain
+   * horizontally and a wheel that is not grounded read differently. Observed geometry only: not
+   * solver contacts and not a cause. Read-only: block states/shapes and the box's own live pose are only
    * read; nothing here applies a force or changes a body. Only reached when
    * {@link #contactTraceWindow} is non-null (explicitly enabled for this vehicle).
    */
