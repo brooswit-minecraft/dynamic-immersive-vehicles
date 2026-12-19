@@ -2523,6 +2523,10 @@ public final class PhysicsBridge {
   private static final boolean EXPERIMENTAL_EFFECTIVE_MASS_DAMPING = Boolean.getBoolean("div.experimentalEffectiveMassDamping");
   private static final Logger LOGGER = LogUtils.getLogger();
   private int debugGroundContactTicksRemaining = DEBUG_GROUND_CONTACT ? DEBUG_GROUND_CONTACT_TICKS : 0;
+  // MINECRAFT-629 follow-up: opt-in chassis contact trace (see ChassisContactTrace). Stays null -
+  // and stepGround never touches it - unless -Ddiv.debugChassisContact=true AND
+  // -Ddiv.debugChassisContactVehicle names this vehicle.
+  private ChassisContactTrace.Window contactTraceWindow;
   /** Full-precision "(x,y,z)" - JOML's own Vector3d.toString() truncates to a handful of
    * significant digits (ticket comment 52975 found this made exact forensic reconstruction of a
    * captured log impossible for anything logged via direct string concatenation of a Vector3dc).
@@ -2852,6 +2856,12 @@ public final class PhysicsBridge {
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisMode entity="+v.uniqueUUID
      +" key="+v.definition.packID+":"+v.definition.systemName+" twoBodyActive="+twoBodyActive
      +" plan="+planTick(flight, hasFloatDevice(v), installedPropellers(v)));
+   if (ChassisContactTrace.CONFIG.missingSelector() && ChassisContactTrace.MISSING_SELECTOR_WARNED.compareAndSet(false,true))
+    LOGGER.warn("[DIV debugChassisContact] -D"+ChassisContactTrace.ENABLED_PROPERTY+"=true needs -D"+ChassisContactTrace.VEHICLE_PROPERTY
+      +"=<packID:systemName or entity UUID>; tracing nothing");
+   contactTraceWindow=ChassisContactTrace.windowFor(ChassisContactTrace.CONFIG,v.definition.packID+":"+v.definition.systemName,String.valueOf(v.uniqueUUID));
+   if (contactTraceWindow!=null) LOGGER.info("[DIV debugChassisContact] chassisContactTraceArmed entity="+v.uniqueUUID
+     +" key="+v.definition.packID+":"+v.definition.systemName+" ticks="+ChassisContactTrace.CONFIG.ticks()+" (starts on first throttle)");
    Vector3d initialVelocity=new Vector3d(v.motion.x,v.motion.y,v.motion.z).mul(v.speedFactor*20);
    // Review 53385: consumed (removed) at most once per construction - a genuinely fresh spawn
    // (no entry) keeps today's exact prior behavior (initialVelocity from v.motion, zero angular)
@@ -3811,6 +3821,28 @@ public final class PhysicsBridge {
     contact=true;
    }
    if (debugThisTick) debugGroundContactTicksRemaining--;
+   if (contactTraceWindow!=null) {
+    // WheelHit is local to this method, so this tick's per-wheel result is captured here and
+    // handed to traceChassisContact as plain values. Not reached at all unless the trace is on.
+    int contactTraceTick=contactTraceWindow.next(v.throttleVar.currentValue>0);
+    if (contactTraceTick>=0) {
+     List<ChassisContactTrace.WheelState> wheelStates=new java.util.ArrayList<>(wheels.size());
+     for (int i=0;i<wheels.size();i++) {
+      var w=wheels.get(i);
+      WheelHit hit=null;
+      for (var h : hits) if (h.wheelIndex()==i) { hit=h; break; }
+      double wheelRadius=w.getHeight()/2;
+      if (hit==null) {
+       wheelStates.add(ChassisContactTrace.WheelState.notGrounded(w.localOffset.x,w.localOffset.y,w.localOffset.z,wheelRadius));
+      } else {
+       var bp=hit.contactBlockPos();
+       wheelStates.add(new ChassisContactTrace.WheelState(w.localOffset.x,w.localOffset.y,w.localOffset.z,wheelRadius,true,hit.compression(),hit.normal(),
+         bp!=null?bp.getX():null,bp!=null?bp.getY():null,bp!=null?bp.getZ():null));
+      }
+     }
+     traceChassisContact(v,contactTraceTick,wheelStates,inverse,velocity);
+    }
+   }
    // Opt-in self-righting assist (ticket comment 53182/53188/53189/53191) - OFF
    // (SelfRightingAssist.OFF) for every vehicle unless its own resolved Overrides metadata sets
    // all five selfRight* fields; see Overrides.selfRightingConfig. ROLL ONLY (comment 53191:
@@ -3928,6 +3960,62 @@ public final class PhysicsBridge {
     lastEngineFuelElectricalReceiptDiscreteState = discreteState;
     ticksSinceLastEngineFuelElectricalReceipt = 0;
    }
+  }
+  /**
+   * MINECRAFT-629 follow-up: one {@code [DIV debugChassisContact] chassisContact} line per box per
+   * traced tick - the chassis box's geometric terrain contacts (block, face, normal, point, gap)
+   * next to every wheel's ray result from this same tick, so a horizontal body strike and a wheel
+   * miss read differently. Read-only: block states/shapes and the box's own live pose are only
+   * read; nothing here applies a force or changes a body. Only reached when
+   * {@link #contactTraceWindow} is non-null (explicitly enabled for this vehicle).
+   */
+  private void traceChassisContact(EntityVehicleF_Physics v, int tick, List<ChassisContactTrace.WheelState> wheelStates, Quaterniond inverse, Vector3d velocity) {
+   double throttle=v.throttleVar.currentValue;
+   String key=v.definition.packID+":"+v.definition.systemName;
+   Vector3d lv=inverse.transform(new Vector3d(velocity));
+   double[] localVelocity={lv.x,lv.y,lv.z};
+   record TracedBox(String label, BoxPhysicsObject box) {}
+   var boxes=twoBodyActive ? List.of(new TracedBox("lower",box),new TracedBox("upper",upperBox)) : List.of(new TracedBox("single",box));
+   for (var traced : boxes) {
+    var traceBox=contactTraceBox(traced.box());
+    var contacts=ChassisContactTrace.contacts(traceBox,nearbyBlockBoxes(traceBox));
+    LOGGER.info("[DIV debugChassisContact] "+ChassisContactTrace.line(String.valueOf(v.uniqueUUID),key,tick,traced.label(),throttle,localVelocity,contacts,wheelStates));
+   }
+   if (contactTraceWindow.finished()) LOGGER.info("[DIV debugChassisContact] chassisContactTraceEnd entity="+v.uniqueUUID+" key="+key+" ticks="+(tick+1));
+  }
+  /** The box's live Sable pose as a plain oriented box (center, world axes of local x/y/z, half extents). */
+  private static ChassisContactTrace.Box contactTraceBox(BoxPhysicsObject b) {
+   var pose=b.getPose();
+   Vector3d c=pose.transformPosition(new Vector3d(), new Vector3d());
+   Vector3d ax=pose.transformPosition(new Vector3d(1,0,0), new Vector3d()).sub(c).normalize();
+   Vector3d ay=pose.transformPosition(new Vector3d(0,1,0), new Vector3d()).sub(c).normalize();
+   Vector3d az=pose.transformPosition(new Vector3d(0,0,1), new Vector3d()).sub(c).normalize();
+   Vector3d half=new Vector3d(b.getHalfExtents());
+   return new ChassisContactTrace.Box(new double[]{c.x,c.y,c.z},
+     new double[][]{{ax.x,ax.y,ax.z},{ay.x,ay.y,ay.z},{az.x,az.y,az.z}}, new double[]{half.x,half.y,half.z});
+  }
+  /** Collision-shape boxes of every block overlapping the box's world bounds grown by the contact gap. */
+  private List<ChassisContactTrace.BlockBox> nearbyBlockBoxes(ChassisContactTrace.Box b) {
+   double margin=ChassisContactTrace.CONTACT_GAP+0.01;
+   double[] min=new double[3], max=new double[3];
+   for (int i=0;i<3;i++) {
+    double extent=0;
+    for (int k=0;k<3;k++) extent+=b.half()[k]*Math.abs(b.axes()[k][i]);
+    min[i]=b.center()[i]-extent-margin; max[i]=b.center()[i]+extent+margin;
+   }
+   List<ChassisContactTrace.BlockBox> out=new java.util.ArrayList<>();
+   var pos=new net.minecraft.core.BlockPos.MutableBlockPos();
+   for (int x=(int)Math.floor(min[0]);x<=(int)Math.floor(max[0]);x++)
+    for (int y=(int)Math.floor(min[1]);y<=(int)Math.floor(max[1]);y++)
+     for (int z=(int)Math.floor(min[2]);z<=(int)Math.floor(max[2]);z++) {
+      pos.set(x,y,z);
+      var state=level.getBlockState(pos);
+      if (state.isAir()) continue;
+      var shape=state.getCollisionShape(level,pos);
+      if (shape.isEmpty()) continue;
+      for (var a : shape.toAabbs()) out.add(new ChassisContactTrace.BlockBox(a.minX+x,a.minY+y,a.minZ+z,a.maxX+x,a.maxY+y,a.maxZ+z,x,y,z));
+     }
+   return out;
   }
   /**
    * Ticket comment 53369: "investigate whether the enclosing two-body chassis hits terrain and
