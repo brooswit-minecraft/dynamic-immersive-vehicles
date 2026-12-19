@@ -2237,10 +2237,21 @@ public final class PhysicsBridge {
   * <p>A hit within the old reach is unchanged (same compression, same normal). A hit found only in
   * the new slack has {@code compression} in {@code [-travel*.5, 0)}: the spring term is negative,
   * so {@link TireForces#suspension}'s {@code Math.max(0,...)} clamp gives zero load unless the
-  * anchor is closing on the ground fast enough for the compression-side damper to outweigh it.
+  * anchor is closing on the ground fast enough for the compression-side damper to outweigh it. An
+  * unloaded one is dropped like a miss - see {@link #wheelHitCountsAsGrounded}.
   */
  static double wheelRaySearchLength(double radius, double suspensionTravel) {
   return wheelRayLength(radius, suspensionTravel) + suspensionTravel * .5;
+ }
+ /**
+  * MINECRAFT-629 review: whether a wheel-ray hit enters {@code stepGround}'s contact list (and so
+  * counts as grounded for anti-roll, axle drive sharing and native {@code groundedGroundDevices}).
+  * Every hit within the old reach ({@code compression>=0}) does, exactly as before. A hit found only
+  * in the extra search reach ({@code compression<0}) does only while it actually supports load;
+  * an unloaded one is treated as the miss it would have been before this ticket.
+  */
+ static boolean wheelHitCountsAsGrounded(double compression, double normal) {
+  return compression >= 0 || normal > 0;
  }
  /**
   * MINECRAFT-520: this wheel's own composed {@code MultiContactFrictionSolver.FrictionContact}
@@ -3431,6 +3442,16 @@ public final class PhysicsBridge {
     double damperReboundUsed=EXPERIMENTAL_EFFECTIVE_MASS_DAMPING?damperResult.damper():wheelDamperRebound;
     double normalSpeed=localVelocity.dot(up);
     double normal=Math.min(mass*gravity,TireForces.suspension(compression,normalSpeed,wheelSpring,damperCompressionUsed,damperReboundUsed));
+    // MINECRAFT-629 review: a hit found only in the extra search reach that carries no load is
+    // handled exactly like the old MISS above - kept out of `hits`, so it never counts as grounded
+    // for anti-roll, axle drive sharing or native groundedGroundDevices (RPM/drive feedback).
+    if (!wheelHitCountsAsGrounded(compression,normal)) {
+     wheel.contactThisTick=false;
+     if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
+       +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength
+       +" compression="+compression+" normal="+normal+" SEARCH_ONLY_UNLOADED");
+     continue;
+    }
     // Diagnostic-only: the single scalar damper actually selected THIS tick by normalSpeed's own
     // sign (see TireForces.suspension's 5-arg overload) - what WheelHit.damperUsed below reports,
     // so the existing damperUsed= log line (comment 53219's receipt) stays a true statement of

@@ -4,8 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * MINECRAFT-629: focused regression coverage for the wheel-ray reach fix ({@link
- * PhysicsBridge#wheelRayLength} / {@link PhysicsBridge#wheelRaySearchLength}) and the load a hit
- * in the new search slack produces through {@link TireForces#suspension}.
+ * PhysicsBridge#wheelRayLength} / {@link PhysicsBridge#wheelRaySearchLength}), the load a hit
+ * in the new search slack produces through {@link TireForces#suspension}, and whether that hit
+ * counts as grounded ({@link PhysicsBridge#wheelHitCountsAsGrounded}).
  *
  * <p>Formula-level only: these tests never run {@code stepGround}, a raycast or real terrain, so
  * they guard the two pure methods and the force path's sign/clamp behavior, not the in-game
@@ -87,5 +88,33 @@ class PhysicsBridgeWheelRaySeamToleranceTest {
   double breakEvenNormalSpeed = deepest*spring/damper; // negative: anchor moving toward the ground
   assertEquals(0.0, TireForces.suspension(deepest, breakEvenNormalSpeed*0.5, spring, damper), 0.0);
   assertTrue(TireForces.suspension(deepest, breakEvenNormalSpeed*2, spring, damper) > 0);
+ }
+
+ @Test void unloadedExtraReachHitIsNotGroundedButEveryOldReachHitStillIs() {
+  double travel=BASELINE_TRAVEL;
+  double spring = PhysicsBridge.suspensionSpringForShare(MASS, 0.25, travel, GRAVITY, 1.0);
+  double damper = PhysicsBridge.suspensionDamperForShare(MASS, 0.25, spring, 0.7);
+  double length = PhysicsBridge.wheelRayLength(RADIUS, travel);
+  double searchLength = PhysicsBridge.wheelRaySearchLength(RADIUS, travel);
+  // Same chain stepGround runs: hit distance -> compression -> capped load -> grounded decision.
+  java.util.function.BiFunction<Double,Double,Boolean> grounded = (hitDistance, normalSpeed) -> {
+   double compression = length - hitDistance;
+   double normal = Math.min(MASS*GRAVITY, TireForces.suspension(compression, normalSpeed, spring, damper));
+   return PhysicsBridge.wheelHitCountsAsGrounded(compression, normal);
+  };
+  for (double hitDistance = length+0.01; hitDistance <= searchLength; hitDistance += 0.02) {
+   assertFalse(grounded.apply(hitDistance, 0.0), "zero-load extra-reach hit at rest must behave like the old miss");
+   assertFalse(grounded.apply(hitDistance, 0.5), "zero-load extra-reach hit while rebounding must behave like the old miss");
+  }
+  double deepest = length - searchLength;
+  double breakEvenNormalSpeed = deepest*spring/damper;
+  assertFalse(grounded.apply(searchLength, breakEvenNormalSpeed*0.5), "closing slower than break-even: still unloaded");
+  assertTrue(grounded.apply(searchLength, breakEvenNormalSpeed*2), "closing faster than break-even: carries load, so grounded");
+  // Old reach is untouched: grounded even when the clamp gives zero load (fast rebound at full droop).
+  for (double hitDistance : new double[]{length, length-0.05, length-travel*.5, length-travel}) {
+   assertTrue(grounded.apply(hitDistance, 0.0));
+   assertTrue(grounded.apply(hitDistance, 50.0), "old-reach hit stays grounded even with zero load");
+  }
+  assertEquals(0.0, Math.min(MASS*GRAVITY, TireForces.suspension(0, 50.0, spring, damper)), 0.0);
  }
 }
