@@ -2217,6 +2217,43 @@ public final class PhysicsBridge {
   return directionalOverride != null ? directionalOverride : axleResolvedRatio;
  }
  /**
+  * MINECRAFT-629: a wheel's PHYSICS-REFERENCE ray length, {@code radius+suspensionTravel} - the
+  * exact formula {@code stepGround} has always used, and still the length {@code compression} is
+  * measured against ({@code compression=wheelRayLength(...)-hitDistance}). Pure and Minecraft-free
+  * so the ride-height/compression math is directly testable.
+  */
+ static double wheelRayLength(double radius, double suspensionTravel) {
+  return radius + suspensionTravel;
+ }
+ /**
+  * MINECRAFT-629: the distance {@code stepGround} actually casts each wheel ray - {@link
+  * #wheelRayLength} plus one extra half-travel of search slack. At the calibrated rest point
+  * (compression {@code travel*.5}) the old single-length ray left only {@code travel*.5} of droop
+  * before a wheel went fully airborne, so a one-tick chassis pitch at a terrain seam could turn a
+  * loaded wheel into a ray MISS (the captured Mercedes entry-bump trace: 4 contacts collapsing to
+  * 2 hits + 2 misses in one tick). The slack doubles that droop margin to {@code travel}, scaled by
+  * each wheel's own configured travel - no per-vehicle branching.
+  *
+  * <p>A hit within the old reach is unchanged (same compression, same normal). A hit found only in
+  * the new slack has {@code compression} in {@code [-travel*.5, 0)}: the spring term is negative,
+  * so {@link TireForces#suspension}'s {@code Math.max(0,...)} clamp gives zero load unless the
+  * anchor is closing on the ground fast enough for the compression-side damper to outweigh it. An
+  * unloaded one is dropped like a miss - see {@link #wheelHitCountsAsGrounded}.
+  */
+ static double wheelRaySearchLength(double radius, double suspensionTravel) {
+  return wheelRayLength(radius, suspensionTravel) + suspensionTravel * .5;
+ }
+ /**
+  * MINECRAFT-629 review: whether a wheel-ray hit enters {@code stepGround}'s contact list (and so
+  * counts as grounded for anti-roll, axle drive sharing and native {@code groundedGroundDevices}).
+  * Every hit within the old reach ({@code compression>=0}) does, exactly as before. A hit found only
+  * in the extra search reach ({@code compression<0}) does only while it actually supports load;
+  * an unloaded one is treated as the miss it would have been before this ticket.
+  */
+ static boolean wheelHitCountsAsGrounded(double compression, double normal) {
+  return compression >= 0 || normal > 0;
+ }
+ /**
   * MINECRAFT-520: this wheel's own composed {@code MultiContactFrictionSolver.FrictionContact}
   * brake magnitude, folding the configurable front/rear bias into ONLY the service-pedal
   * component, exactly the way {@link BrakeBiasDistribution}'s own doc promises:
@@ -3346,13 +3383,16 @@ public final class PhysicsBridge {
     GroundOwner wheelOwner=upperOwned?upperCandidate:lowerCandidate;
     Vector3d arm=q.transform(new Vector3d(anchor));
     Vector3d start=new Vector3d(pose.position()).add(arm);
-    double length=radius+tuning.suspensionTravel;
-    Vector3d end=new Vector3d(start).fma(-length,up);
+    // MINECRAFT-629: `length` is still the reference compression is measured against;
+    // `searchLength` (one extra half-travel) only decides whether the ray finds ground at all.
+    double length=wheelRayLength(radius,tuning.suspensionTravel);
+    double searchLength=wheelRaySearchLength(radius,tuning.suspensionTravel);
+    Vector3d end=new Vector3d(start).fma(-searchLength,up);
     var hit=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
     if(hit.getType()==HitResult.Type.MISS) {
      wheel.contactThisTick=false;
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
-       +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" MISS");
+       +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength+" MISS");
      continue;
     }
     double compression=length-hit.getLocation().distanceTo(vec(start));
@@ -3402,6 +3442,16 @@ public final class PhysicsBridge {
     double damperReboundUsed=EXPERIMENTAL_EFFECTIVE_MASS_DAMPING?damperResult.damper():wheelDamperRebound;
     double normalSpeed=localVelocity.dot(up);
     double normal=Math.min(mass*gravity,TireForces.suspension(compression,normalSpeed,wheelSpring,damperCompressionUsed,damperReboundUsed));
+    // MINECRAFT-629 review: a hit found only in the extra search reach that carries no load is
+    // handled exactly like the old MISS above - kept out of `hits`, so it never counts as grounded
+    // for anti-roll, axle drive sharing or native groundedGroundDevices (RPM/drive feedback).
+    if (!wheelHitCountsAsGrounded(compression,normal)) {
+     wheel.contactThisTick=false;
+     if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
+       +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength
+       +" compression="+compression+" normal="+normal+" SEARCH_ONLY_UNLOADED");
+     continue;
+    }
     // Diagnostic-only: the single scalar damper actually selected THIS tick by normalSpeed's own
     // sign (see TireForces.suspension's 5-arg overload) - what WheelHit.damperUsed below reports,
     // so the existing damperUsed= log line (comment 53219's receipt) stays a true statement of
