@@ -14,13 +14,13 @@ import org.slf4j.Logger;
  * Bounded, opt-in, CI/isolated-host-only runtime probe (MINECRAFT-508 review, John: "an actual
  * mod-load/tag-resolution smoke test on Servy (real server boot, not just unit tests)"). Logs,
  * for a curated set of real block IDs - every vanilla representative of the five baseline
- * surfaces plus the Layered Slopes legacy {@code dynamicterrain:*} IDs this ticket's own fix
+ * surfaces plus the Layered Blocks (formerly Layered Slopes) legacy {@code dynamicterrain:*} IDs this ticket's own fix
  * targets - what {@link GroundSurfaces} actually resolves once this mod's data-pack tags have
  * genuinely finished loading on a live, fully-started server, via the EXACT same production entry
  * point ({@link GroundSurfaces#atState}, which {@link GroundSurfaces#at} itself delegates to) -
  * not a re-derivation, and not merely feeding hand-picked booleans to the pure {@code select()}
  * unit tests. A block ID the test host doesn't have installed (expected for the optional
- * {@code dynamicterrain:*} IDs on a host without Layered Slopes) is reported MISSING, not FAIL -
+ * {@code dynamicterrain:*} IDs on a host without Layered Blocks) is reported MISSING, not FAIL -
  * this mod's own tags declare those entries {@code "required": false} for exactly that reason.
  *
  * <p>OFF by default (same gating convention as this package's other probes, e.g.
@@ -53,7 +53,7 @@ public final class GroundSurfaceTagProbe {
         new Case("gravel", GroundSurface.GRAVEL, "minecraft:gravel"),
         new Case("ice", GroundSurface.ICE, "minecraft:ice"),
         new Case("ice", GroundSurface.ICE, "minecraft:packed_ice"),
-        // Layered Slopes (MINECRAFT-511/499) legacy registry namespace - optional, "required": false.
+        // Layered Blocks, formerly Layered Slopes (MINECRAFT-511/499), legacy registry namespace - optional, "required": false.
         new Case("dirt", GroundSurface.DIRT, "dynamicterrain:layered_dirt"),
         new Case("dirt", GroundSurface.DIRT, "dynamicterrain:layered_coarse_dirt"),
         new Case("grass", GroundSurface.GRASS, "dynamicterrain:layered_podzol"),
