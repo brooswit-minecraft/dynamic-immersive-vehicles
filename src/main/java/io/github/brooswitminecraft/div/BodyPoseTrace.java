@@ -25,6 +25,9 @@ import java.util.function.Function;
  *  keep theirs, and nothing on the server or in physics changes.</li>
  *  <li>{@code -Ddiv.debugBodyPoseSuppressObjects=a,b} optional: suppress only these main-model
  *  object names instead of all of them.</li>
+ *  <li>{@code -Ddiv.debugBodyPoseObject=<name>} optional: sample this one main-model object by
+ *  name on every frame (for the Mercedes, {@code body}), and build {@code renderedBodyAngles} from
+ *  it instead of from whichever object has the largest animation that frame.</li>
  * </ul>
  */
 public final class BodyPoseTrace {
@@ -35,19 +38,21 @@ public final class BodyPoseTrace {
  public static final String TICKS_PROPERTY = "div.debugBodyPoseTicks";
  public static final String SUPPRESS_PROPERTY = "div.debugBodyPoseSuppressBodyAnimation";
  public static final String SUPPRESS_OBJECTS_PROPERTY = "div.debugBodyPoseSuppressObjects";
+ public static final String SAMPLE_OBJECT_PROPERTY = "div.debugBodyPoseObject";
  static final int DEFAULT_TICKS = 200;
  static final int MAX_TICKS = 2400;
  /** An animation rotation whose largest axis angle is at or below this (degrees) counts as none. */
  static final double IDENTITY_EPSILON_DEG = 0.01;
 
  /** Resolved flags. */
- public record Config(boolean enabled, String vehicle, int ticks, boolean suppressBodyAnimation, Set<String> suppressObjects) {
+ public record Config(boolean enabled, String vehicle, int ticks, boolean suppressBodyAnimation, Set<String> suppressObjects,
+   String sampleObject) {
   public static Config from(Function<String, String> properties) {
    boolean enabled = Boolean.parseBoolean(properties.apply(ENABLED_PROPERTY));
    String vehicle = trimToNull(properties.apply(VEHICLE_PROPERTY));
    boolean suppress = Boolean.parseBoolean(properties.apply(SUPPRESS_PROPERTY));
    return new Config(enabled, vehicle, parseTicks(properties.apply(TICKS_PROPERTY)), suppress,
-     parseObjects(properties.apply(SUPPRESS_OBJECTS_PROPERTY)));
+     parseObjects(properties.apply(SUPPRESS_OBJECTS_PROPERTY)), trimToNull(properties.apply(SAMPLE_OBJECT_PROPERTY)));
   }
   /** True when the trace is on but no vehicle is selected; the caller logs one warning. */
   public boolean missingSelector() { return enabled && vehicle == null; }
@@ -116,6 +121,14 @@ public final class BodyPoseTrace {
   private double[] maxAngles;
   private boolean maxSuppressed;
   private final Map<String, Double> runMaxDeg = new LinkedHashMap<>();
+  private final String sampleObject;
+  private boolean sampleSeen;
+  private double[] sampleAngles;
+  private boolean sampleSuppressed;
+
+  public FrameAccumulator() { this(null); }
+  /** @param sampleObject the one object name to record every frame, identity included, or null */
+  public FrameAccumulator(String sampleObject) { this.sampleObject = sampleObject; }
 
   public void reset() {
    animatedObjects = 0;
@@ -124,6 +137,9 @@ public final class BodyPoseTrace {
    maxDeg = 0;
    maxAngles = null;
    maxSuppressed = false;
+   sampleSeen = false;
+   sampleAngles = null;
+   sampleSuppressed = false;
   }
 
   /**
@@ -132,6 +148,11 @@ public final class BodyPoseTrace {
    */
   public boolean offer(String objectName, double x, double y, double z, boolean suppressed) {
    if (suppressed) suppressedObjects++;
+   if (objectName != null && objectName.equals(sampleObject)) {
+    sampleSeen = true;
+    sampleAngles = new double[] {x, y, z};
+    sampleSuppressed = suppressed;
+   }
    double deg = largestAxisDeg(x, y, z);
    if (deg <= IDENTITY_EPSILON_DEG) return false;
    animatedObjects++;
@@ -150,6 +171,11 @@ public final class BodyPoseTrace {
   public double maxDeg() { return maxDeg; }
   public double[] maxAngles() { return maxAngles; }
   public boolean maxSuppressed() { return maxSuppressed; }
+  public String sampleObject() { return sampleObject; }
+  /** True when the sampled object was drawn (with any animation, even identity) this frame. */
+  public boolean sampleSeen() { return sampleSeen; }
+  public double[] sampleAngles() { return sampleAngles; }
+  public boolean sampleSuppressed() { return sampleSuppressed; }
   /** Every object that ever showed a non-identity animation rotation, with its largest angle. */
   public Map<String, Double> runMaxDeg() { return Collections.unmodifiableMap(runMaxDeg); }
  }

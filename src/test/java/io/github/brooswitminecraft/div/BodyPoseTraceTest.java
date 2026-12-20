@@ -133,4 +133,41 @@ class BodyPoseTraceTest {
   seen.put("door_l", 40.0);
   assertEquals("body:1.2500,door_l:40.0000", BodyPoseTrace.summary(seen));
  }
+
+ @Test void sampleObjectIsReadAndTrimmed() {
+  assertNull(config().sampleObject());
+  assertEquals("body", config(BodyPoseTrace.SAMPLE_OBJECT_PROPERTY, " body ").sampleObject());
+  assertNull(config(BodyPoseTrace.SAMPLE_OBJECT_PROPERTY, "  ").sampleObject());
+ }
+
+ @Test void sampledObjectIsRecordedByNameEvenWhenAnotherObjectRotatesMore() {
+  BodyPoseTrace.FrameAccumulator f = new BodyPoseTrace.FrameAccumulator("body");
+  f.offer("body", 0.6, 0.0, -0.3, false);
+  f.offer("steering_wheel", 0.0, 0.0, 45.0, false);
+  assertEquals("steering_wheel", f.maxObject());
+  assertTrue(f.sampleSeen());
+  assertArrayEquals(new double[] {0.6, 0.0, -0.3}, f.sampleAngles(), 1e-9);
+  assertFalse(f.sampleSuppressed());
+ }
+
+ @Test void sampledObjectRecordsIdentityAndSuppressionAndResets() {
+  BodyPoseTrace.FrameAccumulator f = new BodyPoseTrace.FrameAccumulator("body");
+  f.offer("body", 0.0, 0.0, 0.0, true);
+  assertTrue(f.sampleSeen());
+  assertArrayEquals(new double[] {0.0, 0.0, 0.0}, f.sampleAngles(), 1e-9);
+  assertTrue(f.sampleSuppressed());
+  f.reset();
+  assertFalse(f.sampleSeen());
+  assertNull(f.sampleAngles());
+  assertFalse(f.sampleSuppressed());
+  f.offer("door_l", 0.0, 30.0, 0.0, false);
+  assertFalse(f.sampleSeen());
+ }
+
+ @Test void noSampleObjectMeansNothingIsSampled() {
+  BodyPoseTrace.FrameAccumulator f = new BodyPoseTrace.FrameAccumulator();
+  f.offer("body", 0.6, 0.0, 0.0, false);
+  assertNull(f.sampleObject());
+  assertFalse(f.sampleSeen());
+ }
 }

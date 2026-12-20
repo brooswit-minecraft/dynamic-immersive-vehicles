@@ -55,8 +55,9 @@ public final class BodyPoseDiagnostics {
  private static final AtomicLong FRAME_SEQUENCE = new AtomicLong();
  // Render-thread state for the one opaque pass in progress. IV renders on the client main thread.
  private static EntityVehicleF_Physics frameVehicle;
- private static final BodyPoseTrace.FrameAccumulator FRAME = new BodyPoseTrace.FrameAccumulator();
+ private static final BodyPoseTrace.FrameAccumulator FRAME = new BodyPoseTrace.FrameAccumulator(CONFIG.sampleObject());
  private static RotationMatrix frameMaxRotation;
+ private static RotationMatrix frameSampleRotation;
 
  private BodyPoseDiagnostics() {}
 
@@ -77,6 +78,7 @@ public final class BodyPoseDiagnostics {
    LOGGER.info(TAG + "armed entity=" + v.uniqueUUID + " key=" + key(v) + " side=" + side + " ticks=" + CONFIG.ticks()
      + " suppressBodyAnimation=" + CONFIG.suppressBodyAnimation()
      + " suppressObjects=" + (CONFIG.suppressObjects().isEmpty() ? "all" : String.join(",", CONFIG.suppressObjects()))
+     + " sampleObject=" + (CONFIG.sampleObject() == null ? "none" : CONFIG.sampleObject())
      + " (starts on first throttle)");
    return new BodyPoseTrace.Window(CONFIG.ticks());
   });
@@ -133,6 +135,7 @@ public final class BodyPoseDiagnostics {
   frameVehicle = v;
   FRAME.reset();
   frameMaxRotation = null;
+  frameSampleRotation = null;
  }
 
  /**
@@ -147,6 +150,7 @@ public final class BodyPoseDiagnostics {
    RotationMatrix rotation = new RotationMatrix().set(animation);
    Point3D a = rotation.convertToAngles();
    if (FRAME.offer(objectName, a.x, a.y, a.z, suppress)) frameMaxRotation = rotation;
+   if (objectName != null && objectName.equals(CONFIG.sampleObject())) frameSampleRotation = rotation;
   }
   return suppress;
  }
@@ -158,12 +162,22 @@ public final class BodyPoseDiagnostics {
   RotationMatrix interpolated = new RotationMatrix();
   v.getInterpolatedOrientation(interpolated, partialTicks);
   Point3D interpAngles = new RotationMatrix().set(interpolated).convertToAngles().copy();
-  // What the largest-animated body object is drawn at: the entity orientation times that object's
-  // own animation rotation, unless that object's animation was suppressed this run.
+  // What the body object is drawn at: the entity orientation times that object's own animation
+  // rotation, unless that object's animation was suppressed this run. The object is the named
+  // sample object when -Ddiv.debugBodyPoseObject is set, otherwise the frame's largest animation.
   RotationMatrix rendered = new RotationMatrix().set(interpolated);
-  if (frameMaxRotation != null && !FRAME.maxSuppressed()) rendered.multiply(frameMaxRotation);
+  if (CONFIG.sampleObject() != null) {
+   if (frameSampleRotation != null && !FRAME.sampleSuppressed()) rendered.multiply(frameSampleRotation);
+  } else if (frameMaxRotation != null && !FRAME.maxSuppressed()) {
+   rendered.multiply(frameMaxRotation);
+  }
   Point3D renderedAngles = rendered.convertToAngles();
   double[] max = FRAME.maxAngles();
+  double[] sample = FRAME.sampleAngles();
+  String sampleFields = CONFIG.sampleObject() == null ? "" : " sampleObject=" + CONFIG.sampleObject()
+    + " sampleSeen=" + FRAME.sampleSeen()
+    + " sampleAngles=" + (sample == null ? "none" : BodyPoseTrace.angles(sample[0], sample[1], sample[2]))
+    + " sampleSuppressed=" + FRAME.sampleSuppressed();
   LOGGER.info(TAG + "frame frameSeq=" + FRAME_SEQUENCE.getAndIncrement() + " nanoTime=" + System.nanoTime()
     + " entity=" + v.uniqueUUID + " ticksExisted=" + v.ticksExisted + " partialTicks=" + BodyPoseTrace.num(partialTicks)
     + " prevAngles=" + angles(v.prevOrientation.angles) + " currAngles=" + angles(v.orientation.angles)
@@ -171,6 +185,7 @@ public final class BodyPoseDiagnostics {
     + " animatedObjects=" + FRAME.animatedObjects()
     + " animMaxObject=" + (FRAME.maxObject() == null ? "none" : FRAME.maxObject())
     + " animMaxAngles=" + (max == null ? "none" : BodyPoseTrace.angles(max[0], max[1], max[2]))
+    + sampleFields
     + " renderedBodyAngles=" + angles(renderedAngles)
     + " bodyAnimationSuppressed=" + CONFIG.suppressBodyAnimation() + " suppressedObjects=" + FRAME.suppressedObjects()
     + " animationHookApplied=" + animationHookApplied);
