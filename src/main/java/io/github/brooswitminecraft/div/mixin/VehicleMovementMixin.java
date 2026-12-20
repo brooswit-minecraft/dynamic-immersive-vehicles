@@ -1,4 +1,5 @@
 package io.github.brooswitminecraft.div.mixin;
+import io.github.brooswitminecraft.div.BodyPoseDiagnostics;
 import io.github.brooswitminecraft.div.PhysicsBridge;
 import io.github.brooswitminecraft.div.VehicleMotionDiagnostics;
 import minecrafttransportsimulator.baseclasses.Point3D;
@@ -27,6 +28,7 @@ public abstract class VehicleMovementMixin {
   if (vehicle.world.isClient()) {
    Point3D clientDeltaMBefore = VehicleMotionDiagnostics.ENABLED ? clientDeltaM.copy() : null;
    Point3D clientDeltaRBefore = VehicleMotionDiagnostics.ENABLED ? clientDeltaR.copy() : null;
+   Point3D bodyPoseClientDeltaRBefore = BodyPoseDiagnostics.ENABLED ? clientDeltaR.copy() : null;
    // Consume the existing IV movement stream instead of running a second physics solver.
    motionApplied.set(serverDeltaM).subtract(clientDeltaM);
    vehicle.position.add(motionApplied);
@@ -36,6 +38,7 @@ public abstract class VehicleMovementMixin {
    vehicle.orientation.updateToAngles();
    clientDeltaM.set(serverDeltaM);
    clientDeltaR.set(serverDeltaR);
+   if (BodyPoseDiagnostics.ENABLED) BodyPoseDiagnostics.logClientTick(vehicle, serverDeltaR, bodyPoseClientDeltaRBefore, rotationApplied);
    if (VehicleMotionDiagnostics.ENABLED) {
     int packetsArrivedThisTick = VehicleMotionDiagnostics.drainPacketArrivals(vehicle.uniqueUUID);
     VehicleMotionDiagnostics.logClientMove(vehicle.uniqueUUID, packetsArrivedThisTick, serverDeltaM, serverDeltaR,
@@ -47,6 +50,7 @@ public abstract class VehicleMovementMixin {
    PhysicsBridge.step(vehicle);
    motionApplied.set(vehicle.position).subtract(before);
    vehicle.addToServerDeltas(null, null, 0);
+   if (BodyPoseDiagnostics.ENABLED) BodyPoseDiagnostics.logServerTick(vehicle, serverDeltaR);
    if (VehicleMotionDiagnostics.ENABLED) {
     VehicleMotionDiagnostics.logServerMove(vehicle.uniqueUUID, before, vehicle.position, motionApplied);
    }
