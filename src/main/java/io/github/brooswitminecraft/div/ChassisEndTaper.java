@@ -1,0 +1,267 @@
+package io.github.brooswitminecraft.div;
+import java.util.List;
+import org.joml.Matrix3d;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+
+/**
+ * Opt-in, per-vehicle tapered chassis ends ({@code chassisEndTaper*} tuning fields): the pure
+ * geometry/mass math behind splitting ONE chassis box into a shortened central box plus one
+ * TILTED end box at the front and one at the rear, so the underside of each end rises toward
+ * the bumper instead of ending in a vertical corner.
+ *
+ * <p><b>Why tilted boxes and not a real convex hull.</b> Sable 2.0.5 (the pinned physics
+ * backend) exposes exactly one rigid-body shape to Java: {@code Rapier3D.createBox}, which
+ * builds {@code SharedShape::cuboid(half_extents)} and nothing else (read directly from the
+ * pinned {@code sable_rapier/src/main/rust/rapier/src/boxes.rs} at tag
+ * {@code mc1.21.1-2.0.5-neoforge}). There is no convex-hull, compound or wedge entry point, and
+ * one native body carries one collider. A slanted underside therefore has to be a separate box
+ * whose pose is rotated about the vehicle's lateral (X) axis, joined to the central box by a
+ * fixed joint with contacts between the pair disabled - the same fixed-joint mechanism the
+ * shipped two-body chassis already uses. The tilted box's bottom face IS a real inclined plane
+ * to Rapier's contact solver: a riser or edge that meets it gets a contact normal tilted back
+ * by the taper angle (so pushing into it produces lift), not the horizontal normal a vertical
+ * box face produces. This is not a raised box: the central underside stays exactly where it
+ * was.
+ *
+ * <p><b>Geometry</b> (all in the TARGET box's own local frame: origin at its center, +X right,
+ * +Y up, +Z forward - the same convention {@code PhysicsBridge.Body} uses). With target half
+ * extents {@code (hx, hy, hz)}, full height {@code H = 2hy}, taper length {@code L} measured in
+ * from each end and a rise {@code r} at that end:
+ * <ul>
+ *  <li>Central box: half extents {@code (hx, hy, hz - L)}, centered on the origin. Its center
+ *  stays put, so every existing "box pose = chassis reference" assumption in
+ *  {@code PhysicsBridge} still holds; only its length shrinks.</li>
+ *  <li>Front end box: its bottom face runs from {@code (z = hz - L, y = -hy)} up to
+ *  {@code (z = hz, y = -hy + r)}, i.e. angle {@code theta = atan(r / L)}. Its perpendicular
+ *  thickness is {@code (H - r) / cos(theta)}, chosen so its top-front corner lands exactly on
+ *  the target's top face, which also puts its own center at {@code y = 0}. It never leaves the
+ *  original box's bounds (its front face leans back by the taper angle, so the very top of the
+ *  bumper sits slightly behind the original corner; the bottom edge keeps the full length).</li>
+ *  <li>Rear end box: the mirror image about {@code z = 0}, with its own rise.</li>
+ * </ul>
+ * A rise of {@code 0} gives an untilted end box (that end keeps its square corner).
+ *
+ * <p><b>Mass and center of mass.</b> The target's mass is preserved exactly: the two end boxes
+ * together get the tapered solid's end-segment share of it by volume, and that share is split
+ * between front and rear so their first moments cancel. Every piece's center sits at
+ * {@code y = 0} and the central box sits at the origin, so the assembly's center of mass is
+ * exactly the target box's center - the place {@code PhysicsBridge} already assumes it is.
+ * The assembly's rotational inertia is NOT preserved (the removed wedges change it slightly);
+ * {@link #assemblyInertiaAboutCom} reports the real value so a receipt can show the change
+ * instead of hiding it.
+ */
+public final class ChassisEndTaper {
+ private ChassisEndTaper() {}
+
+ /** Smallest central-box half length kept, in blocks. */
+ public static final double MIN_CENTRAL_HALF_LENGTH = 0.05;
+ /** A rise may use at most this fraction of the target box's height, so every end box keeps a
+  * real thickness. */
+ public static final double MAX_RISE_FRACTION = 0.9;
+ /** Smallest mass any piece may carry, in kg - keeps the joint mass ratio sane. */
+ public static final double MIN_PIECE_MASS_KG = 1.0;
+ /** Front and rear end boxes must stay at least this far apart along Z, in blocks, because they
+  * are not jointed to each other and would otherwise collide with each other. */
+ public static final double MIN_END_BOX_GAP = 0.01;
+ private static final double EPS = 1e-9;
+
+ /** Resolved per-vehicle request. {@code length} is measured in from each end; rises are at the
+  * very ends. All in blocks (metres). */
+ public record Config(double length, double frontRise, double rearRise) {
+  public Config {
+   if (!(Double.isFinite(length) && length > 0)) throw new IllegalArgumentException("chassisEndTaperLength must be > 0");
+   if (!(Double.isFinite(frontRise) && frontRise >= 0)) throw new IllegalArgumentException("chassisEndTaperFrontRise must be >= 0");
+   if (!(Double.isFinite(rearRise) && rearRise >= 0)) throw new IllegalArgumentException("chassisEndTaperRearRise must be >= 0");
+   if (frontRise == 0 && rearRise == 0) throw new IllegalArgumentException("at least one chassisEndTaper rise must be > 0");
+  }
+ }
+
+ /** One end box. {@code localCenter}/{@code localRotation} are relative to the target box;
+  * {@code angleRadians} is the taper angle (positive = underside rises toward that end). */
+ public record Piece(String label, Vector3d localCenter, Quaterniond localRotation, Vector3d halfExtents,
+   double massKg, double rise, double angleRadians) {
+  /** The four corners of this box's BOTTOM face in the target frame - the taper surface itself. */
+  public Vector3d[] bottomFaceCorners() {
+   Vector3d[] out = new Vector3d[4];
+   for (int i = 0; i < 4; i++) {
+    double sx = (i & 1) == 0 ? -1 : 1, sz = (i & 2) == 0 ? -1 : 1;
+    out[i] = toTarget(new Vector3d(sx * halfExtents.x, -halfExtents.y, sz * halfExtents.z));
+   }
+   return out;
+  }
+  /** All eight corners in the target frame. */
+  public Vector3d[] corners() {
+   Vector3d[] out = new Vector3d[8];
+   for (int i = 0; i < 8; i++) {
+    double sx = (i & 1) == 0 ? -1 : 1, sy = (i & 2) == 0 ? -1 : 1, sz = (i & 4) == 0 ? -1 : 1;
+    out[i] = toTarget(new Vector3d(sx * halfExtents.x, sy * halfExtents.y, sz * halfExtents.z));
+   }
+   return out;
+  }
+  /** Maps a point in this piece's own local frame into the target frame. */
+  public Vector3d toTarget(Vector3d pieceLocal) { return localRotation.transform(new Vector3d(pieceLocal)).add(localCenter); }
+ }
+
+ /** The full split of one target box. */
+ public record Plan(Config config, Vector3d targetHalfExtents, double targetMassKg,
+   Vector3d centralHalfExtents, double centralMassKg, Piece front, Piece rear) {
+  public List<Piece> pieces() { return List.of(front, rear); }
+ }
+
+ /**
+  * Splits a target box. Throws {@link IllegalArgumentException} with a plain reason if this
+  * config cannot be honored for this box (taper longer than the box, rise taller than the box,
+  * end boxes that would touch each other, a piece too light) - callers fall back to the plain,
+  * untapered box in that case.
+  */
+ public static Plan plan(Vector3dc targetHalfExtents, double targetMassKg, Config config) {
+  double hx = targetHalfExtents.x(), hy = targetHalfExtents.y(), hz = targetHalfExtents.z();
+  if (!(hx > 0 && hy > 0 && hz > 0) || !Double.isFinite(hx + hy + hz)) throw new IllegalArgumentException("target box must have finite positive half extents");
+  if (!(Double.isFinite(targetMassKg) && targetMassKg > 0)) throw new IllegalArgumentException("target mass must be > 0");
+  double length = config.length();
+  double centralHalf = hz - length;
+  if (centralHalf < MIN_CENTRAL_HALF_LENGTH) throw new IllegalArgumentException("chassisEndTaperLength " + length + " leaves a central box shorter than " + (2 * MIN_CENTRAL_HALF_LENGTH) + " (box half length " + hz + ")");
+  double height = 2 * hy;
+  for (double rise : new double[]{config.frontRise(), config.rearRise()})
+   if (rise > MAX_RISE_FRACTION * height) throw new IllegalArgumentException("chassisEndTaper rise " + rise + " exceeds " + MAX_RISE_FRACTION + " of the box height " + height);
+
+  PieceGeometry front = endGeometry(hx, hy, hz, length, config.frontRise(), +1);
+  PieceGeometry rear = endGeometry(hx, hy, hz, length, config.rearRise(), -1);
+  if (!(front.center.z > EPS && rear.center.z < -EPS)) throw new IllegalArgumentException("end boxes do not sit on their own side of the center");
+  double frontMinZ = minZ(front), rearMaxZ = maxZ(rear);
+  if (frontMinZ - rearMaxZ < MIN_END_BOX_GAP) throw new IllegalArgumentException("front and rear end boxes would overlap (gap " + (frontMinZ - rearMaxZ) + ")");
+
+  // Tapered-solid volume shares (per unit width, the width cancels): central segment is a
+  // full-height slab; each end segment is the full-height slab minus its removed wedge.
+  double centralVolume = 2 * centralHalf * height;
+  double frontVolume = length * height - length * config.frontRise() / 2;
+  double rearVolume = length * height - length * config.rearRise() / 2;
+  double endShare = targetMassKg * (frontVolume + rearVolume) / (centralVolume + frontVolume + rearVolume);
+  double zf = front.center.z, zr = -rear.center.z; // both > 0
+  double frontMass = endShare * zr / (zf + zr);
+  double rearMass = endShare * zf / (zf + zr);
+  double centralMass = targetMassKg - frontMass - rearMass;
+  if (frontMass < MIN_PIECE_MASS_KG || rearMass < MIN_PIECE_MASS_KG || centralMass < MIN_PIECE_MASS_KG)
+   throw new IllegalArgumentException("a taper piece would weigh under " + MIN_PIECE_MASS_KG + " kg");
+
+  return new Plan(config, new Vector3d(targetHalfExtents), targetMassKg,
+    new Vector3d(hx, hy, centralHalf), centralMass,
+    new Piece("front", front.center, front.rotation, front.half, frontMass, config.frontRise(), front.angle),
+    new Piece("rear", rear.center, rear.rotation, rear.half, rearMass, config.rearRise(), rear.angle));
+ }
+
+ private record PieceGeometry(Vector3d center, Quaterniond rotation, Vector3d half, double angle) {}
+
+ /**
+  * {@code side} = +1 for the front (+Z) end, -1 for the rear. Works in the front frame and
+  * mirrors Z for the rear, so both ends are built by the same formula.
+  */
+ private static PieceGeometry endGeometry(double hx, double hy, double hz, double length, double rise, int side) {
+  double height = 2 * hy;
+  double theta = Math.atan2(rise, length);
+  double cos = Math.cos(theta), sin = Math.sin(theta);
+  double bottomLength = Math.hypot(length, rise);
+  double thickness = (height - rise) / cos;
+  // Front frame: bottom face from P0=(z0,-hy) to P1=(hz,-hy+rise); up normal n=(-sin, cos) in (z,y).
+  double z0 = hz - length;
+  double midZ = (z0 + hz) / 2, midY = -hy + rise / 2;
+  double centerZ = midZ - thickness / 2 * sin;
+  double centerY = midY + thickness / 2 * cos; // == 0 by construction
+  // Rotating +Z onto (y=sin, z=cos) is a rotation about +X by -theta; the rear mirrors that.
+  Quaterniond rotation = new Quaterniond().rotateX(-side * theta);
+  return new PieceGeometry(new Vector3d(0, centerY, side * centerZ), rotation,
+    new Vector3d(hx, thickness / 2, bottomLength / 2), side * theta);
+ }
+
+ private static double minZ(PieceGeometry g) { return extremeZ(g, true); }
+ private static double maxZ(PieceGeometry g) { return extremeZ(g, false); }
+ private static double extremeZ(PieceGeometry g, boolean min) {
+  double best = min ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+  for (int i = 0; i < 8; i++) {
+   double sx = (i & 1) == 0 ? -1 : 1, sy = (i & 2) == 0 ? -1 : 1, sz = (i & 4) == 0 ? -1 : 1;
+   double z = g.rotation.transform(new Vector3d(sx * g.half.x, sy * g.half.y, sz * g.half.z)).z + g.center.z;
+   best = min ? Math.min(best, z) : Math.max(best, z);
+  }
+  return best;
+ }
+
+ /** Mass-weighted center of the whole assembly, in the target frame (should be ~0). */
+ public static Vector3d assemblyCom(Plan plan) {
+  Vector3d sum = new Vector3d(); // central box sits at the origin
+  double mass = plan.centralMassKg();
+  for (Piece p : plan.pieces()) { sum.fma(p.massKg(), p.localCenter()); mass += p.massKg(); }
+  return sum.div(mass);
+ }
+
+ public static double assemblyMass(Plan plan) {
+  return plan.centralMassKg() + plan.front().massKg() + plan.rear().massKg();
+ }
+
+ /** Solid-box inertia tensor about its own center, in its own frame. */
+ public static Matrix3d solidBoxInertia(double mass, Vector3dc half) {
+  double x2 = half.x() * half.x(), y2 = half.y() * half.y(), z2 = half.z() * half.z();
+  return new Matrix3d().zero().m00(mass / 3 * (y2 + z2)).m11(mass / 3 * (x2 + z2)).m22(mass / 3 * (x2 + y2));
+ }
+
+ /** The assembly's real inertia tensor about its center of mass, in the target frame. */
+ public static Matrix3d assemblyInertiaAboutCom(Plan plan) {
+  Vector3d com = assemblyCom(plan);
+  Matrix3d total = parallelAxis(solidBoxInertia(plan.centralMassKg(), plan.centralHalfExtents()), plan.centralMassKg(), new Vector3d().sub(com));
+  for (Piece p : plan.pieces()) {
+   Matrix3d rot = new Matrix3d().set(p.localRotation());
+   Matrix3d local = solidBoxInertia(p.massKg(), p.halfExtents());
+   Matrix3d rotated = new Matrix3d(rot).mul(local).mul(new Matrix3d(rot).transpose());
+   total.add(parallelAxis(rotated, p.massKg(), new Vector3d(p.localCenter()).sub(com)));
+  }
+  return total;
+ }
+
+ private static Matrix3d parallelAxis(Matrix3d inertia, double mass, Vector3d r) {
+  double rr = r.lengthSquared();
+  Matrix3d shift = new Matrix3d(
+    mass * (rr - r.x * r.x), -mass * r.x * r.y, -mass * r.x * r.z,
+    -mass * r.y * r.x, mass * (rr - r.y * r.y), -mass * r.y * r.z,
+    -mass * r.z * r.x, -mass * r.z * r.y, mass * (rr - r.z * r.z));
+  return new Matrix3d(inertia).add(shift);
+ }
+
+ /**
+  * The joint frames that hold an end box where {@link Plan} put it: on the target (first) body,
+  * anchor at the piece's center with the piece's relative rotation; on the piece (second)
+  * body, anchor at its own center with identity rotation. Rapier's fixed joint drives the two
+  * frames to coincide in world space, which at construction they already do.
+  */
+ public record JointFrames(Vector3d anchorOnTarget, Quaterniond orientationOnTarget, Vector3d anchorOnPiece, Quaterniond orientationOnPiece) {}
+
+ public static JointFrames jointFrames(Piece piece) {
+  return new JointFrames(new Vector3d(piece.localCenter()), new Quaterniond(piece.localRotation()), new Vector3d(), new Quaterniond());
+ }
+
+ /** World pose of a piece, given the target box's world position/orientation. */
+ public static Vector3d pieceWorldPosition(Vector3dc targetWorldPosition, Quaterniond targetWorldOrientation, Piece piece) {
+  return targetWorldOrientation.transform(new Vector3d(piece.localCenter())).add(targetWorldPosition);
+ }
+ public static Quaterniond pieceWorldOrientation(Quaterniond targetWorldOrientation, Piece piece) {
+  return new Quaterniond(targetWorldOrientation).mul(piece.localRotation());
+ }
+
+ /** One-line, log-friendly summary for receipts. */
+ public static String describe(Plan plan) {
+  Matrix3d original = solidBoxInertia(plan.targetMassKg(), plan.targetHalfExtents());
+  Matrix3d tapered = assemblyInertiaAboutCom(plan);
+  Vector3d com = assemblyCom(plan);
+  return "length=" + plan.config().length()
+    + " frontRise=" + plan.config().frontRise() + " frontAngleDeg=" + Math.toDegrees(plan.front().angleRadians())
+    + " rearRise=" + plan.config().rearRise() + " rearAngleDeg=" + Math.toDegrees(-plan.rear().angleRadians())
+    + " centralHalfExtents=" + fmt(plan.centralHalfExtents()) + " centralMassKg=" + plan.centralMassKg()
+    + " frontMassKg=" + plan.front().massKg() + " rearMassKg=" + plan.rear().massKg()
+    + " totalMassKg=" + assemblyMass(plan) + " (target " + plan.targetMassKg() + ")"
+    + " comOffsetFromTargetCenter=" + fmt(com)
+    + " inertiaDiag(pitch,yaw,roll) tapered=(" + tapered.m00() + "," + tapered.m11() + "," + tapered.m22() + ")"
+    + " plainBox=(" + original.m00() + "," + original.m11() + "," + original.m22() + ")";
+ }
+
+ private static String fmt(Vector3dc v) { return "(" + v.x() + "," + v.y() + "," + v.z() + ")"; }
+}

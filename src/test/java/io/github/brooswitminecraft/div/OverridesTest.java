@@ -2740,4 +2740,56 @@ class OverridesTest {
    Overrides.setForTest(java.util.Map.of(), java.util.Map.of(), java.util.Map.of());
   }
  }
+
+ // Tapered chassis ends: opt-in, per vehicle, construction-only; no FALLBACK so no vehicle changes
+ // by default (see ChassisEndTaper's own doc for the geometry).
+
+ @Test void chassisEndTaperIsOffByDefault() {
+  var r = Overrides.resolved("packid:not_configured");
+  assertNull(r.chassisEndTaperLength);
+  assertNull(r.chassisEndTaperFrontRise);
+  assertNull(r.chassisEndTaperRearRise);
+  assertNull(Overrides.chassisEndTaperConfig(r), "no taper unless a vehicle opts in");
+ }
+
+ @Test void chassisEndTaperOutOfRangeFailsValidation() {
+  var zeroLength = new Overrides.Tuning(); zeroLength.chassisEndTaperLength = 0.0;
+  assertThrows(IllegalArgumentException.class, zeroLength::validate);
+  var negativeRise = new Overrides.Tuning(); negativeRise.chassisEndTaperFrontRise = -0.1;
+  assertThrows(IllegalArgumentException.class, negativeRise::validate);
+  var nonFinite = new Overrides.Tuning(); nonFinite.chassisEndTaperRearRise = Double.NaN;
+  assertThrows(IllegalArgumentException.class, nonFinite::validate);
+  var ok = new Overrides.Tuning(); ok.chassisEndTaperLength = 1.0; ok.chassisEndTaperFrontRise = 0.3; ok.chassisEndTaperRearRise = 0.0;
+  assertDoesNotThrow(ok::validate);
+ }
+
+ @Test void chassisEndTaperConfigNeedsALengthAndARise() {
+  var riseOnly = new Overrides.Tuning(); riseOnly.chassisEndTaperFrontRise = 0.3;
+  assertThrows(IllegalArgumentException.class, () -> Overrides.chassisEndTaperConfig(riseOnly),
+    "a rise with no length would silently do nothing, so it fails loudly");
+  var lengthOnly = new Overrides.Tuning(); lengthOnly.chassisEndTaperLength = 1.0;
+  assertNull(Overrides.chassisEndTaperConfig(lengthOnly), "a length with no rise leaves both ends square");
+  var frontOnly = new Overrides.Tuning(); frontOnly.chassisEndTaperLength = 1.0; frontOnly.chassisEndTaperFrontRise = 0.3;
+  var config = Overrides.chassisEndTaperConfig(frontOnly);
+  assertEquals(1.0, config.length()); assertEquals(0.3, config.frontRise()); assertEquals(0.0, config.rearRise());
+ }
+
+ @Test void chassisEndTaperResolvesForOnlyTheVehicleThatSetsItAndInheritsThroughATemplate() {
+  try {
+   var template = new Overrides.Tuning(); template.chassisEndTaperLength = 1.0; template.chassisEndTaperFrontRise = 0.3; template.chassisEndTaperRearRise = 0.3;
+   var merc = new Overrides.Tuning(); merc.extendsTemplate = "taper-base"; merc.chassisEndTaperRearRise = 0.2;
+   var other = new Overrides.Tuning(); other.friction = 1.1;
+   Overrides.setForTest(java.util.Map.of("taper-base", template), java.util.Map.of("mtsofficialpack:merc230", merc, "packid:other_car", other), java.util.Map.of());
+   var config = Overrides.chassisEndTaperConfig(Overrides.resolved("mtsofficialpack:merc230"));
+   assertEquals(1.0, config.length()); assertEquals(0.3, config.frontRise()); assertEquals(0.2, config.rearRise());
+   assertNull(Overrides.chassisEndTaperConfig(Overrides.resolved("packid:other_car")), "another vehicle keeps its plain box");
+  } finally {
+   Overrides.setForTest(java.util.Map.of(), java.util.Map.of(), java.util.Map.of());
+  }
+ }
+
+ @Test void chassisEndTaperIsRejectedOnAPartOverride() {
+  var part = new Overrides.Tuning(); part.chassisEndTaperLength = 1.0;
+  assertThrows(IllegalArgumentException.class, part::validateSupportedForPart);
+ }
 }

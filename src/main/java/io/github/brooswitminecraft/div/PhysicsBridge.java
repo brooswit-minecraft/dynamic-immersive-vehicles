@@ -639,6 +639,11 @@ public final class PhysicsBridge {
   if (!java.util.Objects.equals(target.massKg, fresh.massKg)) pendingOut.add("massKg");
   if (!java.util.Objects.equals(target.hullFillFactor, fresh.hullFillFactor)) pendingOut.add("hullFillFactor");
   if (!java.util.Objects.equals(target.upperMassFraction, fresh.upperMassFraction)) pendingOut.add("upperMassFraction");
+  // Tapered chassis ends change the collider's construction (extra jointed end boxes), never a
+  // per-tick value - reported, not applied live, same as massKg/upperMassFraction.
+  if (!java.util.Objects.equals(target.chassisEndTaperLength, fresh.chassisEndTaperLength)) pendingOut.add("chassisEndTaperLength");
+  if (!java.util.Objects.equals(target.chassisEndTaperFrontRise, fresh.chassisEndTaperFrontRise)) pendingOut.add("chassisEndTaperFrontRise");
+  if (!java.util.Objects.equals(target.chassisEndTaperRearRise, fresh.chassisEndTaperRearRise)) pendingOut.add("chassisEndTaperRearRise");
   if (!java.util.Objects.equals(target.enabled, fresh.enabled)) pendingOut.add("enabled");
   boolean selfRightChanged = !java.util.Objects.equals(target.selfRightStrength, fresh.selfRightStrength)
     || !java.util.Objects.equals(target.selfRightDamping, fresh.selfRightDamping)
@@ -820,9 +825,13 @@ public final class PhysicsBridge {
   replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.release(v); old.remove(); });
   // Geometry and installed-part mode changes replace the existing native assembly before
   // activation. Capture current native pose/velocity first; never run two force owners.
+  TickPlan rebuildPlan = registry.get(v) instanceof Body
+    ? planTick(Classification.isFlightVehicle(definition), hasFloatDevice(installedGroundDevices), installedPropellers) : null;
   if (registry.get(v) instanceof Body existingBody && (existingBody.chassisBoundsChanged(v)
-      || existingBody.twoBodyActive != useTwoBody(Body.EXPERIMENTAL_TWO_BODY_CHASSIS,
-          planTick(Classification.isFlightVehicle(definition), hasFloatDevice(installedGroundDevices), installedPropellers)))) {
+      || existingBody.twoBodyActive != useTwoBody(Body.EXPERIMENTAL_TWO_BODY_CHASSIS, rebuildPlan)
+      // A tapered vehicle whose ground/flotation mode changed rebuilds so the taper follows
+      // the same GROUND-only rule it was built under (see Body.endTaperEligibilityChanged).
+      || existingBody.endTaperEligibilityChanged(rebuildPlan))) {
    // Lower-half rigid motion is the assembly reference (the fixed joint constrains both
    // halves). Re-seed each new center with v + omega x offset, retaining state on failure.
    pendingInheritedVelocity.stage(v, existingBody.captureReplacementState(v));
@@ -2570,6 +2579,11 @@ public final class PhysicsBridge {
   // so this stays a one-line, easily revertible default flip rather than deleting the gate.
   private static final boolean EXPERIMENTAL_TWO_BODY_CHASSIS = !"false".equalsIgnoreCase(System.getProperty("div.experimentalTwoBodyChassis", "true"));
   final boolean twoBodyActive;
+  // Tapered chassis ends (opt-in per vehicle, chassisEndTaper* tuning; see ChassisEndTaper's doc).
+  // endTaper is null unless the taper was actually built. endTaperRequested records whether the
+  // vehicle asked for one at all, endTaperEligibleAtBuild whether its plan allowed it then.
+  private final ChassisEndTaperBodies.Assembly endTaper;
+  final boolean endTaperRequested, endTaperEligibleAtBuild;
   // Diagnostic/test-only (MINECRAFT-526 review 53905/53907 - "last ACTUALLY EXECUTED stepper plus
   // advancing counter recorded inside non-skipped dispatch"): a selected Stepper alone does not
   // prove force application actually ran - M527's own root cause is exactly a selected non-GROUND
@@ -2710,6 +2724,42 @@ public final class PhysicsBridge {
    *  inspection, not assumed from decompiled IV consumer code alone.</li>
    * </ul>
    */
+  /** One warning per vehicle key and reason, so a misfit taper entry is visible without spamming. */
+  private static final Set<String> END_TAPER_NOTICES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+  private static ChassisEndTaper.Config endTaperConfig(String vehicleKey, Overrides.Tuning tuning) {
+   try { return Overrides.chassisEndTaperConfig(tuning); }
+   catch (IllegalArgumentException ex) {
+    if (END_TAPER_NOTICES.add(vehicleKey+"|config|"+ex.getMessage()))
+     LOGGER.warn("[DIV chassisEndTaper] key="+vehicleKey+" ignored: "+ex.getMessage());
+    return null;
+   }
+  }
+  /** The taper split for this vehicle's target box, or null (plain box) when it is off, the
+   * vehicle is not a plain ground vehicle right now, or the entry does not fit this box. */
+  private static ChassisEndTaper.Plan endTaperPlan(String vehicleKey, ChassisEndTaper.Config config, boolean eligible,
+    String target, Vector3d targetHalfExtents, double targetMassKg) {
+   if (config == null) return null;
+   if (!eligible) {
+    if (END_TAPER_NOTICES.add(vehicleKey+"|ineligible"))
+     LOGGER.info("[DIV chassisEndTaper] key="+vehicleKey+" not applied: tapered ends are built only for ground vehicles without flotation");
+    return null;
+   }
+   try { return ChassisEndTaper.plan(targetHalfExtents, targetMassKg, config); }
+   catch (IllegalArgumentException ex) {
+    if (END_TAPER_NOTICES.add(vehicleKey+"|plan|"+ex.getMessage()))
+     LOGGER.warn("[DIV chassisEndTaper] key="+vehicleKey+" not applied to the "+target+" chassis box "+vfull(targetHalfExtents)+": "+ex.getMessage()+" - keeping the plain box");
+    return null;
+   }
+  }
+  private static java.util.function.Function<Vector3d, Vector3d> endTaperSeed(InheritedRigidBodyVelocity inherited, Vector3d initialVelocity) {
+   return inherited != null ? inherited::velocityAt : point -> new Vector3d(initialVelocity);
+  }
+  private static void logEndTaperApplied(EntityVehicleF_Physics v, String vehicleKey, ChassisEndTaper.Plan plan, String target) {
+   if (plan == null) return;
+   String line = "key="+vehicleKey+" target="+target+" "+ChassisEndTaper.describe(plan);
+   if (END_TAPER_NOTICES.add(vehicleKey+"|applied|"+line)) LOGGER.info("[DIV chassisEndTaper] applied "+line);
+   if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisTaperReceipt entity="+v.uniqueUUID+" "+line);
+  }
   private static Vector3d[] computeChassisBounds(EntityVehicleF_Physics v) {
    Vector3d min=new Vector3d(Double.POSITIVE_INFINITY), max=new Vector3d(Double.NEGATIVE_INFINITY);
    for (var group : v.definition.collisionGroups) {
@@ -2852,6 +2902,12 @@ public final class PhysicsBridge {
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisMode entity="+v.uniqueUUID
      +" key="+v.definition.packID+":"+v.definition.systemName+" twoBodyActive="+twoBodyActive
      +" plan="+planTick(flight, hasFloatDevice(v), installedPropellers(v)));
+   String vehicleKey=v.definition.packID+":"+v.definition.systemName;
+   ChassisEndTaper.Config taperConfig=endTaperConfig(vehicleKey, tuning);
+   endTaperRequested=taperConfig!=null;
+   // Same rule as the two-body split itself (GROUND stepper, no buoyancy), but independent of
+   // the two-body kill-switch, so the taper also works on the single-box chassis.
+   endTaperEligibleAtBuild=useTwoBody(true, planTick(flight, hasFloatDevice(v), installedPropellers(v)));
    Vector3d initialVelocity=new Vector3d(v.motion.x,v.motion.y,v.motion.z).mul(v.speedFactor*20);
    // Review 53385: consumed (removed) at most once per construction - a genuinely fresh spawn
    // (no entry) keeps today's exact prior behavior (initialVelocity from v.motion, zero angular)
@@ -2877,7 +2933,12 @@ public final class PhysicsBridge {
     // covered - if either throws, the already-created pair/joint would leak with nothing left to
     // clean them up. Wrapped below so both halves are removed on any post-create failure too.
     var config=Overrides.twoBodyConfig(tuning,mass);
-    var bodies=TwoBodyLifecycle.create(level,position,q,half,mass,config);
+    // Tapered ends replace the LOWER half (the reference body) with a shortened central box
+    // plus two tilted end boxes; the upper half is untouched.
+    var taperPlan=endTaperPlan(vehicleKey, taperConfig, endTaperEligibleAtBuild, "lower",
+      new Vector3d(half.x, half.y/2, half.z), io.github.brooswitminecraft.div.experimental.TwoBodyChassis.lowerMassKg(mass,config));
+    var bodies=TwoBodyLifecycle.create(level,position,q,half,mass,config,taperPlan);
+    ChassisEndTaperBodies.Assembly taper=null;
     try {
      if (inherited != null) {
       Vector3d lowerVel=inherited.velocityAt(bodies.lowerBox().getPose().position());
@@ -2888,10 +2949,15 @@ public final class PhysicsBridge {
       bodies.lowerHandle().addLinearAndAngularVelocity(initialVelocity,new Vector3d());
       bodies.upperHandle().addLinearAndAngularVelocity(initialVelocity,new Vector3d());
      }
+     if (taperPlan != null) taper=ChassisEndTaperBodies.create(level,bodies.lowerBox(),new Vector3d(bodies.lowerBox().getPose().position()),q,
+       taperPlan,bodies.upperBox(),endTaperSeed(inherited,initialVelocity),inherited!=null?inherited.angularVelocity():new Vector3d());
     } catch (RuntimeException ex) {
+     // ChassisEndTaperBodies.create already removed whatever IT built before rethrowing.
      TwoBodyLifecycle.remove(level,bodies);
      throw ex;
     }
+    endTaper=taper;
+    logEndTaperApplied(v, vehicleKey, taperPlan, "lower");
     if (inherited != null) pendingInheritedVelocity.consumeOnSuccess(v); // success-only consume (review 53388)
     box=bodies.lowerBox(); handle=bodies.lowerHandle();
     upperBox=bodies.upperBox(); upperHandle=bodies.upperHandle(); twoBodyJoint=bodies.joint();
@@ -2905,12 +2971,16 @@ public final class PhysicsBridge {
     upperBox=null; upperHandle=null; twoBodyJoint=null;
     lowerMassKg=0; upperMassKg=0; lowerInertiaBody=new Vector3d(); upperInertiaBody=new Vector3d();
     aggregateInertiaBody=inertiaBody; twoBodyConfig=null;
-    box=new BoxPhysicsObject(new Pose3d(position,q,new Vector3d(),new Vector3d(1)),half,mass);
+    var taperPlan=endTaperPlan(vehicleKey, taperConfig, endTaperEligibleAtBuild, "single", new Vector3d(half), mass);
+    box=taperPlan!=null
+      ? new BoxPhysicsObject(new Pose3d(position,q,new Vector3d(),new Vector3d(1)),new Vector3d(taperPlan.centralHalfExtents()),taperPlan.centralMassKg())
+      : new BoxPhysicsObject(new Pose3d(position,q,new Vector3d(),new Vector3d(1)),half,mass);
     var physics=SubLevelContainer.getContainer(level).physicsSystem();
     physics.addObject(box);
     // From here on, box is a live Sable object; any failure before this constructor returns
     // must remove it again, since nothing else will ever hold a reference to clean it up.
     RigidBodyHandle h;
+    ChassisEndTaperBodies.Assembly taper=null;
     try {
      h=RigidBodyHandle.of(level,box);
      if (inherited != null) {
@@ -2919,10 +2989,14 @@ public final class PhysicsBridge {
      } else {
       h.addLinearAndAngularVelocity(initialVelocity,new Vector3d());
      }
+     if (taperPlan != null) taper=ChassisEndTaperBodies.create(level,box,new Vector3d(position),q,taperPlan,null,
+       endTaperSeed(inherited,initialVelocity),inherited!=null?inherited.angularVelocity():new Vector3d());
     } catch (RuntimeException ex) {
      physics.removeObject(box);
      throw ex;
     }
+    endTaper=taper;
+    logEndTaperApplied(v, vehicleKey, taperPlan, "single");
     if (inherited != null) pendingInheritedVelocity.consumeOnSuccess(v); // success-only consume (review 53388)
     handle=h;
    }
@@ -2957,6 +3031,8 @@ public final class PhysicsBridge {
   public void remove() {
    var c=SubLevelContainer.getContainer(level);
    if (c==null) return;
+   // End boxes (and their joints) go first: they are jointed to the boxes removed below.
+   ChassisEndTaperBodies.remove(level, endTaper);
    if (twoBodyActive) {
     boolean boxActive=box.isActive(), upperActive=upperBox.isActive();
     if (boxActive && upperActive) {
@@ -2980,7 +3056,12 @@ public final class PhysicsBridge {
    * always {@code null} (see this constructor's own else-branch) and irrelevant, so this
    * correctly reduces to the original single-box check.
    */
-  public boolean isActive() { return box.isActive() && (!twoBodyActive || upperBox.isActive()); }
+  public boolean isActive() { return box.isActive() && (!twoBodyActive || upperBox.isActive()) && (endTaper==null || endTaper.isActive()); }
+  /** True when this vehicle asked for tapered ends and its ground/flotation mode no longer matches
+   * the one the taper was (or wasn't) built under - {@code active()} then rebuilds the body. */
+  boolean endTaperEligibilityChanged(TickPlan plan) {
+   return endTaperRequested && plan != null && endTaperEligibleAtBuild != useTwoBody(true, plan);
+  }
   // MINECRAFT-545/547 (John's comment 54365): a real, independently-checkable freshness marker
   // for box.getPose()'s cached value - the Minecraft gameTime at which THIS body's own
   // box.updatePose() last actually ran, set immediately below it. Diagnostic bookkeeping only
@@ -3946,9 +4027,13 @@ public final class PhysicsBridge {
    record BoxEntry(String label, BoxPhysicsObject box) {}
    StringBuilder boxesFull = new StringBuilder("["), boxesDiscrete = new StringBuilder("[");
    boolean first = true;
-   for (var entry : twoBodyActive
+   var entries = new java.util.ArrayList<BoxEntry>(twoBodyActive
        ? List.of(new BoxEntry("lower", box), new BoxEntry("upper", upperBox))
-       : List.of(new BoxEntry("single", box))) {
+       : List.of(new BoxEntry("single", box)));
+   // Tapered chassis ends: each tilted end box's own bottom corners (its slanted underside).
+   if (endTaper != null) for (var piece : endTaper.pieces())
+    entries.add(new BoxEntry(piece.piece().label().equals("front") ? "taperFront" : "taperRear", piece.box()));
+   for (var entry : entries) {
     String label = entry.label();
     BoxPhysicsObject thisBox = entry.box();
     var pose = thisBox.getPose();
@@ -3982,7 +4067,7 @@ public final class PhysicsBridge {
     first = false;
    }
    boxesFull.append("]"); boxesDiscrete.append("]");
-   String stateOnly = "entity="+v.uniqueUUID+" twoBodyActive="+twoBodyActive+" boxes="+boxesFull;
+   String stateOnly = "entity="+v.uniqueUUID+" twoBodyActive="+twoBodyActive+" endTaper="+(endTaper!=null)+" boxes="+boxesFull;
    String discreteState = "entity="+v.uniqueUUID+" twoBodyActive="+twoBodyActive+" boxes="+boxesDiscrete;
    boolean due = lastChassisClearanceDiscreteState==null || !lastChassisClearanceDiscreteState.equals(discreteState)
      || ticksSinceLastChassisClearanceReceipt >= CHASSIS_CLEARANCE_RECEIPT_PERIOD_TICKS;

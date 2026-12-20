@@ -12,6 +12,12 @@ name: Diagnostics
 # probe does and does not prove.
 on:
   workflow_dispatch:
+    inputs:
+      probe:
+        description: Which probe to run (all runs every job)
+        type: choice
+        default: all
+        options: [all, anchor-frame-probe, two-body-impulse-probe, ground-support-fixture, chassis-end-taper-ramp]
 
 permissions:
   contents: read
@@ -23,6 +29,7 @@ jobs:
   # reading source alone. Entirely separate disposable world/run directory from runtime-smoke
   # and, like it, boots no vehicle content and never touches any real player's install.
   anchor-frame-probe:
+    if: ${{ inputs.probe == 'all' || inputs.probe == 'anchor-frame-probe' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -110,6 +117,7 @@ jobs:
   # Same disposable-world/hardened pattern as anchor-frame-probe above (short bounded wait, fail
   # fast on any FAILED marker, non-fatal short-timeout log upload).
   two-body-impulse-probe:
+    if: ${{ inputs.probe == 'all' || inputs.probe == 'two-body-impulse-probe' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -184,6 +192,7 @@ jobs:
   # which would pass even if stepGround still wired isolated mass. Same hardened pattern as the
   # other probe jobs above.
   ground-support-fixture:
+    if: ${{ inputs.probe == 'all' || inputs.probe == 'ground-support-fixture' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -298,6 +307,84 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ground-support-fixture-log-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            server.log
+            run/logs/**
+
+  # Tapered chassis ends (ChassisEndTaperRampProbe's own doc): plain vs tapered Mercedes-sized
+  # two-body chassis, same capped drive, on gentle and steep stepped ramps (nose-first and
+  # tail-first), flat ground and a wall. Fails the job unless every tapered ramp lane climbs,
+  # flat running is not slowed, nothing passes into the wall and the end boxes hold their joints.
+  # No wheels: this checks the collider contact itself, not a drive of the real Mercedes.
+  chassis-end-taper-ramp:
+    if: ${{ inputs.probe == 'all' || inputs.probe == 'chassis-end-taper-ramp' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.8'
+
+      - name: Accept Minecraft EULA for this disposable CI run only
+        run: |
+          mkdir -p run
+          echo "eula=true" > run/eula.txt
+
+      - name: Boot headless dedicated server with the chassis end taper ramp probe enabled
+        env:
+          DIV_CHASSIS_END_TAPER_RAMP_PROBE: 'true'
+        run: |
+          mkfifo server.stdin
+          exec 3<> server.stdin
+          timeout 660 gradle --no-daemon --stacktrace runServer <&3 > server.log 2>&1 &
+          gradle_pid=$!
+          elapsed=0
+          limit=600
+          status=TIMEOUT
+          while kill -0 "$gradle_pid" 2>/dev/null; do
+            if grep -qE '\[DIV chassisEndTaperRampProbe\] COMPLETE' server.log 2>/dev/null; then
+              status=PROBE_COMPLETE; break
+            fi
+            if grep -qE 'Mixin[A-Za-z]*(Error|Exception)|FAILED TO APPLY MIXIN|Exception in thread "main"|\[.*\] \[.*/FATAL\]|chassisEndTaperRampProbe\] FAILED' server.log 2>/dev/null; then
+              status=CRASHED; break
+            fi
+            sleep 3; elapsed=$((elapsed + 3))
+            if [ "$elapsed" -ge "$limit" ]; then status=TIMEOUT; break; fi
+          done
+          printf 'stop\n' >&3
+          exec 3>&-
+          wait "$gradle_pid" 2>/dev/null || true
+          echo "=== chassis end taper ramp probe log lines ==="
+          grep 'DIV chassisEndTaperRampProbe' server.log || true
+          echo "=== result: $status ==="
+          if [ "$status" != "PROBE_COMPLETE" ]; then
+            echo "Chassis end taper ramp probe did not complete cleanly (status=$status) - see server.log." >&2
+            exit 1
+          fi
+          if ! grep -q 'chassisEndTaperRampProbe\] SUMMARY result=PASS' server.log; then
+            echo "Chassis end taper ramp probe completed but its summary is not PASS - see the lines above." >&2
+            exit 1
+          fi
+
+      - name: Upload chassis end taper ramp probe log
+        if: always()
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: chassis-end-taper-ramp-probe-log-${{ github.sha }}
           if-no-files-found: warn
           retention-days: 14
           path: |
