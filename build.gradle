@@ -33,6 +33,85 @@ repositories {
  }
 }
 
+// Required runtime mods (John, Dec 20 2026). DIV requires Immersive Vehicles (mts), Layered Block
+// Generation (smoothslopes) and the thin Layered Block Slopes add-on at runtime; Layered Blocks
+// (layeredslopes) comes in through the last two. DIV calls none of their code, so they are
+// runtimeOnly: never compiled against, never bundled into DIV's jar (the plain `jar` task below
+// still zips only this project's classes/resources). Each one is a GitHub release asset from the
+// canonical repo path, pinned in gradle.properties and checked against its sha512 before use.
+// An entry whose pins are still PENDING (the Slopes add-on, until its first usable release) is
+// skipped here; CI's required-dependency-pins job and release.yml fail while it is.
+//
+// -PdivOmitRequiredMod=<loader ID> leaves exactly one required mod off the runtime classpath so
+// CI can check NeoForge refuses to boot with a clear message naming it. Never set for an
+// ordinary build.
+def requiredRuntimeMods = [
+ [modId: 'smoothslopes', name: 'Layered Block Generation', repo: 'layered-block-generation',
+  version: project.layeredblockgeneration_version,
+  asset: "smoothslopes-${project.layeredblockgeneration_version}.jar",
+  sha512: project.layeredblockgeneration_sha512],
+ [modId: 'layeredslopes', name: 'Layered Blocks', repo: 'layered-blocks',
+  version: project.layeredblocks_version,
+  asset: "layeredslopes-${project.layeredblocks_version}.jar",
+  sha512: project.layeredblocks_sha512],
+ [modId: project.layeredblockslopes_modid, name: 'Layered Block Slopes', repo: 'layered-block-slopes',
+  version: project.layeredblockslopes_version,
+  asset: project.layeredblockslopes_asset,
+  sha512: project.layeredblockslopes_sha512],
+]
+def isPendingPin = { mod -> [mod.modId, mod.version, mod.asset, mod.sha512].any { it == null || it.toString() == 'PENDING' } }
+def resolvedRequiredMods = requiredRuntimeMods.findAll { !isPendingPin(it) }
+def omitRequiredMod = findProperty('divOmitRequiredMod')
+def omittableModIds = ['mts'] + resolvedRequiredMods.collect { it.modId }
+if (omitRequiredMod != null && !omittableModIds.contains(omitRequiredMod)) {
+ throw new GradleException("divOmitRequiredMod=${omitRequiredMod} is not one of ${omittableModIds}")
+}
+def requiredModJar = { mod -> layout.buildDirectory.file("required-mods/${mod.asset}") }
+def requiredModUrl = { mod -> "https://github.com/brooswit-minecraft/${mod.repo}/releases/download/v${mod.version}/${mod.asset}" }
+resolvedRequiredMods.each { mod ->
+ def jarFile = requiredModJar(mod)
+ def url = requiredModUrl(mod)
+ def expected = mod.sha512
+ def label = "${mod.name} ${mod.version}"
+ tasks.register("downloadRequiredMod_${mod.modId}") {
+  description = "Downloads and sha512-checks ${label} (${mod.modId}) for the dev/CI runtime."
+  outputs.file(jarFile)
+  doLast {
+   def target = jarFile.get().asFile
+   target.parentFile.mkdirs()
+   new URL(url).withInputStream { input -> target.withOutputStream { it << input } }
+   def actual = java.security.MessageDigest.getInstance('SHA-512').digest(target.bytes).encodeHex().toString()
+   if (actual != expected) {
+    target.delete()
+    throw new GradleException("${label} sha512 mismatch from ${url}: ${actual}")
+   }
+  }
+ }
+}
+// Plain-text list of the mods DIV requires at runtime, with exact pinned versions, download URLs
+// and sha512s, for the release artifact (so whoever installs a released DIV jar gets the exact
+// supported stack). Fails while any required pin is PENDING.
+tasks.register('writeRequiredDependencies') {
+ def out = layout.buildDirectory.file('REQUIRED_DEPENDENCIES.txt')
+ outputs.file(out)
+ doLast {
+  def pending = requiredRuntimeMods.findAll { isPendingPin(it) }
+  if (!pending.isEmpty()) {
+   throw new GradleException("Required runtime mod pins still PENDING: ${pending.collect { it.name }}; DIV cannot be released with an unsatisfiable dependency")
+  }
+  def lines = [
+   'Dynamic Immersive Vehicles requires these mods at runtime (client and server):',
+   '- Immersive Vehicles (loader ID mts) 24.x, Curse Maven curse.maven:minecraft-transport-simulator-286703:7926606',
+   '- Sable (sable) 2.0.x and Sable Companion (sablecompanion) 1.6.x',
+  ]
+  requiredRuntimeMods.each { mod ->
+   def via = mod.modId == 'layeredslopes' ? ' (required by Layered Block Generation and Layered Block Slopes, not by DIV directly)' : ''
+   lines << "- ${mod.name} (loader ID ${mod.modId}) ${mod.version}${via}: ${requiredModUrl(mod)} sha512 ${mod.sha512}"
+  }
+  out.get().asFile.text = lines.join('\n') + '\n'
+ }
+}
+
 neoForge {
  version = '21.1.265'
  runs {
@@ -264,9 +343,24 @@ dependencies {
  // 'implementation' (not 'compileOnly') so the headless runtime-smoke server run can load
  // these classes too; the plain 'jar' task below still only zips this project's own
  // classes/resources, so none of these dependency jars are bundled into the output artifact.
- implementation('curse.maven:minecraft-transport-simulator-286703:7926606') { transitive = false }
+ // Immersive Vehicles (loader ID mts) is required at runtime by neoforge.mods.toml. Only the
+ // -PdivOmitRequiredMod=mts check moves it to compileOnly, so DIV still compiles but the server run
+ // genuinely lacks it.
+ if (omitRequiredMod == 'mts') {
+  compileOnly('curse.maven:minecraft-transport-simulator-286703:7926606') { transitive = false }
+ } else {
+  implementation('curse.maven:minecraft-transport-simulator-286703:7926606') { transitive = false }
+ }
  implementation('dev.ryanhcode.sable:sable-neoforge-1.21.1:2.0.5') { transitive = false }
  implementation('dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0') { transitive = false }
+ // Required runtime mods pinned above (Layered Block Generation, Layered Blocks and, once
+ // released, the Layered Block Slopes add-on): runtimeOnly, so the dev/CI server run and the unit
+ // test runtime both satisfy neoforge.mods.toml without DIV compiling against or bundling them.
+ resolvedRequiredMods.each { mod ->
+  if (omitRequiredMod != mod.modId) {
+   runtimeOnly files(requiredModJar(mod)).builtBy(tasks.named("downloadRequiredMod_${mod.modId}"))
+  }
+ }
  // The neoForge moddev plugin only wires JOML into the 'main' sourceSet it knows about as a
  // mod (see the 'mods' block above); plain unit tests (PhysicsBridgeClassificationTest, which
  // loads the real PhysicsBridge class) need it explicitly, pinned to the same version NeoForge
