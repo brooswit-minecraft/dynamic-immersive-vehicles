@@ -18,7 +18,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * running headless on a dedicated server. Kept apart from {@link GroundSurface} so the actual
  * priority decision stays unit-testable without bootstrapping Minecraft's registries.
  *
- * <p>Layered Slopes compatibility (MINECRAFT-508 review, John): Layered Slopes (extracted from
+ * <p>Layered Blocks compatibility (MINECRAFT-508 review, John): Layered Blocks, formerly
+ * Layered Slopes (extracted from
  * Dynamic Terrain, MINECRAFT-511/499; registry namespace stays the pre-split {@code
  * dynamicterrain}, not {@code layeredslopes} - see that mod's own {@code LayeredSlopesMod} class
  * doc) registers each slope variant via {@code BlockBehaviour.Properties.ofFullCopy(base)}, which
@@ -42,7 +43,7 @@ import net.minecraft.world.level.block.state.BlockState;
  *  baseline fallback, which is exactly the dangerous silent-pavement-downgrade John flagged. Fixed
  *  by listing both explicitly in {@code surface_ice.json}.</li>
  * </ul>
- * Everything else Layered Slopes registers already resolves correctly on its own: {@code
+ * Everything else Layered Blocks registers already resolves correctly on its own: {@code
  * layered_grass} ({@code LayeredGrassBlock} copies {@code GRASS_BLOCK}'s {@code SoundType.GRASS}
  * directly), {@code layered_mycelium} ({@code SoundType.GRASS}), {@code layered_gravel} ({@code
  * SoundType.GRAVEL}), {@code layered_sand}/{@code layered_red_sand} ({@code SoundType.SAND} ->
@@ -50,8 +51,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * slope variant - none of those five surfaces are claimed by this bounded ticket, so landing on
  * the documented {@code PAVEMENT} baseline fallback is the correct, intentional behavior, not a
  * gap. All of the above is sourced entirely from this mod's own data-pack tags (block IDs only) -
- * no build/runtime dependency on Layered Slopes or Dynamic Terrain is added, and the entries are
- * {@code "required": false} so a deployment without Layered Slopes installed loads cleanly.
+ * no build/runtime dependency on Layered Blocks or Dynamic Terrain is added, and the entries are
+ * {@code "required": false} so a deployment without Layered Blocks installed loads cleanly.
  *
  * <p>{@code minecraft:dirt_path} (MINECRAFT-508 review, John): flagged for verification against
  * the pinned 1.21.1 jar rather than assumed. John's specific claim - that vanilla gives it {@code
