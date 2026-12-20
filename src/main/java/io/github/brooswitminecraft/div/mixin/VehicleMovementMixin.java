@@ -46,6 +46,7 @@ public abstract class VehicleMovementMixin {
       vehicle.position, vehicle.orientation.angles);
    }
   } else {
+   if (BodyPoseDiagnostics.ENABLED) BodyPoseDiagnostics.driveTick(vehicle);
    Point3D before = vehicle.position.copy();
    PhysicsBridge.step(vehicle);
    motionApplied.set(vehicle.position).subtract(before);

@@ -170,4 +170,74 @@ class BodyPoseTraceTest {
   assertNull(f.sampleObject());
   assertFalse(f.sampleSeen());
  }
+
+ @Test void driveFlagParsesOrRejects() {
+  assertNull(BodyPoseTrace.Drive.parse(null));
+  assertNull(BodyPoseTrace.Drive.parse("  "));
+  assertEquals(new BodyPoseTrace.Drive(0.3, BodyPoseTrace.DEFAULT_DRIVE_TICKS), BodyPoseTrace.Drive.parse("0.3"));
+  assertEquals(new BodyPoseTrace.Drive(0.25, 120), BodyPoseTrace.Drive.parse(" 0.25 , 120 "));
+  assertEquals(new BodyPoseTrace.Drive(1.0, 400), BodyPoseTrace.Drive.parse("1,400"));
+  assertNull(BodyPoseTrace.Drive.parse("0"));
+  assertNull(BodyPoseTrace.Drive.parse("-0.2,50"));
+  assertNull(BodyPoseTrace.Drive.parse("1.5"));
+  assertNull(BodyPoseTrace.Drive.parse("NaN"));
+  assertNull(BodyPoseTrace.Drive.parse("0.3,0"));
+  assertNull(BodyPoseTrace.Drive.parse("0.3,401"));
+  assertNull(BodyPoseTrace.Drive.parse("0.3,abc"));
+  assertNull(BodyPoseTrace.Drive.parse("0.3,50,1"));
+ }
+
+ @Test void driveHoldWaitsForATapFromARealDriver() {
+  BodyPoseTrace.DriveHold hold = new BodyPoseTrace.DriveHold(5);
+  assertEquals(BodyPoseTrace.DriveHold.Action.NONE, hold.step(false, false, 1.0).action());
+  assertEquals(BodyPoseTrace.DriveHold.Action.NONE, hold.step(true, false, 0.0).action());
+  assertEquals(BodyPoseTrace.DriveHold.State.WAITING, hold.state());
+  BodyPoseTrace.DriveHold.Step start = hold.step(true, false, 1.0);
+  assertEquals(BodyPoseTrace.DriveHold.Action.START, start.action());
+  assertEquals(1, start.heldTicks());
+  assertEquals(BodyPoseTrace.DriveHold.State.HOLDING, hold.state());
+ }
+
+ @Test void driveHoldIgnoresATapWithTheBrakeOnOnceThenStartsWhenReleased() {
+  BodyPoseTrace.DriveHold hold = new BodyPoseTrace.DriveHold(5);
+  BodyPoseTrace.DriveHold.Step ignored = hold.step(true, true, 1.0);
+  assertEquals(BodyPoseTrace.DriveHold.Action.IGNORED, ignored.action());
+  assertEquals("brake", ignored.reason());
+  assertEquals(BodyPoseTrace.DriveHold.Action.NONE, hold.step(true, true, 1.0).action());
+  assertEquals(BodyPoseTrace.DriveHold.Action.START, hold.step(true, false, 1.0).action());
+ }
+
+ @Test void driveHoldRunsTheFixedIntervalThenStopsForGood() {
+  BodyPoseTrace.DriveHold hold = new BodyPoseTrace.DriveHold(3);
+  assertEquals(BodyPoseTrace.DriveHold.Action.START, hold.step(true, false, 1.0).action());
+  // The driver lets go of gas: the hold keeps the throttle anyway.
+  assertEquals(BodyPoseTrace.DriveHold.Action.HOLD, hold.step(true, false, 0.0).action());
+  BodyPoseTrace.DriveHold.Step third = hold.step(true, false, 0.3);
+  assertEquals(BodyPoseTrace.DriveHold.Action.HOLD, third.action());
+  assertEquals(3, third.heldTicks());
+  BodyPoseTrace.DriveHold.Step stop = hold.step(true, false, 0.3);
+  assertEquals(BodyPoseTrace.DriveHold.Action.STOP, stop.action());
+  assertEquals("interval", stop.reason());
+  assertEquals(3, stop.heldTicks());
+  assertEquals(BodyPoseTrace.DriveHold.State.DONE, hold.state());
+  // One-shot: a second tap does nothing.
+  assertEquals(BodyPoseTrace.DriveHold.Action.NONE, hold.step(true, false, 1.0).action());
+ }
+
+ @Test void driveHoldStopsEarlyOnDismountOrBrake() {
+  BodyPoseTrace.DriveHold dismount = new BodyPoseTrace.DriveHold(100);
+  dismount.step(true, false, 1.0);
+  dismount.step(true, false, 0.3);
+  BodyPoseTrace.DriveHold.Step left = dismount.step(false, false, 0.3);
+  assertEquals(BodyPoseTrace.DriveHold.Action.STOP, left.action());
+  assertEquals("dismount", left.reason());
+  assertEquals(2, left.heldTicks());
+
+  BodyPoseTrace.DriveHold brake = new BodyPoseTrace.DriveHold(100);
+  brake.step(true, false, 1.0);
+  BodyPoseTrace.DriveHold.Step braked = brake.step(true, true, 0.3);
+  assertEquals(BodyPoseTrace.DriveHold.Action.STOP, braked.action());
+  assertEquals("brake", braked.reason());
+  assertEquals(BodyPoseTrace.DriveHold.State.DONE, brake.state());
+ }
 }

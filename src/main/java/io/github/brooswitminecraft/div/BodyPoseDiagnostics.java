@@ -5,6 +5,7 @@ import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.baseclasses.TransformationMatrix;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
+import minecrafttransportsimulator.mcinterface.IWrapperPlayer;
 import org.slf4j.Logger;
 
 import java.util.Map;
@@ -42,6 +43,8 @@ import java.util.concurrent.atomic.AtomicLong;
  *  resulting rendered body orientation, with {@code partialTicks}, a frame sequence and
  *  {@code nanoTime}. In a single-player run both sides share one JVM, so {@code nanoTime}
  *  orders server ticks, client ticks and frames on one clock.</li>
+ *  <li>{@code drive}: only with {@code -Ddiv.debugBodyPoseDrive}, when the QA throttle hold starts,
+ *  ignores a tap made with the brake on, or stops (with the reason: interval, dismount or brake).</li>
  * </ul>
  */
 public final class BodyPoseDiagnostics {
@@ -58,6 +61,10 @@ public final class BodyPoseDiagnostics {
  private static final BodyPoseTrace.FrameAccumulator FRAME = new BodyPoseTrace.FrameAccumulator(CONFIG.sampleObject());
  private static RotationMatrix frameMaxRotation;
  private static RotationMatrix frameSampleRotation;
+ /** QA throttle hold, or null when {@code -Ddiv.debugBodyPoseDrive} is absent, malformed or the trace is off. */
+ public static final BodyPoseTrace.Drive DRIVE = ENABLED ? BodyPoseTrace.Drive.parse(System.getProperty(BodyPoseTrace.DRIVE_PROPERTY)) : null;
+ private static final Map<String, BodyPoseTrace.DriveHold> DRIVES = new ConcurrentHashMap<>();
+ private static final AtomicBoolean BAD_DRIVE_WARNED = new AtomicBoolean();
 
  private BodyPoseDiagnostics() {}
 
@@ -90,6 +97,61 @@ public final class BodyPoseDiagnostics {
 
  private static String angles(Point3D p) {
   return BodyPoseTrace.angles(p.x, p.y, p.z);
+ }
+
+ /**
+  * Server, in {@code div$move} before {@code PhysicsBridge.step}. Runs the one-shot QA throttle
+  * hold for the selected vehicle. Does nothing unless the trace is on, the vehicle is selected and
+  * {@code -Ddiv.debugBodyPoseDrive} parsed. Only {@code throttleVar} is written, and only while
+  * the hold runs plus once to 0 when it stops.
+  */
+ public static void driveTick(EntityVehicleF_Physics v) {
+  if (!ENABLED) return;
+  if (DRIVE == null) {
+   if (System.getProperty(BodyPoseTrace.DRIVE_PROPERTY) != null && BAD_DRIVE_WARNED.compareAndSet(false, true)) {
+    LOGGER.warn(TAG + "ignoring -D" + BodyPoseTrace.DRIVE_PROPERTY + "=" + System.getProperty(BodyPoseTrace.DRIVE_PROPERTY)
+      + ": expected <throttle 0..1>[,<ticks 1.." + BodyPoseTrace.MAX_DRIVE_TICKS + ">]; no throttle hold");
+   }
+   return;
+  }
+  if (v.throttleVar == null || !selected(v)) return;
+  BodyPoseTrace.DriveHold hold = DRIVES.computeIfAbsent(String.valueOf(v.uniqueUUID), k -> {
+   LOGGER.info(TAG + "drive armed entity=" + v.uniqueUUID + " key=" + key(v) + " throttle=" + BodyPoseTrace.num(DRIVE.throttle())
+     + " ticks=" + DRIVE.ticks() + " (starts on one gas tap from a player driver with no brake on)");
+   return new BodyPoseTrace.DriveHold(DRIVE.ticks());
+  });
+  if (hold.state() == BodyPoseTrace.DriveHold.State.DONE) return;
+  boolean driver = v.getController() instanceof IWrapperPlayer;
+  boolean braking = v.brakeVar.currentValue > 0 || v.parkingBrakeVar.isActive;
+  double throttleBefore = v.throttleVar.currentValue;
+  BodyPoseTrace.DriveHold.Step step = hold.step(driver, braking, throttleBefore);
+  switch (step.action()) {
+   case START:
+    v.throttleVar.setTo(DRIVE.throttle(), true);
+    LOGGER.info(TAG + "drive start entity=" + v.uniqueUUID + " ticksExisted=" + v.ticksExisted + " nanoTime=" + System.nanoTime()
+      + " tapThrottle=" + BodyPoseTrace.num(throttleBefore) + " holdThrottle=" + BodyPoseTrace.num(DRIVE.throttle())
+      + " ticks=" + DRIVE.ticks() + " gear=" + gear(v) + " axialVelocity=" + BodyPoseTrace.num(v.axialVelocity));
+    break;
+   case HOLD:
+    v.throttleVar.setTo(DRIVE.throttle(), true);
+    break;
+   case STOP:
+    v.throttleVar.setTo(0, true);
+    LOGGER.info(TAG + "drive stop entity=" + v.uniqueUUID + " reason=" + step.reason() + " heldTicks=" + step.heldTicks()
+      + " ticksExisted=" + v.ticksExisted + " nanoTime=" + System.nanoTime() + " gear=" + gear(v)
+      + " axialVelocity=" + BodyPoseTrace.num(v.axialVelocity) + " indicatedSpeed=" + BodyPoseTrace.num(v.indicatedSpeed));
+    break;
+   case IGNORED:
+    LOGGER.info(TAG + "drive waiting entity=" + v.uniqueUUID + " ignoredTap=" + step.reason()
+      + " (release the brake or parking brake, then tap gas once)");
+    break;
+   default:
+    break;
+  }
+ }
+
+ private static String gear(EntityVehicleF_Physics v) {
+  return v.engines.isEmpty() ? "none" : BodyPoseTrace.num(v.engines.get(0).currentGearVar.currentValue);
  }
 
  /** Server, after {@code PhysicsBridge.step} and {@code addToServerDeltas} in {@code div$move}. */

@@ -28,6 +28,11 @@ import java.util.function.Function;
  *  <li>{@code -Ddiv.debugBodyPoseObject=<name>} optional: sample this one main-model object by
  *  name on every frame (for the Mercedes, {@code body}), and build {@code renderedBodyAngles} from
  *  it instead of from whichever object has the largest animation that frame.</li>
+ *  <li>{@code -Ddiv.debugBodyPoseDrive=<throttle>,<ticks>} optional, QA only: once per vehicle per
+ *  launch, a real player in the driver seat taps gas once with no brake on, and the server then
+ *  holds the throttle at {@code <throttle>} (0 to 1) for {@code <ticks>} ticks (default 100, max
+ *  400). It stops early on dismount or on any brake, and sets the throttle to 0 when it stops.
+ *  Needs the trace on and the vehicle selected; it changes nothing else.</li>
  * </ul>
  */
 public final class BodyPoseTrace {
@@ -39,6 +44,9 @@ public final class BodyPoseTrace {
  public static final String SUPPRESS_PROPERTY = "div.debugBodyPoseSuppressBodyAnimation";
  public static final String SUPPRESS_OBJECTS_PROPERTY = "div.debugBodyPoseSuppressObjects";
  public static final String SAMPLE_OBJECT_PROPERTY = "div.debugBodyPoseObject";
+ public static final String DRIVE_PROPERTY = "div.debugBodyPoseDrive";
+ static final int DEFAULT_DRIVE_TICKS = 100;
+ static final int MAX_DRIVE_TICKS = 400;
  static final int DEFAULT_TICKS = 200;
  static final int MAX_TICKS = 2400;
  /** An animation rotation whose largest axis angle is at or below this (degrees) counts as none. */
@@ -90,6 +98,90 @@ public final class BodyPoseTrace {
    if (!name.isEmpty()) names.add(name);
   }
   return Collections.unmodifiableSet(names);
+ }
+
+ /** A parsed {@code -Ddiv.debugBodyPoseDrive} value: the throttle to hold and for how many ticks. */
+ public record Drive(double throttle, int ticks) {
+  /**
+   * Parses {@code <throttle>} or {@code <throttle>,<ticks>}. Returns null when the flag is absent
+   * or malformed (throttle outside (0, 1], ticks outside [1, 400]), so a bad value never drives.
+   */
+  public static Drive parse(String raw) {
+   String value = trimToNull(raw);
+   if (value == null) return null;
+   String[] parts = value.split(",", -1);
+   if (parts.length > 2) return null;
+   try {
+    double throttle = Double.parseDouble(parts[0].trim());
+    if (!(throttle > 0 && throttle <= 1)) return null;
+    int ticks = DEFAULT_DRIVE_TICKS;
+    if (parts.length == 2) {
+     ticks = Integer.parseInt(parts[1].trim());
+     if (ticks < 1 || ticks > MAX_DRIVE_TICKS) return null;
+    }
+    return new Drive(throttle, ticks);
+   } catch (NumberFormatException e) {
+    return null;
+   }
+  }
+ }
+
+ /**
+  * One vehicle's QA throttle hold, run once per launch. Waits for one deliberate gas tap from a
+  * real driver with no brake on, holds the throttle for a fixed number of ticks, then stops for
+  * good. It stops early on dismount or brake. Pure: the caller reads the inputs and applies the
+  * throttle.
+  */
+ public static final class DriveHold {
+  public enum State { WAITING, HOLDING, DONE }
+  /** What the caller should do this tick. START and HOLD set the hold throttle; STOP sets 0. */
+  public enum Action { NONE, IGNORED, START, HOLD, STOP }
+  public record Step(Action action, String reason, int heldTicks) {}
+
+  private final int ticks;
+  private State state = State.WAITING;
+  private int held;
+  private boolean ignoredBrakeTap;
+
+  public DriveHold(int ticks) { this.ticks = ticks; }
+
+  /**
+   * Call once per server tick, before physics.
+   *
+   * @param driver true when a real player sits in the controlling seat
+   * @param braking true when the brake or the parking brake is on
+   * @param throttle the vehicle's throttle as it stands this tick, before the hold touches it
+   */
+  public Step step(boolean driver, boolean braking, double throttle) {
+   switch (state) {
+    case WAITING:
+     if (!driver || throttle <= 0) return new Step(Action.NONE, null, 0);
+     if (braking) {
+      // A tap with the brake on does not start the hold; report it once so QA knows why.
+      if (ignoredBrakeTap) return new Step(Action.NONE, null, 0);
+      ignoredBrakeTap = true;
+      return new Step(Action.IGNORED, "brake", 0);
+     }
+     state = State.HOLDING;
+     held = 1;
+     return new Step(Action.START, "tap", held);
+    case HOLDING:
+     if (!driver) return stop("dismount");
+     if (braking) return stop("brake");
+     if (held >= ticks) return stop("interval");
+     held++;
+     return new Step(Action.HOLD, null, held);
+    default:
+     return new Step(Action.NONE, null, held);
+   }
+  }
+
+  private Step stop(String reason) {
+   state = State.DONE;
+   return new Step(Action.STOP, reason, held);
+  }
+
+  public State state() { return state; }
  }
 
  /** Per (vehicle, side) tick budget: waits for the first throttled tick, then traces {@code ticks} ticks. */
