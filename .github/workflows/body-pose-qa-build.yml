@@ -1,5 +1,9 @@
 name: Body pose QA build
 
+# QA branch qa/body-tilt-fix-trace only: PR #69's body-tilt fix plus PR #64's trace, so the
+# same Mercedes route can be repeated with the fix on, and with -Ddiv.keepIvBodyTilt=true for
+# IV's old drawing, in one jar. Never merged; neither PR carries this combination.
+
 # Disposable QA jar for PR #64's Mercedes body A/B only. It runs on pushes to the
 # diagnostics branch and nowhere else, so it is inert on main. It builds the same jar
 # `gradle build` makes and attaches it, with its checksum and commit, to the run.
@@ -8,7 +12,7 @@ name: Body pose QA build
 # flags are set at launch (docs/body-pose-ownership-qa.md).
 on:
   push:
-    branches: [div/body-pose-ownership-trace]
+    branches: [qa/body-tilt-fix-trace]
 
 permissions:
   contents: read
@@ -44,7 +48,7 @@ jobs:
       - name: Upload QA jar
         uses: actions/upload-artifact@v7
         with:
-          name: div-body-pose-qa-${{ github.sha }}
+          name: div-body-tilt-fix-qa-${{ github.sha }}
           if-no-files-found: error
           retention-days: 14
           path: |
