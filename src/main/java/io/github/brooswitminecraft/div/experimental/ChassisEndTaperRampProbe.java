@@ -330,6 +330,7 @@ public final class ChassisEndTaperRampProbe {
    var pose = box.getPose(); var h = box.getHalfExtents(); var rot = new Quaterniond(pose.orientation());
    for (int i = 0; i < 8; i++) {
     Vector3d c = rot.transform(new Vector3d((i & 1) == 0 ? -h.x() : h.x(), (i & 2) == 0 ? -h.y() : h.y(), (i & 4) == 0 ? -h.z() : h.z())).add(pose.position());
+    if (!loaded(level, c.x, c.z)) { sb.append(String.format(Locale.ROOT, " | %s corner%d NOT-IN-LOADED-CHUNK at (%.2f,%.2f,%.2f)", names.get(b), i, c.x, c.y, c.z)); continue; }
     double top = topBelow(level, c.x, c.y + 1.0, c.z);
     double gap = c.y - top;
     if (!(gap < 0.06)) continue;
@@ -348,7 +349,14 @@ public final class ChassisEndTaperRampProbe {
   LOGGER.info(sb.toString());
  }
 
+ /** True when (x, z) is finite and its chunk is already loaded, so a diagnostic clip there can
+  *  never make the server load or generate a chunk synchronously. */
+ private static boolean loaded(ServerLevel level, double x, double z) {
+  return Double.isFinite(x) && Double.isFinite(z) && level.getChunkSource().hasChunk(net.minecraft.util.Mth.floor(x) >> 4, net.minecraft.util.Mth.floor(z) >> 4);
+ }
+
  private static double topBelow(ServerLevel level, double x, double fromY, double z) {
+  if (!loaded(level, x, z) || !Double.isFinite(fromY)) return Double.NaN;
   var hit = level.clip(new ClipContext(new Vec3(x, fromY, z), new Vec3(x, fromY - 4, z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
   return hit.getType() == HitResult.Type.MISS ? Double.NaN : hit.getLocation().y;
  }

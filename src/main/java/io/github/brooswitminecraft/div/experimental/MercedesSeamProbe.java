@@ -230,7 +230,14 @@ public final class MercedesSeamProbe {
   LOGGER.info(profile.toString());
  }
 
+ /** True when (x, z) is finite and its chunk is already loaded, so a diagnostic clip there can
+  *  never make the server load or generate a chunk synchronously. */
+ private static boolean loaded(ServerLevel level, double x, double z) {
+  return Double.isFinite(x) && Double.isFinite(z) && level.getChunkSource().hasChunk(net.minecraft.util.Mth.floor(x) >> 4, net.minecraft.util.Mth.floor(z) >> 4);
+ }
+
  private static double topBelow(ServerLevel level, double x, double fromY, double z) {
+  if (!loaded(level, x, z) || !Double.isFinite(fromY)) return Double.NaN;
   var hit = level.clip(new ClipContext(new Vec3(x, fromY, z), new Vec3(x, fromY - 4, z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
   return hit.getType() == HitResult.Type.MISS ? Double.NaN : hit.getLocation().y;
  }
@@ -426,6 +433,7 @@ public final class MercedesSeamProbe {
    Vector3d start = world(v, wheels[i][0], travel * 0.5, wheels[i][1]);
    double length = lane.radius + travel;
    Vector3d end = new Vector3d(start).fma(-length, up);
+   if (!loaded(level, start.x, start.z) || !loaded(level, end.x, end.z)) { sb.append(" | wheel ").append(names[i]).append(" NOT-IN-LOADED-CHUNK at ").append(start); continue; }
    var hit = level.clip(new ClipContext(vec(start), vec(end), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
    sb.append(" | wheel ").append(names[i]).append(" at ").append(f(start.z - lane.seamZ()));
    if (hit.getType() == HitResult.Type.MISS) sb.append(" MISS");
@@ -450,6 +458,7 @@ public final class MercedesSeamProbe {
 
  private static void castAhead(ServerLevel level, Lane lane, StringBuilder sb, String label, Vector3d from, Vector3d fwd) {
   Vector3d to = new Vector3d(from).fma(0.25, fwd);
+  if (!loaded(level, from.x, from.z) || !loaded(level, to.x, to.z)) { sb.append(" | ahead ").append(label).append(" NOT-IN-LOADED-CHUNK at ").append(from); return; }
   var hit = level.clip(new ClipContext(vec(from), vec(to), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
   sb.append(" | ahead ").append(label).append(" from z=").append(f(from.z - lane.seamZ())).append(" y=").append(f(from.y - (FLOOR_Y + 1)));
   if (hit.getType() == HitResult.Type.MISS) { sb.append(" clear"); return; }

@@ -375,6 +375,8 @@ jobs:
             grep -nE -A20 'Mixin[A-Za-z]*(Error|Exception)|FAILED TO APPLY MIXIN|Exception in thread "main"|\[.*\] \[.*/FATAL\]|chassisEndTaperRampProbe\] FAILED' server.log | head -80 || true
             echo "=== last 60 server.log lines ==="
             tail -n 60 server.log || true
+            echo "=== DIV frames in any stack trace ==="
+            grep -n 'brooswitminecraft' server.log | grep -v 'INFO\]' | head -40 || true
             exit 1
           fi
           if ! grep -q 'chassisEndTaperRampProbe\] SUMMARY result=PASS' server.log; then
@@ -467,5 +469,7 @@ jobs:
             grep -nE -A20 'Mixin[A-Za-z]*(Error|Exception)|FAILED TO APPLY MIXIN|Exception in thread "main"|\[.*\] \[.*/FATAL\]|mercedesSeamProbe\] FAILED' server.log | head -80 || true
             echo "=== last 60 server.log lines ==="
             tail -n 60 server.log || true
+            echo "=== DIV frames in any stack trace ==="
+            grep -n 'brooswitminecraft' server.log | grep -v 'INFO\]' | head -40 || true
             exit 1
           fi
