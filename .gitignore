@@ -7,3 +7,4 @@ libs/*.jar
 .idea/
 *.iml
 tools/analysis/m503/__pycache__/
+tools/release/__pycache__/

@@ -1,0 +1,106 @@
+name: Experimental prerelease
+
+# Publishes v<base>-experimental.N on GitHub by itself after CI passes on main, when a new
+# changelog.d entry asks for a release. The rules (what counts, versions, gameplay labels) are in
+# changelog.d/README.md; the logic is tools/release/prerelease.py. GitHub only: nothing goes to
+# Modrinth or CurseForge. release.yml still builds an artifact from any ref by hand.
+#
+# workflow_run, not push: this starts only once the whole CI workflow is done, and only ever builds a
+# commit CI passed on. There is deliberately no manual trigger.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  prerelease:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # One at a time and never interrupted while publishing. GitHub keeps a single waiting run, and it
+    # may have been started by an older commit, so each run picks the newest tested commit itself.
+    concurrency:
+      group: experimental-prerelease
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out the commit that started this
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the newest commit on main that passed CI
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_RUN: ${{ github.event.workflow_run.html_url }}
+        run: >-
+          python3 tools/release/prerelease.py pick --trigger "$TRIGGER" --trigger-run "$TRIGGER_RUN"
+
+      - name: Switch to it
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: git checkout --detach "$COMMIT"
+
+      - name: Plan
+        id: plan
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: >-
+          python3 tools/release/prerelease.py plan --commit "$COMMIT" --require-on origin/main
+          --out "$RUNNER_TEMP/plan.json"
+
+      - name: Check required runtime mod pins
+        if: steps.plan.outputs.action == 'publish'
+        run: tools/ci/required-dependency-pins.sh
+
+      - name: Set up Java 21
+        if: steps.plan.outputs.action == 'publish'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 8.8
+        if: steps.plan.outputs.action == 'publish'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.8'
+
+      - name: Test and build the release jar
+        if: steps.plan.outputs.action == 'publish'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: >-
+          gradle --no-daemon --stacktrace clean build writeRequiredDependencies
+          "-PdivReleaseVersion=$VERSION" "-PdivReleaseCommit=$COMMIT"
+
+      - name: Audit the jar and write checksum, manifest and notes
+        if: steps.plan.outputs.action == 'publish'
+        env:
+          CI_RUN: ${{ steps.pick.outputs.ci_run }}
+        run: >-
+          python3 tools/release/prerelease.py assemble --plan "$RUNNER_TEMP/plan.json"
+          --ci-run "$CI_RUN" --out "$RUNNER_TEMP/release"
+
+      # Only this step and the pick above get a token, never the build. On a rerun of a released commit it only checks the release.
+      - name: Publish or verify the prerelease
+        if: steps.plan.outputs.action != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 tools/release/prerelease.py publish --plan "$RUNNER_TEMP/plan.json"
+          --out "$RUNNER_TEMP/release"
