@@ -25,6 +25,8 @@ neoForge {
    server()
    programArgument('nogui')
    jvmArgument('-Ddivqa.driver=true')
+   // CI's server smoke sets DIVQA_SELF_TEST=true: the mod runs /divqa status once at startup, then stops.
+   if (System.getenv('DIVQA_SELF_TEST') == 'true') jvmArgument('-Ddivqa.selfTest=true')
   }
  }
  mods { divqadriver { sourceSet sourceSets.main } }

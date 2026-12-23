@@ -3,6 +3,7 @@ package io.github.brooswitminecraft.divqa;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -14,6 +15,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @Mod(DivQaDriverMod.MOD_ID)
 public final class DivQaDriverMod {
  public static final String MOD_ID = "divqadriver";
+ static final String SELF_TEST_PROPERTY = "divqa.selfTest";
 
  public DivQaDriverMod() {
   if (!QaDriver.enabled()) {
@@ -24,5 +26,15 @@ public final class DivQaDriverMod {
   NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> QaDriver.register(event.getDispatcher()));
   NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> QaDriver.serverTick());
   NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> QaDriver.forgetAll());
+  // CI only: dispatch /divqa status from the server console through the real command tree, then stop.
+  if (Boolean.getBoolean(SELF_TEST_PROPERTY)) {
+   NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> {
+    var server = event.getServer();
+    QaDriver.LOGGER.info(QaDriver.TAG + "self-test: dispatching /divqa status from the console");
+    server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "divqa status");
+    QaDriver.LOGGER.info(QaDriver.TAG + "self-test: done, stopping the server");
+    server.halt(false);
+   });
+  }
  }
 }
