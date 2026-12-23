@@ -53,3 +53,14 @@ for name, d in sorted(cars, key=lambda c: c[1].get('motorized', {}).get('emptyMa
         out = f'wheels={len(wheels)} {wheels[0][3]} r={wheels[0][2]/2:.2f} front={f:.2f} rear={r:.2f} height={ht:.2f} limit={lim:.0f}{" LOWERED" if lim < 12000 else ""}'
     subs = [(s.get('subName') or '') for s in d.get('definitions') or []]
     print(f'LIST {kind} {name} mass={mass} size={hi[0]-lo[0]:.1f}x{hi[1]-lo[1]:.1f}x{hi[2]-lo[2]:.1f} {out} incremental={m.get("hasIncrementalThrottle", False)} first={subs[:1]} defaults={len(defaults)} missing={[x for x in defaults if x not in parts][:3]}')
+for name, d in cars:
+    if name not in ('quad', 'scout', 'merc230', 'fordmustang69', 'firetruck', 'gmcbrig', 'ft17'): continue
+    print('SLOTS', name, 'subs', [s.get('subName') for s in d.get('definitions') or []][:3], 'auto', d['motorized'].get('overrideAutoStart'), 'litVars', d['motorized'].get('litVariable'))
+    for i, p in enumerate(d.get('parts') or []):
+        ty = p.get('types') or []
+        if any(t.startswith(('ground', 'engine')) for t in ty) or p.get('isController'):
+            print('SLOTS   ', i, ty, 'default', p.get('defaultPart'), 'cond', list((p.get('conditionalDefaultParts') or {}).items())[:2], 'min', p.get('minValue'), 'max', p.get('maxValue'), 'controller', p.get('isController'), 'spare', p.get('isSpare'), 'custom', p.get('customTypes'))
+for n, d in sorted(parts.items()):
+    g = d.get('generic') or {}
+    if g.get('type', '').startswith(('ground', 'engine')):
+        print('PART', n, g.get('type'), g.get('customType'), 'mass', g.get('mass'), 'h', (d.get('ground') or {}).get('height'), 'w', (d.get('ground') or {}).get('width'), 'fuel', (d.get('engine') or {}).get('fuelConsumption'), 'subs', [s.get('subName') for s in d.get('definitions') or []][:2])
