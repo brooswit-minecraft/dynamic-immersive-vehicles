@@ -377,6 +377,8 @@ jobs:
             tail -n 60 server.log || true
             echo "=== DIV frames in any stack trace ==="
             grep -n 'brooswitminecraft' server.log | grep -v 'INFO\]' | head -40 || true
+            echo "=== server thread stack at a hang ==="
+            grep -n -A70 'ServerHangWatchdog detected' server.log | grep -E 'ServerHang|at ' | cut -c1-220 | head -75 || true
             exit 1
           fi
           if ! grep -q 'chassisEndTaperRampProbe\] SUMMARY result=PASS' server.log; then
@@ -471,5 +473,7 @@ jobs:
             tail -n 60 server.log || true
             echo "=== DIV frames in any stack trace ==="
             grep -n 'brooswitminecraft' server.log | grep -v 'INFO\]' | head -40 || true
+            echo "=== server thread stack at a hang ==="
+            grep -n -A70 'ServerHangWatchdog detected' server.log | grep -E 'ServerHang|at ' | cut -c1-220 | head -75 || true
             exit 1
           fi
