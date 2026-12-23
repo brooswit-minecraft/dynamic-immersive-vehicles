@@ -211,17 +211,20 @@ public final class MercedesSeamProbe {
     }
    }
   }
-  BlockState[] ramp = {layeredSandstone(4), layeredSandstone(8), layeredSandstone(12)};
+  // The ramp tops out with a full layered sandstone cell, then stone bricks, which Layered Block
+  // Generation leaves alone (it rewrote a plain stone plateau into an uneven layered step).
+  BlockState[] ramp = {layeredSandstone(4), layeredSandstone(8), layeredSandstone(12), layeredSandstone(16)};
+  BlockState plateau = Blocks.STONE_BRICKS.defaultBlockState();
   for (int dx = -lane.rampHalfWidth; dx <= lane.rampHalfWidth; dx++) {
    for (int k = 0; lane.seamZ() + k <= laneMaxZ(); k++) {
-    level.setBlock(new BlockPos(lane.x + dx, FLOOR_Y + 1, lane.seamZ() + k), k < ramp.length ? ramp[k] : stone, 3);
+    level.setBlock(new BlockPos(lane.x + dx, FLOOR_Y + 1, lane.seamZ() + k), k < ramp.length ? ramp[k] : plateau, 3);
    }
   }
  }
 
  /** The real collision boxes of each ramp cell on the lane's centre line. */
  private static void dumpRamp(ServerLevel level, Lane lane) {
-  for (int k = -1; k <= 3; k++) {
+  for (int k = -1; k <= 5; k++) {
    BlockPos pos = new BlockPos(lane.x, FLOOR_Y + 1, lane.seamZ() + k);
    BlockState st = level.getBlockState(pos);
    var shape = st.getCollisionShape(level, pos);
@@ -232,7 +235,7 @@ public final class MercedesSeamProbe {
   }
   // Collision top along the centre line every 1/24 block, as the vehicle meets it.
   StringBuilder profile = new StringBuilder(TAG + "RAMP profile (blocks past seam : collision top above floor):");
-  for (int i = -6; i <= 4 * 24; i++) {
+  for (int i = -6; i <= 6 * 24; i++) {
    double dz = i / 24.0;
    profile.append(String.format(Locale.ROOT, " %.3f:%.4f", dz, topBelow(level, lane.x + 0.5, FLOOR_Y + 3.0, lane.seamZ() + dz) - (FLOOR_Y + 1)));
   }
