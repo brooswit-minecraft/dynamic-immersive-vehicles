@@ -1027,7 +1027,8 @@ re-reads every tick: `suspensionTravel`, `friction`, `driveForce`,
 `suspensionSpringMultiplierRear`, `suspensionDampingRatioFront`, `suspensionDampingRatioRear`,
 `suspensionDampingRatioCompression`, `suspensionDampingRatioRebound`.
 Fields baked in at vehicle construction - `massKg`,
-`hullFillFactor`, `upperMassFraction`, and every `selfRight*` field - are
+`hullFillFactor`, `upperMassFraction`, every `selfRight*` field and every
+`chassisEndTaper*` field - are
 **not** applied to an already-spawned vehicle; re-enter (or otherwise
 respawn) the vehicle to pick up a changed value for one of those. The
 reload log names exactly which changed fields, if any, fell into this
@@ -1231,6 +1232,76 @@ unaffected by this check, same as before this ticket.
   }
 }
 ```
+
+### Tapered chassis ends
+
+Optional, per-vehicle `chassisEndTaperLength`, `chassisEndTaperFrontRise`
+and `chassisEndTaperRearRise` (all in blocks). They slant the underside of the
+main chassis collider upward at the front and rear, so a step, a ramp riser or
+a kerb meets a sloped face that lifts the car instead of a vertical corner that
+stops it. Off unless a vehicle sets them, so no other vehicle changes.
+
+- `chassisEndTaperLength`: how far in from **each** end the slope starts
+  (same at both ends, must be greater than 0).
+- `chassisEndTaperFrontRise` / `chassisEndTaperRearRise`: how far that end's
+  underside lifts at the bumper (0 or more; leave one out or set it to 0 to keep
+  that end square). At least one rise must be above 0, and a rise without a
+  length is rejected at load.
+- `chassisEndTaperUndersideRaise` (optional, default 0): lifts the bottom of
+  the tapered collider by this much along its whole length, ends included, for
+  a low car that would otherwise rest on the middle of its underside at the top
+  of a ramp. To keep the centre of mass and every joint where they were, the
+  top of that collider comes down by the same amount; on the default two-body
+  chassis that is the lower half, so a gap of the same size opens between the
+  lower and upper halves along the sides. The upper half, wheels, suspension and
+  visuals do not change. It needs a taper (it is rejected without one) and may
+  be at most a quarter of the collider's height (0.1875 for the Mercedes 230's
+  lower half).
+
+How it is built: Sable 2.0.5, DIV's physics backend, only creates plain boxes
+(one cuboid collider per body; no convex hull, wedge or compound shape). So the
+taper is made of real geometry the solver can use, not a raised box: the
+chassis box (the lower half on the default two-body chassis, otherwise the
+single box) is shortened by the taper length at each end, and each end gets its
+own box, **tilted** by `atan(rise / length)` and fixed-jointed to it with
+contacts between the pieces switched off. The tilted box's bottom face is an
+inclined plane to the contact solver, so an edge pushing on it gets a normal
+tipped back by the taper angle, which turns forward drive into lift. The
+middle of the underside stays where it was unless
+`chassisEndTaperUndersideRaise` is set (ground clearance between the wheels is
+otherwise unchanged), the footprint and visuals do not change, the total mass
+and the centre of mass are preserved exactly, and wheels, suspension and grip
+are untouched. Rotational inertia changes slightly (the trimmed corners); the
+log line below reports it next to the plain-box value.
+
+A taper that does not fit a vehicle's collider (longer than the box, taller
+than it, or end boxes that would meet in the middle) is logged once as
+`[DIV chassisEndTaper] ... not applied ... keeping the plain box`, and the
+vehicle keeps its plain box. A taper that is applied logs
+`[DIV chassisEndTaper] applied key=... target=lower|single ...` once, with the
+angles, masses and inertia. Tapered ends are built only for ground vehicles
+without flotation. A changed value needs a respawn.
+
+Example, the Mercedes 230 (its lower half is 0.75 blocks tall and 5.625 long):
+
+```json
+{
+  "vehicles": {
+    "mtsofficialpack:merc230": {
+      "chassisEndTaperLength": 1.0,
+      "chassisEndTaperFrontRise": 0.3,
+      "chassisEndTaperRearRise": 0.3
+    }
+  }
+}
+```
+
+The on-demand `chassis-end-taper-ramp` job in the Diagnostics workflow
+(`gh workflow run diagnostics.yml -f probe=chassis-end-taper-ramp`) compares a
+plain and a tapered Mercedes-sized chassis under the same capped push on gentle
+and steep stepped ramps (nose-first and tail-first), flat ground and a wall. It
+has no wheels, so it checks the collider contact itself, not a drive of the real
+car.
 
 ### Directional water drag (MINECRAFT-535)
 
