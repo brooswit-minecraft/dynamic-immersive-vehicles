@@ -71,10 +71,10 @@ public final class MercedesSeamProbe {
  static final double LOWER_HALF_HEIGHT = (MAX_Y - MIN_Y) / 2;
  static final double TARGET_SPEED = 3.0; // m/s, throttle on below it
  private static final int X0 = 7400, Z0 = 7000, FLOOR_Y = 180, LANE_SPACING = 12, LANE_HALF_WIDTH = 4;
- private static final int APPROACH_BLOCKS = 3, PLATEAU_BLOCKS = 10, RUNWAY_BLOCKS = 12, CLEAR_HEIGHT = 6;
+ private static final int APPROACH_BLOCKS = 3, PLATEAU_BLOCKS = 16, RUNWAY_BLOCKS = 12, CLEAR_HEIGHT = 6;
  private static final int MAX_CHUNK_WAIT_TICKS = 300, BLOCK_SETTLE_TICKS = 10, MAX_ACTIVATION_TICKS = 200;
- private static final int SETTLE_TICKS = 30, DRIVE_TICKS = 400, STALL_TICKS = 30;
- private static final double CLIMBED_RISE = 0.9, STALL_SPEED = 0.05;
+ private static final int SETTLE_TICKS = 30, DRIVE_TICKS = 400, STALL_TICKS = 20;
+ private static final double CLIMBED_RISE = 0.9;
 
  private enum Phase { REQUEST, WAIT_CHUNKS, BUILD, WAIT_BLOCKS, SPAWN, WAIT_ACTIVE, SETTLE, DRIVE, DONE }
  private static Phase phase = Phase.REQUEST;
@@ -82,9 +82,10 @@ public final class MercedesSeamProbe {
 
  private static final class Lane {
   final String name, systemName; final double radius, taperLength, taperRise; final int x;
+  double targetSpeed = TARGET_SPEED; int rampHalfWidth = LANE_HALF_WIDTH; double progressAt20 = Double.NEGATIVE_INFINITY;
   EntityVehicleF_Physics vehicle; PartEngine engine; net.minecraft.world.entity.Entity rider;
   double startY, startZ, maxRise = 0, maxNoseZ = Double.NEGATIVE_INFINITY, maxPitch = 0;
-  int slowTicks = 0, stallTick = -1; boolean climbed = false;
+  int stallTick = -1, climbTick = -1; boolean climbed = false;
   Lane(String name, String systemName, double radius, double taperLength, double taperRise, int x) {
    this.name = name; this.systemName = systemName; this.radius = radius; this.taperLength = taperLength; this.taperRise = taperRise; this.x = x;
   }
@@ -136,8 +137,8 @@ public final class MercedesSeamProbe {
     }
     case DRIVE -> {
      for (Lane lane : lanes) drive(level, lane);
-     if (ticksInPhase % 10 == 0) for (Lane lane : lanes) logLane(lane);
-     boolean allDone = lanes.stream().allMatch(l -> l.climbed || (l.stallTick >= 0 && ticksInPhase - l.stallTick > 40));
+     if (ticksInPhase % 10 == 0) for (Lane lane : lanes) if (lane.stallTick < 0 && (lane.climbTick < 0 || ticksInPhase - lane.climbTick <= 20)) logLane(lane);
+     boolean allDone = lanes.stream().allMatch(l -> (l.climbed && ticksInPhase - l.climbTick > 40) || (l.stallTick >= 0 && ticksInPhase - l.stallTick > 40));
      if (ticksInPhase >= DRIVE_TICKS || allDone) {
       for (Lane lane : lanes) logContacts(level, lane, "end");
       summarize(); cleanup(level); next(Phase.DONE);
@@ -165,6 +166,11 @@ public final class MercedesSeamProbe {
   lanes.add(new Lane("r0.42-taper1.0", "seam_taper", 0.42, 1.0, 0.3, X0 + LANE_SPACING * i++));
   lanes.add(new Lane("r0.33-taper1.4", "seam_taperlong", 0.33, 1.4, 0.42, X0 + LANE_SPACING * i++));
   lanes.add(new Lane("r0.25-taper1.4", "seam_taperlong", 0.25, 1.4, 0.42, X0 + LANE_SPACING * i++));
+  // Live-condition checks: a slow creep onto the seam (1 m/s), and a ramp only three blocks
+  // wide with open ground beside it, which changes the Slanted corner heights at its edges.
+  Lane creepPlain = new Lane("r0.33-plain-creep", "seam_plain", 0.33, 0, 0, X0 + LANE_SPACING * i++); creepPlain.targetSpeed = 1.0; lanes.add(creepPlain);
+  Lane creep = new Lane("r0.33-taper1.0-creep", "seam_taper", 0.33, 1.0, 0.3, X0 + LANE_SPACING * i++); creep.targetSpeed = 1.0; lanes.add(creep);
+  Lane narrow = new Lane("r0.33-taper1.0-narrow", "seam_taper", 0.33, 1.0, 0.3, X0 + LANE_SPACING * i++); narrow.rampHalfWidth = 1; lanes.add(narrow);
  }
 
  private static int laneMinZ() { return Z0 - APPROACH_BLOCKS - (int) Math.ceil(MAX_Z - MIN_Z) - RUNWAY_BLOCKS; }
@@ -203,7 +209,7 @@ public final class MercedesSeamProbe {
    }
   }
   BlockState[] ramp = {layeredSandstone(4), layeredSandstone(8), layeredSandstone(12)};
-  for (int dx = -LANE_HALF_WIDTH; dx <= LANE_HALF_WIDTH; dx++) {
+  for (int dx = -lane.rampHalfWidth; dx <= lane.rampHalfWidth; dx++) {
    for (int k = 0; lane.seamZ() + k <= laneMaxZ(); k++) {
     level.setBlock(new BlockPos(lane.x + dx, FLOOR_Y + 1, lane.seamZ() + k), k < ramp.length ? ramp[k] : stone, 3);
    }
@@ -388,20 +394,25 @@ public final class MercedesSeamProbe {
   v.brakeVar.setActive(false, false);
   v.rudderInputVar.setTo(0.0, false);
   double speed = speed(lane);
-  v.throttleVar.setTo(speed < TARGET_SPEED ? 1.0 : 0.0, false);
+  if (lane.climbed) { v.throttleVar.setTo(0.0, false); v.brakeVar.setActive(true, false); }
+  else v.throttleVar.setTo(speed < lane.targetSpeed ? 1.0 : 0.0, false);
   double rise = v.position.y - lane.startY;
   lane.maxRise = Math.max(lane.maxRise, rise);
   lane.maxNoseZ = Math.max(lane.maxNoseZ, world(v, 0, MIN_Y, MAX_Z).z - lane.seamZ());
   lane.maxPitch = Math.max(lane.maxPitch, Math.abs(pitchDegrees(v)));
   if (!lane.climbed && rise >= CLIMBED_RISE && world(v, 0, 0, REAR_AXLE_Z).z > lane.seamZ() + 3) {
-   lane.climbed = true;
+   lane.climbed = true; lane.climbTick = ticksInPhase;
    LOGGER.info(TAG + "lane=" + lane.name + " CLIMBED at tick " + ticksInPhase + " rise=" + f(rise));
   }
   if (lane.climbed || lane.stallTick >= 0) return;
-  if (ticksInPhase > 40 && speed < STALL_SPEED) lane.slowTicks++; else lane.slowTicks = 0;
-  if (lane.slowTicks >= STALL_TICKS) {
+  // Stalled: the nose gained under 2 cm over the last STALL_TICKS ticks with throttle applied.
+  if (ticksInPhase % STALL_TICKS == 0) {
+   double nose = world(v, 0, MIN_Y, MAX_Z).z;
+   boolean stuck = ticksInPhase > 40 && nose - lane.progressAt20 < 0.02;
+   lane.progressAt20 = nose;
+   if (!stuck) return;
    lane.stallTick = ticksInPhase;
-   LOGGER.info(TAG + "lane=" + lane.name + " STALLED at tick " + ticksInPhase + " (speed under " + STALL_SPEED + " m/s for " + STALL_TICKS + " ticks with throttle 1.0)");
+   LOGGER.info(TAG + "lane=" + lane.name + " STALLED at tick " + ticksInPhase + " (nose moved under 2 cm in " + STALL_TICKS + " ticks with throttle on)");
    logContacts(level, lane, "stall");
   }
  }
