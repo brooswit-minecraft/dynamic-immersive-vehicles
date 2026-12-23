@@ -262,15 +262,27 @@ public final class MercedesSeamProbe {
   return best;
  }
 
+ /** True if the point lies inside (or on) any collision box of the cell that contains it. */
+ private static boolean solidAt(ServerLevel level, Vec3 p) {
+  BlockPos pos = BlockPos.containing(p);
+  var shape = level.getBlockState(pos).getCollisionShape(level, pos);
+  double lx = p.x - pos.getX(), ly = p.y - pos.getY(), lz = p.z - pos.getZ();
+  for (var b : shape.toAabbs())
+   if (lx >= b.minX - 1e-6 && lx <= b.maxX + 1e-6 && ly >= b.minY - 1e-6 && ly <= b.maxY + 1e-6 && lz >= b.minZ - 1e-6 && lz <= b.maxZ + 1e-6) return true;
+  return false;
+ }
+
  /** The wheel ray exactly as PhysicsBridge.stepGround casts it (COLLIDER, no fluid, null
   *  entity), swept across the seam at several start heights relative to the real surface and
-  *  several pitches, reporting every cast whose result disagrees with the collision shapes. */
+  *  several pitches. Each cast is checked against the collision boxes by sampling the segment:
+  *  a MISS where the segment passes through a box is an anomaly. */
  private static void raySweep(ServerLevel level, Lane lane) {
   double[] startAbove = {0.63, 0.48, 0.40, 0.30, 0.20, 0.15, 0.10, 0.05, 0.02, 0.005, 0.0, -0.005, -0.02, -0.05, -0.10, -0.20};
   double[] pitchDeg = {0, 4, 8, 12, 16, 20, -4, -8};
   double[] xs = {lane.x + 0.5 - WHEEL_X, lane.x + 0.5, lane.x + 0.5 + WHEEL_X};
   double length = 0.63;
-  int casts = 0, misses = 0, wrong = 0, inside = 0;
+  int casts = 0, misses = 0, anomalies = 0, insideHits = 0, insideStarts = 0, insideStartMiss = 0;
+  java.util.Map<String, Integer> byKind = new java.util.TreeMap<>();
   StringBuilder bad = new StringBuilder();
   int reported = 0;
   for (double x : xs) for (int i = -32; i <= 3 * 64; i++) {
@@ -279,35 +291,46 @@ public final class MercedesSeamProbe {
    if (Double.isNaN(surf)) continue;
    for (double a : startAbove) for (double pd : pitchDeg) {
     double r = Math.toRadians(pd);
-    // Nose-up pitch tilts the car's down vector backward (-z).
-    Vec3 dir = new Vec3(0, -Math.cos(r), -Math.sin(r));
+    Vec3 dir = new Vec3(0, -Math.cos(r), -Math.sin(r)); // nose-up pitch tilts down vector to -z
     Vec3 start = new Vec3(x, surf + a, z), end = start.add(dir.scale(length));
     if (!loaded(level, start.x, start.z) || !loaded(level, end.x, end.z)) continue;
+    double firstSolidT = Double.NaN;
+    for (int k = 0; k <= 400; k++) {
+     double t = k / 400.0;
+     if (solidAt(level, start.add(dir.scale(length * t)))) { firstSolidT = t; break; }
+    }
+    boolean startInside = firstSolidT == 0.0;
+    if (startInside) insideStarts++;
     var hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
     casts++;
+    boolean miss = hit.getType() == HitResult.Type.MISS;
+    if (miss) misses++;
+    else if (((net.minecraft.world.phys.BlockHitResult) hit).isInside()) insideHits++;
     String verdict = null;
-    if (hit.getType() == HitResult.Type.MISS) {
-     misses++;
-     // Vertical casts that start at or above the surface and reach it must hit. Pitched casts
-     // move in z, so judge them against the surface at the end point too.
-     double endSurf = shapeTop(level, end.x, end.z);
-     boolean shouldHit = a <= length * Math.cos(r) - 1e-4 || (!Double.isNaN(endSurf) && end.y < endSurf - 1e-4);
-     if (shouldHit) verdict = "MISS";
-    } else {
-     var bh = (net.minecraft.world.phys.BlockHitResult) hit;
-     if (bh.isInside()) inside++;
-     else if (a >= 0 && pd == 0 && Math.abs(hit.getLocation().y - surf) > 1e-3) { wrong++; verdict = "HIT_AT_" + f(hit.getLocation().y - surf); }
+    if (miss && !Double.isNaN(firstSolidT)) {
+     verdict = startInside ? "MISS_FROM_INSIDE" : "MISS_THROUGH_BOX";
+     if (startInside) insideStartMiss++;
+    } else if (!miss && Double.isNaN(firstSolidT)) verdict = "HIT_IN_AIR";
+    else if (!miss && !startInside) {
+     double expectT = firstSolidT, gotT = hit.getLocation().distanceTo(start) / length;
+     if (Math.abs(gotT - expectT) > 0.01) verdict = "HIT_AT_WRONG_DISTANCE got=" + f(gotT * length) + " expected=" + f(expectT * length);
     }
-    if (verdict != null && reported < 60) {
-     reported++;
-     bad.append(String.format(Locale.ROOT, " || %s x=%.4f dz=%.4f surfAboveFloor=%.4f startAbove=%.3f pitch=%.0f", verdict, x - lane.x, i / 64.0, surf - (FLOOR_Y + 1), a, pd));
-     if (hit.getType() != HitResult.Type.MISS) bad.append(" hitY=").append(f(hit.getLocation().y - (FLOOR_Y + 1)));
+    if (verdict != null) {
+     anomalies++;
+     String kind = verdict.split(" ")[0] + " startAbove" + (a > 0 ? ">0" : a == 0 ? "=0" : "<0") + " pitch=" + (int) pd;
+     byKind.merge(kind, 1, Integer::sum);
+     if (reported < 40) {
+      reported++;
+      bad.append(String.format(Locale.ROOT, " || %s x=%.4f dz=%.4f surfAboveFloor=%.4f startAbove=%.3f pitch=%.0f", verdict, x - lane.x, i / 64.0, surf - (FLOOR_Y + 1), a, pd));
+      if (!miss) bad.append(" hitY=").append(f(hit.getLocation().y - (FLOOR_Y + 1)));
+     }
     }
    }
   }
-  LOGGER.info(TAG + "RAYSWEEP casts=" + casts + " misses=" + misses + " (expected-hit misses reported below) insideHits=" + inside
-    + " wrongHeight=" + wrong + " reported=" + reported + bad);
+  LOGGER.info(TAG + "RAYSWEEP casts=" + casts + " misses=" + misses + " insideStarts=" + insideStarts + " insideHits=" + insideHits
+    + " insideStartMisses=" + insideStartMiss + " anomalies=" + anomalies + " byKind=" + byKind + bad);
  }
+
 
  /** True when (x, z) is finite and its chunk is already loaded, so a diagnostic clip there can
   *  never make the server load or generate a chunk synchronously. */
