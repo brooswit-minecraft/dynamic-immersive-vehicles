@@ -1,0 +1,38 @@
+name: End taper seam fixed-shape query test
+
+# QA-only (never merged): runs FixedSeamShapeQueryTest, the wheel suspension query against fixed,
+# pre-generated layered-ramp collision boxes, with no world or terrain generation. Runs on pushes
+# to this branch only. The branch is PR #65 head 4834464 plus only this workflow and the test.
+on:
+  push:
+    branches: [div/end-taper-seam-shape-test]
+
+permissions:
+  contents: read
+
+jobs:
+  fixed-shape-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Prove the branch differs from PR #65's head only by this test
+        run: |
+          changed=$(git diff --name-only 4834464dc8c847e8ee1a3f5126c1ab5eed571dc2 HEAD)
+          echo "$changed"
+          expected=$(printf '%s\n' .github/workflows/end-taper-seam-shape-test.yml src/test/java/io/github/brooswitminecraft/div/FixedSeamShapeQueryTest.java)
+          [ "$changed" = "$expected" ] || { echo "unexpected changes" >&2; exit 1; }
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.8'
+      - name: Run the fixed-shape seam query test
+        run: gradle --no-daemon --stacktrace test --tests 'io.github.brooswitminecraft.div.FixedSeamShapeQueryTest'
+      - name: Print the result
+        if: always()
+        run: cat build/fixed-seam-shape-query.txt || true
