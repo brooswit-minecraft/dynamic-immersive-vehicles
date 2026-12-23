@@ -299,6 +299,16 @@ public final class PhysicsBridge {
   return (partOverride != null && partOverride.driveForce != null) ? partOverride.driveForce : vehicleDriveForce;
  }
  /**
+  * The drive or brake force a vehicle's wheels really use. {@code configured} is what the operator
+  * config sets for this vehicle, directly or through a template, or {@code null}: a configured
+  * force always applies exactly as written. Otherwise {@code resolved} is the shared default, and
+  * it is lowered to {@code tipSafeLimit} ({@link TipSafeForce#limit}) for a vehicle that the
+  * default would tip over. Wheels only - a plane's or helicopter's thrust keeps the default.
+  */
+ static double groundForce(Double configured, double resolved, double tipSafeLimit) {
+  return configured != null ? resolved : Math.min(resolved, tipSafeLimit);
+ }
+ /**
   * MINECRAFT-553 (gear-aware ground drive): bounded, opt-in scale applied on top of {@link
   * #enginePartDriveForce}'s already-resolved drive force, so a configured vehicle's drive force
   * actually varies by current gear the way a real gearbox's torque multiplication does, instead
@@ -3152,11 +3162,45 @@ public final class PhysicsBridge {
   public InheritedRigidBodyVelocity captureReplacementState(EntityVehicleF_Physics v) {
    return PhysicsBridge.captureReplacementState(v, box, handle, center, twoBodyActive, halfExtents.y);
   }
+  /** {@link TipSafeForce#limit} for this body's wheels as installed right now. A trailer has none:
+   * its hitch holds it level, which that calculation doesn't know about. */
+  private double tipSafeLimit(EntityVehicleF_Physics v, List<PartGroundDevice> wheels, double gravity) {
+   if (v.definition.motorized != null && v.definition.motorized.isTrailer) return Double.POSITIVE_INFINITY;
+   double[] z=new double[wheels.size()], contactY=new double[wheels.size()];
+   for (int i=0;i<z.length;i++) {
+    var wheel=wheels.get(i);
+    z[i]=wheel.localOffset.z-center.z;
+    contactY[i]=wheel.localOffset.y-wheel.getHeight()/2-center.y;
+   }
+   return TipSafeForce.limit(mass,gravity,z,contactY);
+  }
   private boolean stepGround(EntityVehicleF_Physics v, Pose3d pose, Quaterniond q, Quaterniond inverse, Vector3d angular, Vector3d velocity, Vector3d up) {
+   var wheels=groundContacts(v);
+   // Read fresh every tick (never cached - a datapack reload or per-dimension override must take
+   // effect on the very next tick, the same "re-derive every tick" discipline this class already
+   // applies to installed parts). Magnitude, not just the Y component, so this stays correct even
+   // for a dimension whose configured gravity vector is not purely vertical - the same pattern
+   // Sable's own code uses at this exact call (see e.g. its Create-compat ejector mixin). Kept
+   // here on Body rather than as an outer static method: Body already depends on ServerLevel/
+   // Sable types throughout, while the outer class's static methods are deliberately
+   // Minecraft-type-free so they stay loadable and testable without a live Minecraft/NeoForge
+   // runtime (see VERIFICATION.md) - adding a ServerLevel-typed method to the outer class would
+   // pull that requirement into every one of its pure-function unit tests.
+   double gravity=DimensionPhysicsData.getGravity(level).length();
+   // The shared drive/brake defaults, lowered for a vehicle light, short or tall enough to be
+   // tipped over by them. Read fresh every tick like the tuning itself, so a config reload, a
+   // different tire or another dimension's gravity counts at once.
+   double tipSafeLimit=tipSafeLimit(v,wheels,gravity);
+   double groundDriveForce=tuning.driveForce, groundBrakeForce=tuning.brakeForce;
+   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce)) {
+    var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
+    groundDriveForce=groundForce(configured != null ? configured.driveForce : null,groundDriveForce,tipSafeLimit);
+    groundBrakeForce=groundForce(configured != null ? configured.brakeForce : null,groundBrakeForce,tipSafeLimit);
+   }
    double rawDrive=0;
    for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
     rawDrive=Math.signum(engine.currentGearVar.currentValue)*v.throttleVar.currentValue
-      *enginePartDriveForce(engine.definition.packID+":"+engine.definition.systemName, tuning.driveForce)
+      *enginePartDriveForce(engine.definition.packID+":"+engine.definition.systemName, groundDriveForce)
       *gearForceScale(gearRatioMagnitudeAt(engine,(int)engine.currentGearVar.currentValue),
           gearRatioMagnitudeAt(engine,1), Boolean.TRUE.equals(tuning.gearRatioAware));
    // G29/wheel analog brake pedal strength (ticket MINECRAFT-504, comment 52840/53522) - IV's own
@@ -3188,25 +3232,13 @@ public final class PhysicsBridge {
    // a non-finite/non-positive driveForce (which would make the rate itself invalid) by falling
    // back to the raw, unshaped value rather than dividing into a broken rate.
    double drive=rawDrive;
-   if (throttleRampState != null && Double.isFinite(tuning.driveForce) && tuning.driveForce>0) {
-    double maxDeltaPerTick=tuning.driveForce/EXPERIMENTAL_THROTTLE_RAMP_TICKS;
+   if (throttleRampState != null && Double.isFinite(groundDriveForce) && groundDriveForce>0) {
+    double maxDeltaPerTick=groundDriveForce/EXPERIMENTAL_THROTTLE_RAMP_TICKS;
     drive=io.github.brooswitminecraft.div.experimental.DriveRateLimiter.shape(throttleRampState,rawDrive,braking,maxDeltaPerTick);
    }
    // Tracked vehicles steer by differential track speed, not a steerable wheel; cars/trucks
    // keep steering the wheels marked turnsWithSteer. Both can coexist on the same chassis.
    boolean skidSteer=v.definition.motorized != null && v.definition.motorized.hasSkidSteer;
-   var wheels=groundContacts(v);
-   // Read fresh every tick (never cached - a datapack reload or per-dimension override must take
-   // effect on the very next tick, the same "re-derive every tick" discipline this class already
-   // applies to installed parts). Magnitude, not just the Y component, so this stays correct even
-   // for a dimension whose configured gravity vector is not purely vertical - the same pattern
-   // Sable's own code uses at this exact call (see e.g. its Create-compat ejector mixin). Kept
-   // here on Body rather than as an outer static method: Body already depends on ServerLevel/
-   // Sable types throughout, while the outer class's static methods are deliberately
-   // Minecraft-type-free so they stay loadable and testable without a live Minecraft/NeoForge
-   // runtime (see VERIFICATION.md) - adding a ServerLevel-typed method to the outer class would
-   // pull that requirement into every one of its pure-function unit tests.
-   double gravity=DimensionPhysicsData.getGravity(level).length();
    // Nominal, even-split spring/damper - kept ONLY for the diagnostic log line below (so a
    // capture still reports a single representative rate instead of a whole per-wheel array).
    // MINECRAFT-506: the ACTUAL per-wheel force calculation below no longer uses these two
@@ -3232,7 +3264,8 @@ public final class PhysicsBridge {
      // Raw vs shaped drive + ramp identity (ticket comment 53115) - driveRaw==drive and
      // throttleRampTicks=0 together prove the experimental candidate is bypassed on this build/
      // session; otherwise shows exactly which configured tick count shaped this tick's drive.
-     +" driveRaw="+rawDrive+" throttleRampTicks="+EXPERIMENTAL_THROTTLE_RAMP_TICKS);
+     +" driveRaw="+rawDrive+" throttleRampTicks="+EXPERIMENTAL_THROTTLE_RAMP_TICKS
+     +" tipSafeLimit="+tipSafeLimit+" groundDriveForce="+groundDriveForce+" groundBrakeForce="+groundBrakeForce);
    if (debugThisTick) logEngineFuelElectricalReceiptIfDue(v, debugTick);
    if (debugThisTick) logChassisCornerGroundClearanceIfDue(v, up, debugTick);
    // Phase 1: raycast every wheel and compute its vertical/suspension force exactly as before -
@@ -3824,7 +3857,7 @@ public final class PhysicsBridge {
      h.surface().frictionMultiplier()*tireGripRatio,h.surface().rollingResistanceMultiplier()*tireRollingResistance,wheelBrakeMagnitude,h.driveShareRatio(),tireLateralGripRatio);
    }).toArray(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.FrictionContact[]::new);
    var results=io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.solveFriction(contacts,mass,aggregateInertiaBody,q,inverse,workingVelocity,workingAngular,
-     wheels.isEmpty()?0:tuning.brakeForce/wheels.size(),wheels.isEmpty()?0:drive/wheels.size(),tuning.friction,tuning.lateralGripMultiplier,DT,
+     wheels.isEmpty()?0:groundBrakeForce/wheels.size(),wheels.isEmpty()?0:drive/wheels.size(),tuning.friction,tuning.lateralGripMultiplier,DT,
      effectiveFrictionSolverIterations());
    // Phase 3 below returns to the OWNER-HALF basis (owner.ownerVelocity()/ownerAngular()/
    // leverArmCorrection()/handle()) deliberately - pure kinematics (contactVelocity) is
