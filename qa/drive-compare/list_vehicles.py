@@ -3,16 +3,18 @@ import json, re, sys, zipfile
 G = 11.0
 def load(z, n):
     t = z.read(n).decode('utf-8-sig')
-    try: return json.loads(t)
-    except ValueError: return json.loads(re.sub(r',(\s*[}\]])', r'\1', re.sub(r'^\s*//.*$', '', t, flags=re.M)))
+    t = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or '', t, flags=re.S)
+    t = re.sub(r',(\s*[}\]])', r'\1', t)
+    return json.loads(t, strict=False)
 def pos(p):
     p = p or [0, 0, 0]
     return p if isinstance(p, list) else [p.get(k, 0) for k in 'xyz']
 z = zipfile.ZipFile(sys.argv[1]); parts, cars = {}, []
 for n in z.namelist():
     if not n.endswith('.json') or 'jsondefs' not in n: continue
+    if '/vehicles/' not in n and '/parts/' not in n: continue
     try: d = load(z, n)
-    except Exception as e: print('SKIP', n, type(e).__name__); continue
+    except Exception as e: print('SKIP', n, type(e).__name__, str(e)[:120]); continue
     base = n.rsplit('/', 1)[1][:-5]
     if '/vehicles/' in n: cars.append((base, d))
     elif '/parts/' in n: parts[base] = d
