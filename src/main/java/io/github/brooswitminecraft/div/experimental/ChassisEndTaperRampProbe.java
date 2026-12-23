@@ -16,6 +16,10 @@ import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 /**
@@ -78,7 +82,7 @@ public final class ChassisEndTaperRampProbe {
   final double obstacleZ; // world z of the near face of the first ramp/wall block
   TwoBodyLifecycle.Bodies bodies; ChassisEndTaperBodies.Assembly taper; ChassisEndTaper.Plan plan;
   Vector3d start; double maxRise, maxPitchDeg, progress, maxTaperDrift, maxWallPenetration = Double.NEGATIVE_INFINITY;
-  boolean nonFinite;
+  boolean nonFinite, stallLogged; double progressAt20;
   Lane(String name, Terrain terrain, int dir, boolean tapered, int x) {
    this.name = name; this.terrain = terrain; this.dir = dir; this.tapered = tapered; this.x = x;
    this.obstacleZ = Z0 + dir * (HZ + APPROACH_GAP);
@@ -129,6 +133,18 @@ public final class ChassisEndTaperRampProbe {
     case DRIVE -> {
      for (Lane lane : lanes) driveAndMeasure(lane);
      if (ticksInPhase % 40 == 0) for (Lane lane : lanes) logLane("tick=" + ticksInPhase, lane);
+     // Contact trace (review 6475808841): the gentle lanes, forward and reverse, every 10 ticks
+     // through the window where tapered gentle-forward stalled (tick ~80), plus once at any
+     // ramp lane's first stall.
+     for (Lane lane : lanes) {
+      if (lane.terrain != Terrain.GENTLE && lane.terrain != Terrain.STEEP) continue;
+      boolean window = lane.terrain == Terrain.GENTLE && ticksInPhase >= 30 && ticksInPhase <= 140 && ticksInPhase % 10 == 0;
+      if (ticksInPhase % 20 == 0) {
+       if (!lane.stallLogged && ticksInPhase >= 40 && lane.progress - lane.progressAt20 < 0.02) { lane.stallLogged = true; logContacts(level, lane, "STALL tick=" + ticksInPhase); window = false; }
+       lane.progressAt20 = lane.progress;
+      }
+      if (window) logContacts(level, lane, "tick=" + ticksInPhase);
+     }
      if (ticksInPhase >= DRIVE_TICKS) { for (Lane lane : lanes) dumpTerrain(level, lane, "afterDrive"); summarize(); cleanup(level); next(Phase.DONE); }
     }
     case DONE -> {}
@@ -288,6 +304,53 @@ public final class ChassisEndTaperRampProbe {
   double impulse = Math.max(0, Math.min(MAX_IMPULSE_PER_TICK, MASS_KG * (TARGET_SPEED - along)));
   double referenceMass = lane.reference().getMass();
   lane.bodies.lowerHandle().addLinearAndAngularVelocity(new Vector3d(0, 0, lane.dir * impulse / referenceMass), new Vector3d());
+ }
+
+ /**
+  * Which surfaces each box touches: every box corner within 6 cm of the collision top below it
+  * (or inside a block), with the ramp cell it is over, and a 10 cm cast along the drive
+  * direction from each such corner naming any riser face just ahead. Cells are counted from the
+  * first ramp block (k=0); the step heights are in the TERRAIN lines.
+  */
+ private static void logContacts(ServerLevel level, Lane lane, String when) {
+  var pose0 = lane.reference().getPose();
+  Vector3d vel = lane.bodies.lowerHandle().getLinearVelocity(new Vector3d());
+  Vector3d fwd0 = new Quaterniond(pose0.orientation()).transform(new Vector3d(0, 0, 1));
+  double along = vel.z * lane.dir;
+  StringBuilder sb = new StringBuilder(TAG + "CONTACT " + when + " lane=" + lane.name + String.format(Locale.ROOT,
+    " progress=%.3f rise=%.3f pitchDeg=%.2f speed=%.3f push=%.1f",
+    lane.progress, new Vector3d(pose0.position()).y - lane.start.y, Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, fwd0.y * lane.dir)))),
+    along, Math.max(0, Math.min(MAX_IMPULSE_PER_TICK, MASS_KG * (TARGET_SPEED - along)))));
+  var names = new ArrayList<String>(List.of("lower", "upper"));
+  if (lane.taper != null) for (var p : lane.taper.pieces()) names.add(p.piece().label());
+  var boxes = lane.allBoxes();
+  double face = obstacleFace(lane);
+  for (int b = 0; b < boxes.size(); b++) {
+   var box = boxes.get(b); box.updatePose();
+   var pose = box.getPose(); var h = box.getHalfExtents(); var rot = new Quaterniond(pose.orientation());
+   for (int i = 0; i < 8; i++) {
+    Vector3d c = rot.transform(new Vector3d((i & 1) == 0 ? -h.x() : h.x(), (i & 2) == 0 ? -h.y() : h.y(), (i & 4) == 0 ? -h.z() : h.z())).add(pose.position());
+    double top = topBelow(level, c.x, c.y + 1.0, c.z);
+    double gap = c.y - top;
+    if (!(gap < 0.06)) continue;
+    double past = (c.z - face) * lane.dir;
+    sb.append(String.format(Locale.ROOT, " | %s corner%d past=%.3f cell=%d h=%.3f gap=%.3f", names.get(b), i, past, (int) Math.floor(past), c.y - (FLOOR_Y + 1), gap));
+    Vector3d from = new Vector3d(c.x, c.y + 0.005, c.z), to = new Vector3d(from).add(0, 0, 0.1 * lane.dir);
+    var hit = level.clip(new ClipContext(new Vec3(from.x, from.y, from.z), new Vec3(to.x, to.y, to.z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+    if (hit.getType() == HitResult.Type.MISS) sb.append(" ahead=clear");
+    else {
+     double d = hit.getLocation().distanceTo(new Vec3(from.x, from.y, from.z));
+     double riserTop = topBelow(level, hit.getLocation().x, from.y + 1.0, hit.getLocation().z + 0.01 * lane.dir) - (FLOOR_Y + 1);
+     sb.append(String.format(Locale.ROOT, " ahead=%s@%.3f face=%s riserTop=%.3f", d < 1e-4 ? "INSIDE" : "hit", d, ((BlockHitResult) hit).getDirection(), riserTop));
+    }
+   }
+  }
+  LOGGER.info(sb.toString());
+ }
+
+ private static double topBelow(ServerLevel level, double x, double fromY, double z) {
+  var hit = level.clip(new ClipContext(new Vec3(x, fromY, z), new Vec3(x, fromY - 4, z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+  return hit.getType() == HitResult.Type.MISS ? Double.NaN : hit.getLocation().y;
  }
 
  private static void logLane(String when, Lane lane) {
