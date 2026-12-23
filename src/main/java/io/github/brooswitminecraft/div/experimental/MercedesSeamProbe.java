@@ -241,6 +241,72 @@ public final class MercedesSeamProbe {
    profile.append(String.format(Locale.ROOT, " %.3f:%.4f", dz, topBelow(level, lane.x + 0.5, FLOOR_Y + 3.0, lane.seamZ() + dz) - (FLOOR_Y + 1)));
   }
   LOGGER.info(profile.toString());
+  raySweep(level, lane);
+ }
+
+ /** Highest collision-box top under (x, z) across the ramp's cells, read straight from each
+  *  cell's collision shape (independent of level.clip), or NaN if none. */
+ private static double shapeTop(ServerLevel level, double x, double z) {
+  double best = Double.NaN;
+  for (int y = FLOOR_Y; y <= FLOOR_Y + 3; y++) {
+   BlockPos pos = BlockPos.containing(x, y, z);
+   var shape = level.getBlockState(pos).getCollisionShape(level, pos);
+   for (var b : shape.toAabbs()) {
+    double lx = x - pos.getX(), lz = z - pos.getZ();
+    if (lx >= b.minX && lx <= b.maxX && lz >= b.minZ && lz <= b.maxZ) {
+     double top = pos.getY() + b.maxY;
+     if (Double.isNaN(best) || top > best) best = top;
+    }
+   }
+  }
+  return best;
+ }
+
+ /** The wheel ray exactly as PhysicsBridge.stepGround casts it (COLLIDER, no fluid, null
+  *  entity), swept across the seam at several start heights relative to the real surface and
+  *  several pitches, reporting every cast whose result disagrees with the collision shapes. */
+ private static void raySweep(ServerLevel level, Lane lane) {
+  double[] startAbove = {0.63, 0.48, 0.40, 0.30, 0.20, 0.15, 0.10, 0.05, 0.02, 0.005, 0.0, -0.005, -0.02, -0.05, -0.10, -0.20};
+  double[] pitchDeg = {0, 4, 8, 12, 16, 20, -4, -8};
+  double[] xs = {lane.x + 0.5 - WHEEL_X, lane.x + 0.5, lane.x + 0.5 + WHEEL_X};
+  double length = 0.63;
+  int casts = 0, misses = 0, wrong = 0, inside = 0;
+  StringBuilder bad = new StringBuilder();
+  int reported = 0;
+  for (double x : xs) for (int i = -32; i <= 3 * 64; i++) {
+   double z = lane.seamZ() + i / 64.0;
+   double surf = shapeTop(level, x, z);
+   if (Double.isNaN(surf)) continue;
+   for (double a : startAbove) for (double pd : pitchDeg) {
+    double r = Math.toRadians(pd);
+    // Nose-up pitch tilts the car's down vector backward (-z).
+    Vec3 dir = new Vec3(0, -Math.cos(r), -Math.sin(r));
+    Vec3 start = new Vec3(x, surf + a, z), end = start.add(dir.scale(length));
+    if (!loaded(level, start.x, start.z) || !loaded(level, end.x, end.z)) continue;
+    var hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+    casts++;
+    String verdict = null;
+    if (hit.getType() == HitResult.Type.MISS) {
+     misses++;
+     // Vertical casts that start at or above the surface and reach it must hit. Pitched casts
+     // move in z, so judge them against the surface at the end point too.
+     double endSurf = shapeTop(level, end.x, end.z);
+     boolean shouldHit = a <= length * Math.cos(r) - 1e-4 || (!Double.isNaN(endSurf) && end.y < endSurf - 1e-4);
+     if (shouldHit) verdict = "MISS";
+    } else {
+     var bh = (net.minecraft.world.phys.BlockHitResult) hit;
+     if (bh.isInside()) inside++;
+     else if (a >= 0 && pd == 0 && Math.abs(hit.getLocation().y - surf) > 1e-3) { wrong++; verdict = "HIT_AT_" + f(hit.getLocation().y - surf); }
+    }
+    if (verdict != null && reported < 60) {
+     reported++;
+     bad.append(String.format(Locale.ROOT, " || %s x=%.4f dz=%.4f surfAboveFloor=%.4f startAbove=%.3f pitch=%.0f", verdict, x - lane.x, i / 64.0, surf - (FLOOR_Y + 1), a, pd));
+     if (hit.getType() != HitResult.Type.MISS) bad.append(" hitY=").append(f(hit.getLocation().y - (FLOOR_Y + 1)));
+    }
+   }
+  }
+  LOGGER.info(TAG + "RAYSWEEP casts=" + casts + " misses=" + misses + " (expected-hit misses reported below) insideHits=" + inside
+    + " wrongHeight=" + wrong + " reported=" + reported + bad);
  }
 
  /** True when (x, z) is finite and its chunk is already loaded, so a diagnostic clip there can
