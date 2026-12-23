@@ -476,8 +476,75 @@ public final class MercedesSeamProbe {
   var pose = PhysicsBridge.debugReadPose(v);
   var center = PhysicsBridge.debugReadCenter(v);
   if (pose == null || center == null) return new Vector3d(v.position.x + x, v.position.y + y, v.position.z + z);
+  Quaterniond q = new Quaterniond(pose.orientation());
   Vector3d local = new Vector3d(x, y, z).sub(center);
-  return new Quaterniond(pose.orientation()).transform(local).add(pose.position());
+  return q.transform(local).add(chassisCentreWorld(v, pose.position(), q));
+ }
+
+ /** debugReadPose is the LOWER half's box pose when the two-body chassis is active, while
+  *  debugReadCenter is the whole chassis centre G, so G has to be rebuilt the same way
+  *  PhysicsBridge.step() does (TwoBodyChassis.vehicleWorldPositionFromLowerBody). Without this
+  *  every probe point sat half the lower half's height (0.375 block) too low along body-up. */
+ private static Vector3d chassisCentreWorld(EntityVehicleF_Physics v, org.joml.Vector3dc lowerPosition, Quaterniond q) {
+  Object body = PhysicsBridge.debugCaptureBody(v);
+  Boolean twoBody = (Boolean) bodyField(body, "twoBodyActive");
+  Object half = bodyField(body, "halfExtents");
+  if (Boolean.TRUE.equals(twoBody) && half instanceof Vector3d h)
+   return TwoBodyChassis.vehicleWorldPositionFromLowerBody(new Vector3d(lowerPosition), q, h.y);
+  return new Vector3d(lowerPosition);
+ }
+
+ private static Object bodyField(Object body, String name) {
+  if (body == null) return null;
+  try {
+   var field = body.getClass().getDeclaredField(name);
+   field.setAccessible(true);
+   return field.get(body);
+  } catch (ReflectiveOperationException | RuntimeException ex) {
+   return null;
+  }
+ }
+
+ /** Every live Sable box of the chassis (lower and upper halves, tilted end boxes), each with its
+  *  own pose and half extents, exactly as the physics engine has them. */
+ private static List<Object[]> liveBoxes(EntityVehicleF_Physics v) {
+  List<Object[]> out = new ArrayList<>();
+  Object body = PhysicsBridge.debugCaptureBody(v);
+  if (bodyField(body, "box") instanceof dev.ryanhcode.sable.api.physics.object.box.BoxPhysicsObject b)
+   out.add(new Object[]{Boolean.TRUE.equals(bodyField(body, "twoBodyActive")) ? "lower" : "single", b});
+  if (bodyField(body, "upperBox") instanceof dev.ryanhcode.sable.api.physics.object.box.BoxPhysicsObject b) out.add(new Object[]{"upper", b});
+  if (bodyField(body, "endTaper") instanceof io.github.brooswitminecraft.div.ChassisEndTaperBodies.Assembly a)
+   for (var piece : a.pieces()) out.add(new Object[]{"taper-" + piece.piece().label(), piece.box()});
+  return out;
+ }
+
+ /** Bottom face of every live box, sampled on a 3 x 9 grid: each point's gap to the collision top
+  *  under it (negative = the point is inside a block), the lowest point, and its place past the seam. */
+ private static void appendLiveBoxes(ServerLevel level, Lane lane, StringBuilder sb, EntityVehicleF_Physics v) {
+  for (Object[] entry : liveBoxes(v)) {
+   var box = (dev.ryanhcode.sable.api.physics.object.box.BoxPhysicsObject) entry[1];
+   var pose = box.getPose();
+   Vector3d half = new Vector3d(box.getHalfExtents());
+   double minGap = Double.POSITIVE_INFINITY; Vector3d minAt = null; double minX = 0;
+   StringBuilder line = new StringBuilder();
+   for (int iz = 0; iz <= 8; iz++) {
+    double lz = -half.z + 2 * half.z * iz / 8.0;
+    double rowMin = Double.POSITIVE_INFINITY; Vector3d rowAt = null;
+    for (double sx : new double[]{-0.95, 0.0, 0.95}) {
+     Vector3d p = pose.transformPosition(new Vector3d(sx * half.x, -half.y, lz), new Vector3d());
+     double top = topBelow(level, p.x, p.y + 0.6, p.z);
+     if (!Double.isFinite(top)) continue;
+     double gap = p.y - top;
+     if (gap < rowMin) { rowMin = gap; rowAt = p; }
+     if (gap < minGap) { minGap = gap; minAt = p; minX = sx; }
+    }
+    if (rowAt != null) line.append(' ').append(f(rowAt.z - lane.seamZ())).append(':').append(f(rowMin));
+   }
+   sb.append(" | box ").append(entry[0]).append(" half=").append(f(half.x)).append(',').append(f(half.y)).append(',').append(f(half.z));
+   if (minAt != null) sb.append(" minGap=").append(f(minGap)).append(" at z=").append(f(minAt.z - lane.seamZ()))
+     .append(" y=").append(f(minAt.y - (FLOOR_Y + 1))).append(" xSide=").append(minX);
+   sb.append(" rows(z past seam:lowest gap)").append(line);
+  }
  }
 
  private static Vector3d dir(EntityVehicleF_Physics v, double x, double y, double z) {
@@ -563,6 +630,7 @@ public final class MercedesSeamProbe {
   // tyre's ground point, 5 mm up, 0.25 block along the body's forward axis.
   for (double x : new double[]{-1.0, 0.0, 1.0}) castAhead(level, lane, sb, "junctionEdge x=" + x, world(v, x, MIN_Y + 0.005, junctionZ - 0.01), fwd);
   for (int i = 0; i < 2; i++) castAhead(level, lane, sb, "tyreGround " + names[i], world(v, wheels[i][0], -lane.radius + 0.005, wheels[i][1]), fwd);
+  appendLiveBoxes(level, lane, sb, v);
   LOGGER.info(sb.toString());
  }
 
