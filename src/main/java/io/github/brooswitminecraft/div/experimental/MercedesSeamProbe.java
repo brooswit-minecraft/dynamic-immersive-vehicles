@@ -105,7 +105,13 @@ public final class MercedesSeamProbe {
     }
     case BUILD -> { for (Lane lane : lanes) buildLane(level, lane); next(Phase.WAIT_BLOCKS); }
     case WAIT_BLOCKS -> { if (ticksInPhase >= BLOCK_SETTLE_TICKS) { dumpRamp(level, lanes.get(0)); next(Phase.SPAWN); } }
-    case SPAWN -> { for (Lane lane : lanes) spawn(level, lane); next(Phase.WAIT_ACTIVE); }
+    case SPAWN -> {
+     // IV looks these up by pack id while constructing a vehicle (same as TurnComparisonProbe).
+     minecrafttransportsimulator.systems.ConfigSystem.settings.general.packSpeedFactors.value.putIfAbsent(PACK_ID, 1.0);
+     minecrafttransportsimulator.systems.ConfigSystem.settings.general.packVehicleScales.value.putIfAbsent(PACK_ID, 1.0);
+     for (Lane lane : lanes) spawn(level, lane);
+     next(Phase.WAIT_ACTIVE);
+    }
     case WAIT_ACTIVE -> {
      for (Lane lane : lanes) holdStill(lane);
      if (lanes.stream().allMatch(l -> PhysicsBridge.activeTuning(l.vehicle) != null)) {
