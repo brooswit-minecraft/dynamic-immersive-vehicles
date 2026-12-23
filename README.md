@@ -1452,7 +1452,7 @@ own tilt back on every vehicle, launch with `-Ddiv.keepIvBodyTilt=true`.
 
 ## Build
 
-CI uses Java 21 and Gradle 8.8 and is split across three workflows
+CI uses Java 21 and Gradle 8.8 and is split across these workflows
 (MINECRAFT-550), each with a different trigger and purpose:
 
 - **`ci.yml`** (every PR and `main` push) - the ordinary regression gate.
@@ -1470,6 +1470,8 @@ CI uses Java 21 and Gradle 8.8 and is split across three workflows
   boots the server once per required mod with that mod left out
   (`-PdivOmitRequiredMod=<loader ID>`) and passes only if NeoForge refuses to
   start with a message naming it.
+  `changelog` checks that a pull request which changes what ships adds a
+  `changelog.d` entry, and tests the prerelease tool.
 - **`diagnostics.yml`** (manual - `gh workflow run diagnostics.yml`, or the
   Actions tab) - the investigation-only runtime probes from past reviews
   (`anchor-frame-probe`, `two-body-impulse-probe`, `ground-support-fixture`).
@@ -1477,16 +1479,20 @@ CI uses Java 21 and Gradle 8.8 and is split across three workflows
   they are not ordinary per-PR regression checks, so they run on demand
   instead of on every push, while staying available rather than being
   silently dropped. See VERIFICATION.md for what each one proves.
+- **`auto-prerelease.yml`** (by itself, after `ci.yml` passes on `main`) -
+  publishes `v0.1.0-experimental.N` as a GitHub prerelease when a new
+  `changelog.d` entry asks for one, with the jar, its SHA-256,
+  `REQUIRED_DEPENDENCIES.txt` and `RELEASE_MANIFEST.json`. The notes say per
+  change whether anyone tried it in the game. The rules for entries, versions,
+  reruns and labels are in [changelog.d/README.md](changelog.d/README.md).
+  `release-rehearsal.yml` runs the same packaging on a pull request that
+  changes it, without publishing.
 - **`release.yml`** (manual - `gh workflow run release.yml -f ref=<ref>`) -
   builds the addon jar and its checksum from a chosen branch/tag/commit and
   attaches them to the workflow run as a downloadable artifact. It first runs
   the same required-pin check (so it cannot package DIV while a required mod
   has no pinned release) and adds `REQUIRED_DEPENDENCIES.txt` to the
-  artifact. It does not
-  create or publish a GitHub Release; every existing release on this repo
-  was hand-created with hand-written notes (`gh release list`), and that
-  review/notes step stays manual - download this run's jar, then
-  `gh release create <tag> <jar> <checksum> --notes ...` as before.
+  artifact. It does not create or publish a GitHub Release.
 
 To run the same compile/test task locally with Gradle 8.8:
 
