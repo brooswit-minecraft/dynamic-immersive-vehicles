@@ -51,6 +51,16 @@ import org.joml.Vector3dc;
  * The assembly's rotational inertia is NOT preserved (the removed wedges change it slightly);
  * {@link #assemblyInertiaAboutCom} reports the real value so a receipt can show the change
  * instead of hiding it.
+ *
+ * <p><b>Underside raise</b> ({@code chassisEndTaperUndersideRaise}, optional, default 0). A
+ * between-axle crest can hold a low car on the middle of its underside, which no end taper
+ * reaches. A raise {@code u} lifts the bottom of the WHOLE target (central box and both end
+ * boxes) by {@code u} and, so every piece keeps its center at {@code y = 0} (and the assembly's
+ * center of mass, every joint anchor and the "box pose = chassis reference" assumption all stay
+ * exactly where they were), also brings the target's top down by {@code u}. In the two-body
+ * chassis the target is the lower half, so that leaves a gap of {@code u} between the lower and
+ * upper halves along the sides; the upper half, the wheels and the vehicle's looks are untouched.
+ * The taper is then built on the shorter box, so each end still rises by its own rise.
  */
 public final class ChassisEndTaper {
  private ChassisEndTaper() {}
@@ -65,12 +75,18 @@ public final class ChassisEndTaper {
  /** Front and rear end boxes must stay at least this far apart along Z, in blocks, because they
   * are not jointed to each other and would otherwise collide with each other. */
  public static final double MIN_END_BOX_GAP = 0.01;
+ /** An underside raise may use at most this fraction of the target box's height (half of what is
+  * left once the top comes down by the same amount). */
+ public static final double MAX_UNDERSIDE_RAISE_FRACTION = 0.25;
  private static final double EPS = 1e-9;
 
  /** Resolved per-vehicle request. {@code length} is measured in from each end; rises are at the
   * very ends. All in blocks (metres). */
- public record Config(double length, double frontRise, double rearRise) {
+ public record Config(double length, double frontRise, double rearRise, double undersideRaise) {
+  /** No underside raise. */
+  public Config(double length, double frontRise, double rearRise) { this(length, frontRise, rearRise, 0); }
   public Config {
+   if (!(Double.isFinite(undersideRaise) && undersideRaise >= 0)) throw new IllegalArgumentException("chassisEndTaperUndersideRaise must be >= 0");
    if (!(Double.isFinite(length) && length > 0)) throw new IllegalArgumentException("chassisEndTaperLength must be > 0");
    if (!(Double.isFinite(frontRise) && frontRise >= 0)) throw new IllegalArgumentException("chassisEndTaperFrontRise must be >= 0");
    if (!(Double.isFinite(rearRise) && rearRise >= 0)) throw new IllegalArgumentException("chassisEndTaperRearRise must be >= 0");
@@ -117,8 +133,13 @@ public final class ChassisEndTaper {
   * untapered box in that case.
   */
  public static Plan plan(Vector3dc targetHalfExtents, double targetMassKg, Config config) {
-  double hx = targetHalfExtents.x(), hy = targetHalfExtents.y(), hz = targetHalfExtents.z();
-  if (!(hx > 0 && hy > 0 && hz > 0) || !Double.isFinite(hx + hy + hz)) throw new IllegalArgumentException("target box must have finite positive half extents");
+  double hx = targetHalfExtents.x(), hz = targetHalfExtents.z();
+  double targetHy = targetHalfExtents.y();
+  if (!(hx > 0 && targetHy > 0 && hz > 0) || !Double.isFinite(hx + targetHy + hz)) throw new IllegalArgumentException("target box must have finite positive half extents");
+  double raise = config.undersideRaise();
+  if (raise > MAX_UNDERSIDE_RAISE_FRACTION * 2 * targetHy) throw new IllegalArgumentException("chassisEndTaperUndersideRaise " + raise + " exceeds " + MAX_UNDERSIDE_RAISE_FRACTION + " of the box height " + (2 * targetHy));
+  // Bottom up by the raise, top down by the same amount: every piece keeps its center at y = 0.
+  double hy = targetHy - raise;
   if (!(Double.isFinite(targetMassKg) && targetMassKg > 0)) throw new IllegalArgumentException("target mass must be > 0");
   double length = config.length();
   double centralHalf = hz - length;
@@ -255,6 +276,7 @@ public final class ChassisEndTaper {
   return "length=" + plan.config().length()
     + " frontRise=" + plan.config().frontRise() + " frontAngleDeg=" + Math.toDegrees(plan.front().angleRadians())
     + " rearRise=" + plan.config().rearRise() + " rearAngleDeg=" + Math.toDegrees(-plan.rear().angleRadians())
+    + " undersideRaise=" + plan.config().undersideRaise()
     + " centralHalfExtents=" + fmt(plan.centralHalfExtents()) + " centralMassKg=" + plan.centralMassKg()
     + " frontMassKg=" + plan.front().massKg() + " rearMassKg=" + plan.rear().massKg()
     + " totalMassKg=" + assemblyMass(plan) + " (target " + plan.targetMassKg() + ")"
@@ -262,6 +284,10 @@ public final class ChassisEndTaper {
     + " inertiaDiag(pitch,yaw,roll) tapered=(" + tapered.m00() + "," + tapered.m11() + "," + tapered.m22() + ")"
     + " plainBox=(" + original.m00() + "," + original.m11() + "," + original.m22() + ")";
  }
+
+ /** Where the assembly's underside sits below the target center: the target's own bottom raised by
+  * the underside raise. */
+ public static double undersideY(Plan plan) { return -plan.centralHalfExtents().y(); }
 
  private static String fmt(Vector3dc v) { return "(" + v.x() + "," + v.y() + "," + v.z() + ")"; }
 }

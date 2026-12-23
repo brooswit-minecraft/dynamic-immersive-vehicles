@@ -354,13 +354,13 @@ class PhysicsBridgeLiveOverrideApplicationTest {
  @Test void chassisEndTaperFieldsAreReportedAsNeedingRespawnAndNeverAppliedLive() {
   var target = Overrides.defaultTuning();
   var fresh = Overrides.defaultTuning();
-  fresh.chassisEndTaperLength = 1.0; fresh.chassisEndTaperFrontRise = 0.3; fresh.chassisEndTaperRearRise = 0.2;
+  fresh.chassisEndTaperLength = 1.0; fresh.chassisEndTaperFrontRise = 0.3; fresh.chassisEndTaperRearRise = 0.2; fresh.chassisEndTaperUndersideRaise = 0.06;
   List<String> applied = new ArrayList<>();
   PhysicsBridge.applyLiveSafeFields(target, fresh, applied);
   assertNull(target.chassisEndTaperLength, "the taper is construction-only and must never be live-mutated");
   Set<String> pending = new TreeSet<>();
   PhysicsBridge.reportFieldsNeedingRespawn(target, fresh, pending);
-  assertEquals(Set.of("chassisEndTaperLength","chassisEndTaperFrontRise","chassisEndTaperRearRise"), pending);
+  assertEquals(Set.of("chassisEndTaperLength","chassisEndTaperFrontRise","chassisEndTaperRearRise","chassisEndTaperUndersideRaise"), pending);
  }
 
  @Test void reportFieldsNeedingRespawnReportsNothingWhenNoCachedFieldActuallyDiffers() {

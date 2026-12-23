@@ -2749,6 +2749,7 @@ class OverridesTest {
   assertNull(r.chassisEndTaperLength);
   assertNull(r.chassisEndTaperFrontRise);
   assertNull(r.chassisEndTaperRearRise);
+  assertNull(r.chassisEndTaperUndersideRaise);
   assertNull(Overrides.chassisEndTaperConfig(r), "no taper unless a vehicle opts in");
  }
 
@@ -2759,6 +2760,8 @@ class OverridesTest {
   assertThrows(IllegalArgumentException.class, negativeRise::validate);
   var nonFinite = new Overrides.Tuning(); nonFinite.chassisEndTaperRearRise = Double.NaN;
   assertThrows(IllegalArgumentException.class, nonFinite::validate);
+  var negativeRaise = new Overrides.Tuning(); negativeRaise.chassisEndTaperUndersideRaise = -0.01;
+  assertThrows(IllegalArgumentException.class, negativeRaise::validate);
   var ok = new Overrides.Tuning(); ok.chassisEndTaperLength = 1.0; ok.chassisEndTaperFrontRise = 0.3; ok.chassisEndTaperRearRise = 0.0;
   assertDoesNotThrow(ok::validate);
  }
@@ -2772,6 +2775,31 @@ class OverridesTest {
   var frontOnly = new Overrides.Tuning(); frontOnly.chassisEndTaperLength = 1.0; frontOnly.chassisEndTaperFrontRise = 0.3;
   var config = Overrides.chassisEndTaperConfig(frontOnly);
   assertEquals(1.0, config.length()); assertEquals(0.3, config.frontRise()); assertEquals(0.0, config.rearRise());
+  assertEquals(0.0, config.undersideRaise(), "no underside raise unless it is set");
+ }
+
+ @Test void chassisEndTaperUndersideRaiseNeedsATaperAndFlowsIntoTheConfig() {
+  var raiseOnly = new Overrides.Tuning(); raiseOnly.chassisEndTaperUndersideRaise = 0.06;
+  assertThrows(IllegalArgumentException.class, () -> Overrides.chassisEndTaperConfig(raiseOnly),
+    "a raise with no taper would silently do nothing, so it fails loudly");
+  var raiseNoRise = new Overrides.Tuning(); raiseNoRise.chassisEndTaperLength = 1.0; raiseNoRise.chassisEndTaperUndersideRaise = 0.06;
+  assertThrows(IllegalArgumentException.class, () -> Overrides.chassisEndTaperConfig(raiseNoRise));
+  var full = new Overrides.Tuning(); full.chassisEndTaperLength = 1.0; full.chassisEndTaperFrontRise = 0.3; full.chassisEndTaperRearRise = 0.3; full.chassisEndTaperUndersideRaise = 0.06;
+  assertDoesNotThrow(full::validate);
+  assertEquals(0.06, Overrides.chassisEndTaperConfig(full).undersideRaise());
+ }
+
+ @Test void chassisEndTaperUndersideRaiseInheritsThroughATemplateAndIsRejectedOnAPart() {
+  try {
+   var template = new Overrides.Tuning(); template.chassisEndTaperLength = 1.0; template.chassisEndTaperFrontRise = 0.3; template.chassisEndTaperUndersideRaise = 0.06;
+   var merc = new Overrides.Tuning(); merc.extendsTemplate = "taper-base";
+   Overrides.setForTest(java.util.Map.of("taper-base", template), java.util.Map.of("mtsofficialpack:merc230", merc), java.util.Map.of());
+   assertEquals(0.06, Overrides.chassisEndTaperConfig(Overrides.resolved("mtsofficialpack:merc230")).undersideRaise());
+  } finally {
+   Overrides.setForTest(java.util.Map.of(), java.util.Map.of(), java.util.Map.of());
+  }
+  var part = new Overrides.Tuning(); part.chassisEndTaperUndersideRaise = 0.06;
+  assertThrows(IllegalArgumentException.class, part::validateSupportedForPart);
  }
 
  @Test void chassisEndTaperResolvesForOnlyTheVehicleThatSetsItAndInheritsThroughATemplate() {

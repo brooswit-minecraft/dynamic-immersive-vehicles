@@ -1247,6 +1247,16 @@ stops it. Off unless a vehicle sets them, so no other vehicle changes.
   underside lifts at the bumper (0 or more; leave one out or set it to 0 to keep
   that end square). At least one rise must be above 0, and a rise without a
   length is rejected at load.
+- `chassisEndTaperUndersideRaise` (optional, default 0): lifts the bottom of
+  the tapered collider by this much along its whole length, ends included, for
+  a low car that would otherwise rest on the middle of its underside at the top
+  of a ramp. To keep the centre of mass and every joint where they were, the
+  top of that collider comes down by the same amount; on the default two-body
+  chassis that is the lower half, so a gap of the same size opens between the
+  lower and upper halves along the sides. The upper half, wheels, suspension and
+  visuals do not change. It needs a taper (it is rejected without one) and may
+  be at most a quarter of the collider's height (0.1875 for the Mercedes 230's
+  lower half).
 
 How it is built: Sable 2.0.5, DIV's physics backend, only creates plain boxes
 (one cuboid collider per body; no convex hull, wedge or compound shape). So the
@@ -1257,8 +1267,9 @@ own box, **tilted** by `atan(rise / length)` and fixed-jointed to it with
 contacts between the pieces switched off. The tilted box's bottom face is an
 inclined plane to the contact solver, so an edge pushing on it gets a normal
 tipped back by the taper angle, which turns forward drive into lift. The
-middle of the underside stays where it was (ground clearance between the
-wheels is unchanged), the footprint and visuals do not change, the total mass
+middle of the underside stays where it was unless
+`chassisEndTaperUndersideRaise` is set (ground clearance between the wheels is
+otherwise unchanged), the footprint and visuals do not change, the total mass
 and the centre of mass are preserved exactly, and wheels, suspension and grip
 are untouched. Rotational inertia changes slightly (the trimmed corners); the
 log line below reports it next to the plain-box value.
