@@ -72,7 +72,8 @@ public final class MercedesSeamProbe {
  static final double TARGET_SPEED = 3.0; // m/s, throttle on below it
  private static final int X0 = 7400, Z0 = 7000, FLOOR_Y = 180, LANE_SPACING = 12, LANE_HALF_WIDTH = 4;
  private static final int APPROACH_BLOCKS = 3, PLATEAU_BLOCKS = 16, RUNWAY_BLOCKS = 12, CLEAR_HEIGHT = 6;
- private static final int MAX_CHUNK_WAIT_TICKS = 300, BLOCK_SETTLE_TICKS = 400, // lets Layered Block Generation finish smoothing the newly loaded chunks before any car moves MAX_ACTIVATION_TICKS = 200;
+ // BLOCK_SETTLE_TICKS lets Layered Block Generation finish smoothing newly loaded chunks before any car moves.
+ private static final int MAX_CHUNK_WAIT_TICKS = 300, BLOCK_SETTLE_TICKS = 400, MAX_ACTIVATION_TICKS = 200;
  private static final int SETTLE_TICKS = 30, DRIVE_TICKS = 400, STALL_TICKS = 20;
  private static final double CLIMBED_RISE = 0.9;
 
