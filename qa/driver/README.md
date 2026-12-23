@@ -29,6 +29,17 @@ controls change, on the server:
   then sets throttle to 0 and the brake to full. It stops early if the driver gets out, the engine
   stops, or the driver presses the brake or parking brake. Engine power, gears, tires and DIV's
   physics do the rest.
+- `/divqa reverse [throttle] [ticks]` is the same hold in reverse. It shifts into reverse with IV's
+  own shifts (from a forward gear through neutral, then down one; IV refuses while the car is still
+  moving forward, and chat says so), then holds the throttle the same way.
+- Both take an optional fourth value, a distance in blocks (0.5 to 256): `/divqa drive 0.3 400 12`
+  or `/divqa reverse 0.3 400 6`. The hold stops as soon as the car is that far, in a straight line,
+  from where the drive started, or at the tick limit, whichever comes first. The brake starts at
+  that distance, so the car rolls on for its braking distance; the log's `travelled=` shows where it
+  stopped. Leave room behind the stop point.
+- `/divqa neutral` shifts into neutral, for example before a forward drive after a reverse one
+  (a forward drive still refuses to start from reverse).
+- The hold also stops if IV's gear leaves the drive's direction (reason `gear`).
 - `/divqa stop` ends a drive now: throttle 0, brake full.
 - `/divqa status` shows engine, gear, brake, fuel and battery in chat and in the log.
 
@@ -37,7 +48,7 @@ permission or cheats are needed.
 
 ## Set up once (test client only, never John's client or saves)
 
-1. Put two jars in the test client's `mods` folder: the DIV jar under test and `divqadriver-0.1.0-qa.jar`.
+1. Put two jars in the test client's `mods` folder: the DIV jar under test and `divqadriver-0.2.0-qa.jar`.
 2. In the test client's `config/mtsconfigclient.json`, set `controlSettings` → `simpleThrottle` →
    `"value": false`. With IV's default (`true`), IV holds the brake whenever the car is stopped and W
    is up, and `/divqa drive` will say so and not start.
@@ -75,11 +86,18 @@ If a command can't go ahead, chat says why (driver seat, engine not running, bra
 Use the same throttle and ticks for every run you compare. `/divqa drive 0.2 160` would be 20%
 throttle for 8 seconds.
 
+For a reverse run, start facing away from the ramp (or reverse back down it) and type
+`/divqa reverse 0.3 100`, or with a distance limit `/divqa reverse 0.3 400 6`. After a reverse run,
+type `/divqa neutral` before the next `/divqa drive`.
+
 ## Log lines
 
-All start with `[DIV QA driver]`: `start`, `engine running`, `drive start`, `drive stop reason=…`
-(`interval`, `brake`, `dismount`, `engine` or `command`) and `drive end reason=rest|timeout`, each
-with engine state, throttle, brake, fuel, battery, `axialVelocity`, `pos=` and `angles=`.
+All start with `[DIV QA driver]`: `start`, `engine running`, `drive start` or `reverse start` (with
+`direction=` and `maxDistance=`), `drive stop reason=…` (`interval`, `distance`, `gear`, `brake`,
+`dismount`, `engine` or `command`) and `drive end reason=rest|timeout`, each with engine state,
+throttle, brake, fuel, battery, `axialVelocity`, `pos=` and `angles=`; stop and end lines also
+carry `direction=` and `travelled=` (blocks in a straight line from the start). `neutral` logs the
+gear change.
 A fair A/B pair has the same `pos=`/`angles=` at `drive start` and close `axialVelocity` at
 `drive stop` on the same route.
 
@@ -87,6 +105,7 @@ A fair A/B pair has the same `pos=`/`angles=` at `drive start` and close `axialV
 
 CI (`.github/workflows/qa-driver.yml`) compiles the mod against Immersive Vehicles 24.0.0, runs the
 unit tests for the drive's start, stop and refusal rules, boots a headless server with IV and this
-mod, and runs `/divqa status` from the console to check the command is registered and answers.
+mod, and runs `/divqa status`, `/divqa reverse 0.3 100 6` and `/divqa drive 0.3 100 6` from the
+console to check the commands, including the distance argument, are registered and answer.
 CI has no vehicle pack, so only a real drive shows that the Mercedes's engine catches, how fast 0.3
 for 100 ticks goes, and whether that reaches the seam.

@@ -62,7 +62,7 @@ jobs:
         run: |
           mkdir -p qa/driver/run
           echo "eula=true" > qa/driver/run/eula.txt
-      - name: Boot a headless server with IV and the QA driver; it runs /divqa status from the console, then stops
+      - name: Boot a headless server with IV and the QA driver; it runs /divqa status, reverse and drive from the console, then stops
         env:
           DIVQA_SELF_TEST: 'true'
         run: |
@@ -75,6 +75,9 @@ jobs:
           grep -q '\[DIV QA driver\] enabled' server.log || { echo "QA driver did not report enabled." >&2; exit 1; }
           grep -q 'self-test: dispatching /divqa status' server.log || { echo "Self-test did not run." >&2; exit 1; }
           grep -q 'Run /divqa as a player' server.log || { echo "/divqa did not answer the console." >&2; exit 1; }
+          grep -q 'self-test: dispatching /divqa reverse 0.3 100 6' server.log || { echo "Reverse self-test did not run." >&2; exit 1; }
+          test "$(grep -c 'Run /divqa as a player' server.log)" -ge 3 || { echo "/divqa reverse or drive with a distance did not answer the console." >&2; exit 1; }
+          if grep -qE 'Unknown or incomplete command|Incorrect argument for command' server.log; then echo "A /divqa self-test command did not parse." >&2; exit 1; fi
           grep -q 'self-test: done' server.log || { echo "Self-test did not finish." >&2; exit 1; }
       - name: Upload smoke log
         if: always()

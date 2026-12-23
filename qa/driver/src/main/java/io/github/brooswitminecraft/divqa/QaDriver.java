@@ -3,6 +3,7 @@ package io.github.brooswitminecraft.divqa;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import mcinterface1211.WrapperPlayer;
 import minecrafttransportsimulator.entities.components.AEntityB_Existing;
@@ -47,6 +48,11 @@ import java.util.UUID;
  *   IV's own shift request does on the server) and holds {@code throttleVar} at a fixed value for a
  *   fixed number of ticks, then sets throttle to 0 and {@code brakeVar} to full. Engine power, gears,
  *   tires and DIV's physics do the rest.</li>
+ *  <li>{@code /divqa reverse} is the same hold in reverse: it shifts into reverse with IV's own
+ *   {@code PartEngine#shiftNeutral} and {@code #shiftDown} (IV refuses while the car still moves
+ *   forward), then holds the same throttle. Both drives take an optional distance: the hold stops
+ *   once the car is that many blocks, in a straight line, from where the drive started.</li>
+ *  <li>{@code /divqa neutral} shifts into neutral with {@code PartEngine#shiftNeutral}.</li>
  * </ul>
  *
  * <p>Off unless the JVM is started with {@code -Ddivqa.driver=true}: without it no command is
@@ -72,7 +78,12 @@ final class QaDriver {
   StartWatch(Seat seat) { this.seat = seat; }
  }
 
- private record Drive(Seat seat, DriveSession session) {}
+ private record Drive(Seat seat, DriveSession session, double startX, double startY, double startZ) {
+  double travelled() {
+   double dx = seat.vehicle.position.x - startX, dy = seat.vehicle.position.y - startY, dz = seat.vehicle.position.z - startZ;
+   return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+ }
 
  private static final Map<UUID, StartWatch> STARTS = new HashMap<>();
  private static final Map<UUID, Drive> DRIVES = new HashMap<>();
@@ -85,13 +96,23 @@ final class QaDriver {
   dispatcher.register(Commands.literal("divqa")
     .then(Commands.literal("status").executes(QaDriver::status))
     .then(Commands.literal("start").executes(QaDriver::start))
-    .then(Commands.literal("drive")
-      .executes(ctx -> drive(ctx, DriveSession.DEFAULT_THROTTLE, DriveSession.DEFAULT_TICKS))
-      .then(Commands.argument("throttle", DoubleArgumentType.doubleArg(0.01, 1))
-        .executes(ctx -> drive(ctx, DoubleArgumentType.getDouble(ctx, "throttle"), DriveSession.DEFAULT_TICKS))
-        .then(Commands.argument("ticks", IntegerArgumentType.integer(1, DriveSession.MAX_TICKS))
-          .executes(ctx -> drive(ctx, DoubleArgumentType.getDouble(ctx, "throttle"), IntegerArgumentType.getInteger(ctx, "ticks"))))))
+    .then(driveCommand("drive", DriveSession.Direction.FORWARD))
+    .then(driveCommand("reverse", DriveSession.Direction.REVERSE))
+    .then(Commands.literal("neutral").executes(QaDriver::neutral))
     .then(Commands.literal("stop").executes(QaDriver::stop)));
+ }
+
+ /** {@code /divqa drive|reverse [throttle] [ticks] [distance]}. */
+ private static LiteralArgumentBuilder<CommandSourceStack> driveCommand(String name, DriveSession.Direction dir) {
+  return Commands.literal(name)
+    .executes(ctx -> drive(ctx, dir, DriveSession.DEFAULT_THROTTLE, DriveSession.DEFAULT_TICKS, 0))
+    .then(Commands.argument("throttle", DoubleArgumentType.doubleArg(0.01, 1))
+      .executes(ctx -> drive(ctx, dir, DoubleArgumentType.getDouble(ctx, "throttle"), DriveSession.DEFAULT_TICKS, 0))
+      .then(Commands.argument("ticks", IntegerArgumentType.integer(1, DriveSession.MAX_TICKS))
+        .executes(ctx -> drive(ctx, dir, DoubleArgumentType.getDouble(ctx, "throttle"), IntegerArgumentType.getInteger(ctx, "ticks"), 0))
+        .then(Commands.argument("distance", DoubleArgumentType.doubleArg(DriveSession.MIN_DISTANCE, DriveSession.MAX_DISTANCE))
+          .executes(ctx -> drive(ctx, dir, DoubleArgumentType.getDouble(ctx, "throttle"), IntegerArgumentType.getInteger(ctx, "ticks"),
+            DoubleArgumentType.getDouble(ctx, "distance"))))));
  }
 
  // ---- commands ----
@@ -163,7 +184,7 @@ final class QaDriver {
   return 1;
  }
 
- private static int drive(CommandContext<CommandSourceStack> ctx, double throttle, int ticks) {
+ private static int drive(CommandContext<CommandSourceStack> ctx, DriveSession.Direction dir, double throttle, int ticks, double distance) {
   Seat s = seatOf(ctx);
   if (s == null) return 0;
   EntityVehicleF_Physics v = s.vehicle;
@@ -174,27 +195,63 @@ final class QaDriver {
    lowestGear = Math.min(lowestGear, engine.currentGearVar.currentValue);
   }
   String refusal = DriveSession.refusal(new DriveSession.Precheck(true, v.engines.size(), allRunning, lowestGear,
-    v.parkingBrakeVar.isActive, v.brakeVar.currentValue > 0, DRIVES.containsKey(s.player.getUUID())));
-  DriveSession session = DriveSession.of(throttle, ticks);
-  if (refusal == null && session == null) refusal = "Throttle must be above 0 and at most 1, ticks 1 to " + DriveSession.MAX_TICKS + ".";
+    v.parkingBrakeVar.isActive, v.brakeVar.currentValue > 0, DRIVES.containsKey(s.player.getUUID())), dir);
+  DriveSession session = DriveSession.of(dir, throttle, ticks, distance);
+  if (refusal == null && session == null) refusal = "Throttle must be above 0 and at most 1, ticks 1 to " + DriveSession.MAX_TICKS
+    + ", distance " + num(DriveSession.MIN_DISTANCE) + " to " + num(DriveSession.MAX_DISTANCE) + " blocks.";
+  String verb = dir == DriveSession.Direction.FORWARD ? "drive" : "reverse";
   if (refusal != null) {
-   LOGGER.info(TAG + "drive refused player=" + s.player.getScoreboardName() + " reason=\"" + refusal + "\" " + describe(v));
+   LOGGER.info(TAG + verb + " refused player=" + s.player.getScoreboardName() + " reason=\"" + refusal + "\" " + describe(v));
    tell(s.player, refusal);
    return 0;
   }
-  // Neutral to first through IV's own server-side shift, as IV does for a shift-up request.
-  for (PartEngine engine : v.engines) {
-   if (engine.currentGearVar.currentValue == 0 && !engine.shiftUp()) {
-    tell(s.player, "IV refused to shift into first. Stop the car and try again.");
-    LOGGER.info(TAG + "drive refused player=" + s.player.getScoreboardName() + " reason=shift " + describe(v));
-    return 0;
+  if (dir == DriveSession.Direction.FORWARD) {
+   // Neutral to first through IV's own server-side shift, as IV does for a shift-up request.
+   for (PartEngine engine : v.engines) {
+    if (engine.currentGearVar.currentValue == 0 && !engine.shiftUp()) {
+     tell(s.player, "IV refused to shift into first. Stop the car and try again.");
+     LOGGER.info(TAG + "drive refused player=" + s.player.getScoreboardName() + " reason=shift " + describe(v));
+     return 0;
+    }
+   }
+  } else {
+   // Into reverse through IV's own server-side shifts: out of a forward gear to neutral, then down one.
+   for (PartEngine engine : v.engines) {
+    if (engine.currentGearVar.currentValue > 0) engine.shiftNeutral();
+    if (engine.currentGearVar.currentValue == 0) engine.shiftDown();
+    if (engine.currentGearVar.currentValue >= 0) {
+     tell(s.player, "IV didn't shift into reverse (gear " + Math.round(engine.currentGearVar.currentValue)
+       + "). Let the car come to rest, then run /divqa reverse again.");
+     LOGGER.info(TAG + "reverse refused player=" + s.player.getScoreboardName() + " reason=shift " + describe(v));
+     return 0;
+    }
    }
   }
   v.throttleVar.setTo(session.throttle, true);
-  DRIVES.put(s.player.getUUID(), new Drive(s, session));
-  LOGGER.info(TAG + "drive start player=" + s.player.getScoreboardName() + " key=" + key(v) + " throttle=" + num(session.throttle)
-    + " ticks=" + session.ticks + " " + describe(v) + " " + pose(v));
-  tell(s.player, "Driving: throttle " + num(session.throttle) + " for " + session.ticks + " ticks, then the brake. Don't touch W or S.");
+  DRIVES.put(s.player.getUUID(), new Drive(s, session, v.position.x, v.position.y, v.position.z));
+  LOGGER.info(TAG + verb + " start player=" + s.player.getScoreboardName() + " key=" + key(v) + " direction=" + dir
+    + " throttle=" + num(session.throttle) + " ticks=" + session.ticks + " maxDistance=" + num(session.maxDistance)
+    + " " + describe(v) + " " + pose(v));
+  tell(s.player, (dir == DriveSession.Direction.FORWARD ? "Driving" : "Reversing") + ": throttle " + num(session.throttle)
+    + " for " + session.ticks + " ticks" + (session.maxDistance > 0 ? " or " + num(session.maxDistance) + " blocks, whichever comes first" : "")
+    + ", then the brake. Don't touch W or S.");
+  return 1;
+ }
+
+ private static int neutral(CommandContext<CommandSourceStack> ctx) {
+  Seat s = seatOf(ctx);
+  if (s == null) return 0;
+  EntityVehicleF_Physics v = s.vehicle;
+  Drive running = DRIVES.get(s.player.getUUID());
+  if (running != null && running.session.holding()) {
+   tell(s.player, "A drive is running. /divqa stop ends it first.");
+   return 0;
+  }
+  for (PartEngine engine : v.engines) {
+   if (engine.currentGearVar.currentValue != 0) engine.shiftNeutral();
+  }
+  LOGGER.info(TAG + "neutral player=" + s.player.getScoreboardName() + " " + describe(v) + " " + pose(v));
+  tell(s.player, "Gear " + gears(v) + ".");
   return 1;
  }
 
@@ -235,12 +292,13 @@ final class QaDriver {
    if (!v.isValid) { it.remove(); continue; }
    boolean running = !v.engines.isEmpty() && v.engines.stream().allMatch(e -> e.running);
    DriveSession.Step step = d.session.step(new DriveSession.Reading(d.seat.stillSeated(), running,
-     v.brakeVar.currentValue > 0, v.parkingBrakeVar.isActive, v.axialVelocity));
+     v.brakeVar.currentValue > 0, v.parkingBrakeVar.isActive, v.axialVelocity, gearSign(v), d.travelled()));
    switch (step.action()) {
     case HOLD -> v.throttleVar.setTo(d.session.throttle, true);
     case STOP -> logStop(d, step.reason());
     case FINISHED -> {
-     LOGGER.info(TAG + "drive end reason=" + step.reason() + " heldTicks=" + step.heldTicks() + " " + describe(v) + " " + pose(v));
+     LOGGER.info(TAG + "drive end reason=" + step.reason() + " direction=" + d.session.direction + " heldTicks=" + step.heldTicks()
+       + " travelled=" + num(d.travelled()) + " " + describe(v) + " " + pose(v));
      if (!d.seat.player.isRemoved()) tell(d.seat.player, "Stopped. Drive finished.");
      it.remove();
     }
@@ -259,7 +317,8 @@ final class QaDriver {
   EntityVehicleF_Physics v = d.seat.vehicle;
   v.throttleVar.setTo(0, true);
   v.brakeVar.setTo(EntityVehicleF_Physics.MAX_BRAKE, true);
-  LOGGER.info(TAG + "drive stop reason=" + reason + " heldTicks=" + d.session.heldTicks() + " " + describe(v) + " " + pose(v));
+  LOGGER.info(TAG + "drive stop reason=" + reason + " direction=" + d.session.direction + " heldTicks=" + d.session.heldTicks()
+    + " travelled=" + num(d.travelled()) + " " + describe(v) + " " + pose(v));
   if (!d.seat.player.isRemoved()) tell(d.seat.player, "Throttle off, brake on (" + reason + ").");
  }
 
@@ -276,6 +335,23 @@ final class QaDriver {
 
  private static String key(EntityVehicleF_Physics v) {
   return v.definition == null ? "?" : v.definition.packID + ":" + v.definition.systemName;
+ }
+
+ /** The sign every engine's gear shares (1 forward, -1 reverse), or 0 when any is neutral or they disagree. */
+ private static int gearSign(EntityVehicleF_Physics v) {
+  int sign = 0;
+  boolean first = true;
+  for (PartEngine e : v.engines) {
+   int g = (int) Math.signum(e.currentGearVar.currentValue);
+   if (first) { sign = g; first = false; } else if (g != sign) return 0;
+  }
+  return sign;
+ }
+
+ private static String gears(EntityVehicleF_Physics v) {
+  StringBuilder b = new StringBuilder();
+  for (PartEngine e : v.engines) { if (b.length() > 0) b.append('/'); b.append(Math.round(e.currentGearVar.currentValue)); }
+  return b.length() == 0 ? "none" : b.toString();
  }
 
  private static String rpm(EntityVehicleF_Physics v) {

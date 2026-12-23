@@ -5,7 +5,10 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DriveSessionTest {
- private static DriveSession.Reading moving(double speed) { return new DriveSession.Reading(true, true, false, false, speed); }
+ private static DriveSession.Reading moving(double speed) { return new DriveSession.Reading(true, true, false, false, speed, 1, 0); }
+ private static DriveSession.Reading at(int gearSign, double speed, double distance) {
+  return new DriveSession.Reading(true, true, false, false, speed, gearSign, distance);
+ }
 
  @Test
  void rejectsOutOfRangeValues() {
@@ -44,13 +47,13 @@ class DriveSessionTest {
  void stopsEarlyForEachReasonInOrder() {
   DriveSession a = DriveSession.of(0.3, 100);
   a.step(moving(0));
-  assertEquals("dismount", a.step(new DriveSession.Reading(false, false, true, true, 0)).reason());
+  assertEquals("dismount", a.step(new DriveSession.Reading(false, false, true, true, 0, 1, 0)).reason());
   DriveSession b = DriveSession.of(0.3, 100);
-  assertEquals("engine", b.step(new DriveSession.Reading(true, false, true, false, 0)).reason());
+  assertEquals("engine", b.step(new DriveSession.Reading(true, false, true, false, 0, 1, 0)).reason());
   DriveSession c = DriveSession.of(0.3, 100);
-  assertEquals("brake", c.step(new DriveSession.Reading(true, true, true, false, 0)).reason());
+  assertEquals("brake", c.step(new DriveSession.Reading(true, true, true, false, 0, 1, 0)).reason());
   DriveSession d = DriveSession.of(0.3, 100);
-  assertEquals("brake", d.step(new DriveSession.Reading(true, true, false, true, 0)).reason());
+  assertEquals("brake", d.step(new DriveSession.Reading(true, true, false, true, 0, 1, 0)).reason());
  }
 
  @Test
@@ -85,5 +88,64 @@ class DriveSessionTest {
   assertTrue(DriveSession.refusal(new DriveSession.Precheck(true, 1, true, -1, false, false, false)).contains("reverse"));
   assertTrue(DriveSession.refusal(new DriveSession.Precheck(true, 1, true, 0, true, true, false)).contains("parking brake"));
   assertTrue(DriveSession.refusal(new DriveSession.Precheck(true, 1, true, 0, false, true, false)).contains("simpleThrottle"));
+ }
+
+ @Test
+ void forwardDefaultsAreUnchanged() {
+  DriveSession s = DriveSession.of(0.3, 100);
+  assertEquals(DriveSession.Direction.FORWARD, s.direction);
+  assertEquals(0, s.maxDistance);
+ }
+
+ @Test
+ void rejectsOutOfRangeDistances() {
+  assertNull(DriveSession.of(DriveSession.Direction.REVERSE, 0.3, 100, 0.2));
+  assertNull(DriveSession.of(DriveSession.Direction.REVERSE, 0.3, 100, -1));
+  assertNull(DriveSession.of(DriveSession.Direction.FORWARD, 0.3, 100, DriveSession.MAX_DISTANCE + 1));
+  assertNull(DriveSession.of(DriveSession.Direction.FORWARD, 0.3, 100, Double.NaN));
+  assertNull(DriveSession.of(null, 0.3, 100, 0));
+  assertNotNull(DriveSession.of(DriveSession.Direction.REVERSE, 0.3, 100, 0));
+  assertNotNull(DriveSession.of(DriveSession.Direction.REVERSE, 0.3, 100, DriveSession.MIN_DISTANCE));
+ }
+
+ @Test
+ void reverseHoldsWhileInReverseAndStopsIfTheGearLeavesIt() {
+  DriveSession s = DriveSession.of(DriveSession.Direction.REVERSE, 0.3, 100, 0);
+  assertEquals(DriveSession.Action.HOLD, s.step(at(-1, -0.1, 0.1)).action());
+  DriveSession.Step stop = s.step(at(0, -0.1, 0.2));
+  assertEquals(DriveSession.Action.STOP, stop.action());
+  assertEquals("gear", stop.reason());
+  DriveSession f = DriveSession.of(DriveSession.Direction.FORWARD, 0.3, 100, 0);
+  assertEquals("gear", f.step(at(-1, 0, 0)).reason());
+ }
+
+ @Test
+ void distanceLimitStopsTheHoldAtThatDistance() {
+  DriveSession s = DriveSession.of(DriveSession.Direction.REVERSE, 0.3, 400, 6);
+  assertEquals(DriveSession.Action.HOLD, s.step(at(-1, -0.2, 0)).action());
+  assertEquals(DriveSession.Action.HOLD, s.step(at(-1, -0.2, 5.99)).action());
+  DriveSession.Step stop = s.step(at(-1, -0.2, 6.0));
+  assertEquals(DriveSession.Action.STOP, stop.action());
+  assertEquals("distance", stop.reason());
+  assertEquals(2, stop.heldTicks());
+  assertEquals(DriveSession.Action.FINISHED, s.step(at(-1, 0, 6.3)).action());
+ }
+
+ @Test
+ void noDistanceLimitIgnoresDistance() {
+  DriveSession s = DriveSession.of(0.3, 2);
+  assertEquals(DriveSession.Action.HOLD, s.step(at(1, 0.2, 1000)).action());
+  assertEquals(DriveSession.Action.HOLD, s.step(at(1, 0.2, 1000)).action());
+  assertEquals("interval", s.step(at(1, 0.2, 1000)).reason());
+ }
+
+ @Test
+ void reverseRefusalAllowsAnyGearButKeepsTheOtherChecks() {
+  DriveSession.Direction r = DriveSession.Direction.REVERSE;
+  assertNull(DriveSession.refusal(new DriveSession.Precheck(true, 1, true, -1, false, false, false), r));
+  assertNull(DriveSession.refusal(new DriveSession.Precheck(true, 1, true, 2, false, false, false), r));
+  assertTrue(DriveSession.refusal(new DriveSession.Precheck(true, 1, false, 0, false, false, false), r).contains("/divqa start"));
+  assertTrue(DriveSession.refusal(new DriveSession.Precheck(true, 1, true, 0, false, true, false), r).contains("simpleThrottle"));
+  assertTrue(DriveSession.refusal(new DriveSession.Precheck(true, 1, true, -1, false, false, false)).contains("/divqa neutral"));
  }
 }

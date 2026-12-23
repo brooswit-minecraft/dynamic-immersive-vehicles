@@ -6,7 +6,7 @@ plugins {
 }
 
 group = 'io.github.brooswitminecraft'
-version = '0.1.0-qa'
+version = '0.2.0-qa'
 base { archivesName = 'divqadriver' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 

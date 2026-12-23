@@ -22,16 +22,20 @@ public final class DivQaDriverMod {
    QaDriver.LOGGER.info(QaDriver.TAG + "disabled (start the game with -D" + QaDriver.ENABLE_PROPERTY + "=true to use it)");
    return;
   }
-  QaDriver.LOGGER.info(QaDriver.TAG + "enabled: /divqa status|start|drive [throttle] [ticks]|stop");
+  QaDriver.LOGGER.info(QaDriver.TAG + "enabled: /divqa status|start|drive [throttle] [ticks] [distance]|reverse [throttle] [ticks] [distance]|neutral|stop");
   NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> QaDriver.register(event.getDispatcher()));
   NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> QaDriver.serverTick());
   NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> QaDriver.forgetAll());
-  // CI only: dispatch /divqa status from the server console through the real command tree, then stop.
+  // CI only: dispatch /divqa status, reverse and drive from the server console through the real command tree, then stop.
   if (Boolean.getBoolean(SELF_TEST_PROPERTY)) {
    NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> {
     var server = event.getServer();
     QaDriver.LOGGER.info(QaDriver.TAG + "self-test: dispatching /divqa status from the console");
     server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "divqa status");
+    QaDriver.LOGGER.info(QaDriver.TAG + "self-test: dispatching /divqa reverse 0.3 100 6 from the console");
+    server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "divqa reverse 0.3 100 6");
+    QaDriver.LOGGER.info(QaDriver.TAG + "self-test: dispatching /divqa drive 0.3 100 6 from the console");
+    server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "divqa drive 0.3 100 6");
     QaDriver.LOGGER.info(QaDriver.TAG + "self-test: done, stopping the server");
     server.halt(false);
    });
