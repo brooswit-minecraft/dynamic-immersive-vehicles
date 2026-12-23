@@ -73,10 +73,68 @@ class BodyTiltFilterTest {
  }
 
  private static JSONAnimatedObject object(String name, JSONAnimationDefinition... animations) {
+  return object(name, null, animations);
+ }
+
+ private static JSONAnimatedObject object(String name, String applyAfter, JSONAnimationDefinition... animations) {
   var o = new JSONAnimatedObject();
   o.objectName = name;
+  o.applyAfter = applyAfter;
   o.animations = new ArrayList<>(List.of(animations));
   return o;
+ }
+
+ /**
+  * Review 5027113044 on PR #69: the same motion variables on objects other than the chassis/body
+  * root are independent details and must keep animating; a follower attached with applyAfter
+  * keeps its own animation and only inherits the root's corrected pose.
+  */
+ @Test void sameVariableOnNonBodyObjectsIsKept() {
+  var bodyPitch = anim(AnimationComponentType.ROTATION, "acceleration", -20, 0, 0);
+  var bodyRoll = anim(AnimationComponentType.ROTATION, "slip", 0, 0, 3);
+  var gaugeNeedle = anim(AnimationComponentType.ROTATION, "load_factor", 0, 0, -90);
+  var antennaSway = anim(AnimationComponentType.ROTATION, "acceleration", -30, 0, 0);
+  var mirrorWobble = anim(AnimationComponentType.ROTATION, "slip", 0, 0, 2);
+  var spoilerFollower = anim(AnimationComponentType.ROTATION, "acceleration", 10, 0, 0);
+
+  var vehicle = new JSONVehicle();
+  vehicle.rendering = new JSONRendering();
+  vehicle.rendering.animatedObjects = List.of(
+    object("Body", bodyPitch, bodyRoll),
+    object("gauge_gforce", gaugeNeedle),
+    object("antenna", antennaSway),
+    object("mirror_l", mirrorWobble),
+    object("spoiler", "Body", spoilerFollower));
+
+  Set<JSONAnimationDefinition> picked = BodyTiltSuppression.classify(vehicle, BodyTiltFilter.DEFAULT_BODY_ROOT_NAMES, new ArrayList<>());
+  assertEquals(2, picked.size());
+  assertTrue(picked.contains(bodyPitch));
+  assertTrue(picked.contains(bodyRoll));
+  assertFalse(picked.contains(gaugeNeedle));
+  assertFalse(picked.contains(antennaSway));
+  assertFalse(picked.contains(mirrorWobble));
+  assertFalse(picked.contains(spoilerFollower));
+ }
+
+ @Test void bodyThatIsAttachedToSomethingElseIsNotARoot() {
+  var attachedPitch = anim(AnimationComponentType.ROTATION, "acceleration", -20, 0, 0);
+  var vehicle = new JSONVehicle();
+  vehicle.rendering = new JSONRendering();
+  vehicle.rendering.animatedObjects = List.of(object("body", "frame", attachedPitch));
+  List<String> report = new ArrayList<>();
+  assertTrue(BodyTiltSuppression.classify(vehicle, BodyTiltFilter.DEFAULT_BODY_ROOT_NAMES, report).isEmpty());
+  assertEquals(List.of("body skipped: applyAfter frame"), report);
+ }
+
+ @Test void configuredRootNamesReplaceTheDefaults() {
+  assertEquals(BodyTiltFilter.DEFAULT_BODY_ROOT_NAMES, BodyTiltFilter.bodyRootNames(null));
+  assertEquals(BodyTiltFilter.DEFAULT_BODY_ROOT_NAMES, BodyTiltFilter.bodyRootNames(" , "));
+  Set<String> names = BodyTiltFilter.bodyRootNames(" Shell, cab ");
+  assertEquals(Set.of("shell", "cab"), names);
+  assertTrue(BodyTiltFilter.isBodyRoot("SHELL", null, names));
+  assertFalse(BodyTiltFilter.isBodyRoot("body", null, names));
+  assertFalse(BodyTiltFilter.isBodyRoot("cab", "shell", names));
+  assertFalse(BodyTiltFilter.isBodyRoot(null, null, names));
  }
 
  @Test void carDefinitionKeepsEverythingButMotionTilt() {
@@ -105,7 +163,7 @@ class BodyTiltFilterTest {
     object("empty"));
 
   List<String> report = new ArrayList<>();
-  Set<JSONAnimationDefinition> picked = BodyTiltSuppression.classify(vehicle, report);
+  Set<JSONAnimationDefinition> picked = BodyTiltSuppression.classify(vehicle, BodyTiltFilter.DEFAULT_BODY_ROOT_NAMES, report);
 
   assertEquals(2, picked.size());
   assertTrue(picked.contains(bodyPitch));
@@ -116,8 +174,8 @@ class BodyTiltFilterTest {
  }
 
  @Test void missingRenderingPicksNothing() {
-  assertTrue(BodyTiltSuppression.classify(new JSONVehicle(), new ArrayList<>()).isEmpty());
-  assertTrue(BodyTiltSuppression.classify(null, null).isEmpty());
+  assertTrue(BodyTiltSuppression.classify(new JSONVehicle(), BodyTiltFilter.DEFAULT_BODY_ROOT_NAMES, new ArrayList<>()).isEmpty());
+  assertTrue(BodyTiltSuppression.classify(null, BodyTiltFilter.DEFAULT_BODY_ROOT_NAMES, null).isEmpty());
  }
 
  /**

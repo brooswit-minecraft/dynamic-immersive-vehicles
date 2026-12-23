@@ -22,6 +22,11 @@ import java.util.Set;
  *
  * <p>An animation is IV body tilt only if all of these hold:
  * <ul>
+ * <li>it belongs to the vehicle's chassis/body root object: a model object whose name is one of
+ *     {@link #DEFAULT_BODY_ROOT_NAMES} (or the names given in {@code -Ddiv.bodyTiltObjects}) and
+ *     that has no {@code applyAfter} of its own. Gauges, antennas and other details keep their own
+ *     motion-driven animations, even with the same variable (review 5027113044 on PR #69), and
+ *     objects attached to the root with {@code applyAfter} still follow its corrected pose;
  * <li>it is a ROTATION (translations, visibility, scaling and the rest are untouched);
  * <li>its axis is mainly horizontal, so it pitches or rolls the object rather than yawing it;
  * <li>its variable is one of IV's own motion variables in {@link #MOTION_VARIABLES}, or a pack
@@ -44,6 +49,29 @@ public final class BodyTiltFilter {
    "lateral_acceleration", "lateral_acceleration_scaled",
    "load_factor", "load_factor_scaled",
    "slip", "slip_degrees");
+
+ /** Model object names treated as the chassis/body root when nothing else is configured. */
+ public static final Set<String> DEFAULT_BODY_ROOT_NAMES = Set.of("body", "chassis");
+
+ /**
+  * Parses {@code -Ddiv.bodyTiltObjects}: a comma-separated list of object names that replaces
+  * {@link #DEFAULT_BODY_ROOT_NAMES}. Blank or unset gives the defaults. Names compare without case.
+  */
+ public static Set<String> bodyRootNames(String configured) {
+  if (configured == null || configured.isBlank()) return DEFAULT_BODY_ROOT_NAMES;
+  Set<String> names = new HashSet<>();
+  for (String name : configured.split(",")) {
+   String trimmed = name.trim().toLowerCase(java.util.Locale.ROOT);
+   if (!trimmed.isEmpty()) names.add(trimmed);
+  }
+  return names.isEmpty() ? DEFAULT_BODY_ROOT_NAMES : Set.copyOf(names);
+ }
+
+ /** True for a chassis/body root: a listed name (any case) with no {@code applyAfter}. */
+ public static boolean isBodyRoot(String objectName, String applyAfter, Set<String> rootNames) {
+  if (objectName == null || applyAfter != null) return false;
+  return rootNames.contains(objectName.toLowerCase(java.util.Locale.ROOT));
+ }
 
  /** IV's prefix for an inverted variable ({@code ComputedVariable.INVERTED_PREFIX}). */
  static final String INVERTED_PREFIX = "!";
@@ -90,7 +118,7 @@ public final class BodyTiltFilter {
   return false;
  }
 
- /** The whole decision for one animation; see the class doc. */
+ /** The decision for one animation of an object already known to be the body root. */
  public static boolean isBodyTilt(boolean isRotation, String variable, double axisX, double axisY, double axisZ,
    Map<String, ? extends Collection<String>> modifierInputs) {
   return isRotation && isPitchOrRollAxis(axisX, axisY, axisZ) && isMotionDerived(variable, modifierInputs);

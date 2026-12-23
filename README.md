@@ -1366,13 +1366,18 @@ DIV vehicle they add a second, jerky tilt on top of a pose that is already physi
 driven Mercedes A/B, review 6472434252).
 
 So on the client, for vehicles DIV is driving, DIV does not draw those motion-derived pitch/roll
-rotations on the vehicle's own model objects. Everything else is drawn as IV draws it: steering,
-doors, lights, gauges, translations, yaw rotations, wheels and other parts, the camera code, and
-every vehicle DIV is not driving. The server never changes, so physics, collision and part
+rotations on the vehicle's chassis/body root: a model object named `body` or `chassis` (any case)
+that has no `applyAfter` of its own. Objects attached to it with `applyAfter` follow its corrected
+pose and keep their own animations. Everything else is drawn as IV draws it: gauges, antennas and
+other details even when they use the same motion variables, steering, doors, lights,
+translations, yaw rotations, wheels and other parts, the camera code, and every vehicle DIV is not
+driving. The server never changes, so physics, collision and part
 positions are untouched. The first time a vehicle type renders, the log has one
 `[DIV body tilt]` line naming which object rotations were dropped (or that none were found).
 
-To get IV's own tilt back on every vehicle, launch with `-Ddiv.keepIvBodyTilt=true`.
+A pack whose chassis object has another name can be covered with
+`-Ddiv.bodyTiltObjects=name1,name2`, which replaces the default `body` and `chassis`. To get IV's
+own tilt back on every vehicle, launch with `-Ddiv.keepIvBodyTilt=true`.
 
 ## Build
 
