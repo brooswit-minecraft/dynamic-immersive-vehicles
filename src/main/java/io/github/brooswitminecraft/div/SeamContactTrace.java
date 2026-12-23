@@ -120,6 +120,7 @@ final class SeamContactTrace {
      w.radius(), w.upperOwned() ? "upperOwned" : "lowerOwned"));
    if (!w.hit()) {
     sb.append(String.format(Locale.ROOT, " MISS rayStart=(%.3f,%.3f,%.3f) loadN=0", w.rayStart().x(), w.rayStart().y(), w.rayStart().z()));
+    appendMissDetail(sb, level, w, up);
     continue;
    }
    sb.append(String.format(Locale.ROOT, " hit=(%.3f,%.3f,%.3f) block=%s face=%s compression=%.3f/%.3f loadN=%.0f driveShare=%.2f",
@@ -157,6 +158,35 @@ final class SeamContactTrace {
    for (String n : near) sb.append(" ").append(n);
   }
   LOGGER.info(sb.toString());
+ }
+
+ /** For a wheel whose suspension ray found nothing: the ray's reach and direction, whether its
+  *  start point already lies inside a collision box (and whose), the real surface straight
+  *  below the start and its gap, and the same cast repeated now, so a log can tell "ground out of
+  *  reach" from "ground in reach but the query skipped it". */
+ private static void appendMissDetail(StringBuilder sb, ServerLevel level, WheelSample w, Vector3d up) {
+  Vec3 start = new Vec3(w.rayStart().x(), w.rayStart().y(), w.rayStart().z());
+  double reach = w.radius() + w.travel();
+  sb.append(String.format(Locale.ROOT, " reach=%.3f rayDir=(%.3f,%.3f,%.3f)", reach, -up.x, -up.y, -up.z));
+  if (!loaded(level, start.x, start.z)) { sb.append(" ground=unloaded"); return; }
+  BlockPos cell = BlockPos.containing(start);
+  boolean inside = false;
+  for (var b : level.getBlockState(cell).getCollisionShape(level, cell).toAabbs()) {
+   double lx = start.x - cell.getX(), ly = start.y - cell.getY(), lz = start.z - cell.getZ();
+   if (lx >= b.minX && lx <= b.maxX && ly >= b.minY && ly <= b.maxY && lz >= b.minZ && lz <= b.maxZ) { inside = true; break; }
+  }
+  sb.append(" startCell=").append(blockName(level, cell)).append(" startInsideCollision=").append(inside);
+  double top = topBelow(level, start.x, start.y + 1.0, start.z);
+  if (Double.isFinite(top)) {
+   BlockPos under = BlockPos.containing(start.x, top - 1e-4, start.z);
+   sb.append(String.format(Locale.ROOT, " surfaceBelowStart=%.3f gap=%.3f block=%s", top, start.y - top, blockName(level, under)));
+  } else sb.append(" surfaceBelowStart=none");
+  Vec3 end = start.add(-up.x * reach, -up.y * reach, -up.z * reach);
+  if (!loaded(level, end.x, end.z)) { sb.append(" recast=unloaded"); return; }
+  var hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+  if (hit.getType() == HitResult.Type.MISS) sb.append(" recast=MISS");
+  else sb.append(String.format(Locale.ROOT, " recast=hit@%.3f inside=%s block=%s", hit.getLocation().distanceTo(start),
+    ((BlockHitResult) hit).isInside(), blockName(level, ((BlockHitResult) hit).getBlockPos())));
  }
 
  private static void appendAhead(StringBuilder sb, ServerLevel level, Vec3 from, Vector3d travel, String label) {
