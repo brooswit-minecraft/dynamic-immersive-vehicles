@@ -178,11 +178,11 @@ public final class MercedesSeamProbe {
  private static int laneMaxZ() { return Z0 + 3 + PLATEAU_BLOCKS; }
 
  private static void requestChunks(ServerLevel level) {
-  // Two chunks of margin: Layered Block Generation smooths chunks as they load at the edge of the
-  // forced area, and Sable then reads neighbour chunks synchronously, which hung the server when
-  // the edge was within a few blocks of a car.
-  int minCx = Math.floorDiv(X0 - LANE_HALF_WIDTH - 2, 16) - 2, maxCx = Math.floorDiv(X0 + LANE_SPACING * lanes.size() + LANE_HALF_WIDTH + 2, 16) + 2;
-  int minCz = Math.floorDiv(laneMinZ() - 2, 16) - 2, maxCz = Math.floorDiv(laneMaxZ() + 2, 16) + 2;
+  // Keep the forced area small: Layered Block Generation 0.4.0 smoothing a newly loaded chunk
+  // makes Sable read a neighbour chunk synchronously, which sometimes hangs the server; more
+  // chunks means more chances (a two-chunk margin made it hang every time).
+  int minCx = Math.floorDiv(X0 - LANE_HALF_WIDTH - 2, 16), maxCx = Math.floorDiv(X0 + LANE_SPACING * (lanes.size() - 1) + LANE_HALF_WIDTH + 2, 16);
+  int minCz = Math.floorDiv(laneMinZ() - 2, 16), maxCz = Math.floorDiv(laneMaxZ() + 2, 16);
   for (int cx = minCx; cx <= maxCx; cx++) for (int cz = minCz; cz <= maxCz; cz++) { level.setChunkForced(cx, cz, true); chunks.add(new long[]{cx, cz}); }
   LOGGER.info(TAG + "requested " + chunks.size() + " chunks for " + lanes.size() + " lanes at floor y=" + FLOOR_Y);
  }
