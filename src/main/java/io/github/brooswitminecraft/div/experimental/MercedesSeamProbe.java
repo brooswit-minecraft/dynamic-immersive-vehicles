@@ -167,13 +167,8 @@ public final class MercedesSeamProbe {
   lanes.add(new Lane("r0.33-taper1.0", "seam_taper", 0.33, 1.0, 0.3, X0 + LANE_SPACING * i++));
   lanes.add(new Lane("r0.25-taper1.0", "seam_taper", 0.25, 1.0, 0.3, X0 + LANE_SPACING * i++));
   lanes.add(new Lane("r0.42-taper1.0", "seam_taper", 0.42, 1.0, 0.3, X0 + LANE_SPACING * i++));
-  lanes.add(new Lane("r0.33-taper1.4", "seam_taperlong", 0.33, 1.4, 0.42, X0 + LANE_SPACING * i++));
-  lanes.add(new Lane("r0.25-taper1.4", "seam_taperlong", 0.25, 1.4, 0.42, X0 + LANE_SPACING * i++));
-  // Live-condition checks: a slow creep onto the seam (1 m/s), and a ramp only three blocks
-  // wide with open ground beside it, which changes the Slanted corner heights at its edges.
-  Lane creepPlain = new Lane("r0.33-plain-creep", "seam_plain", 0.33, 0, 0, X0 + LANE_SPACING * i++); creepPlain.targetSpeed = 1.0; lanes.add(creepPlain);
-  Lane creep = new Lane("r0.33-taper1.0-creep", "seam_taper", 0.33, 1.0, 0.3, X0 + LANE_SPACING * i++); creep.targetSpeed = 1.0; lanes.add(creep);
-  Lane narrow = new Lane("r0.33-taper1.0-narrow", "seam_taper", 0.33, 1.0, 0.3, X0 + LANE_SPACING * i++); narrow.rampHalfWidth = 1; lanes.add(narrow);
+  // The longer-taper, creep and narrow lanes are left out of this run to keep the lane count (and
+  // the newly generated chunks) where it was: 14 lanes hung in terrain smoothing.
   // Crest test (JW, Dec 23): small tyres with the whole collider underside raised, to measure how
   // much centre clearance lets them over the crest; plus medium and large tyres with the biggest
   // lift as controls. Probe only, the real merc230 and #65 are unchanged.
