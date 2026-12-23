@@ -72,6 +72,12 @@ public final class DynamicImmersiveVehicles {
    var overworld = event.getServer().overworld();
    if (overworld != null) io.github.brooswitminecraft.div.experimental.ChassisEndTaperRampProbe.maybeRun(overworld);
   });
+  // Opt-in investigation of PR #65's live seam stall: Mercedes-shaped vehicles on the real
+  // layered-sandstone ramp, with contact logging - see MercedesSeamProbe's own doc.
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+   var overworld = event.getServer().overworld();
+   if (overworld != null) io.github.brooswitminecraft.div.experimental.MercedesSeamProbe.maybeRun(overworld);
+  });
   // Opt-in, CI/isolated-host-only real-vehicle ground-support fixture (review comment 53287) -
   // OFF by default, a strict no-op otherwise. Never touches any real vehicle or world content -
   // see GroundSupportFixtureProbe's own doc.

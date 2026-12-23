@@ -154,6 +154,9 @@ neoForge {
    if (System.getenv('DIV_CHASSIS_END_TAPER_RAMP_PROBE') == 'true') {
     jvmArgument('-Ddiv.experimentalChassisEndTaperRampProbe=true')
    }
+   if (System.getenv('DIV_MERCEDES_SEAM_PROBE') == 'true') {
+    jvmArgument('-Ddiv.experimentalMercedesSeamProbe=true')
+   }
    // Opt-in real-vehicle ground-support fixture (review comment 53287) - also turns on the
    // two-body chassis candidate itself (EXPERIMENTAL_TWO_BODY_CHASSIS), since the whole point of
    // this fixture is exercising stepGround with it actually enabled, not merely present. Also
