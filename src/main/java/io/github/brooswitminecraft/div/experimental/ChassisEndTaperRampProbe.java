@@ -10,6 +10,7 @@ import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.BlockState;
@@ -34,11 +35,11 @@ import org.slf4j.Logger;
  * approached nose-first (forward) and tail-first (reverse); a flat lane; and a three-block wall.
  * The ramp steps are fixed-height vanilla blocks rather than snow layers, because the Layered
  * mods that DIV now requires at runtime rewrite vanilla snow (a 2-layer snow step became a
- * 0.75-tall layered snow cell). Gentle: iron trapdoor 3/16, daylight detector 6/16, smooth stone
- * slab 8/16, stonecutter 9/16, enchanting table 12/16, end portal frame 13/16, chest 14/16, then a
- * full block (risers of 3/16 at most). Steep: iron trapdoor 3/16, smooth stone slab 8/16,
- * enchanting table 12/16, then a full block (risers of 5/16 at most). Both are taller than the
- * Slanted ramp's own risers (about 1.2/16 block at most), so a body that climbs these climbs
+ * 0.75-tall layered snow cell). Gentle: redstone repeater 2/16, iron trapdoor 3/16, unlit campfire
+ * 7/16, smooth stone slab 8/16, stonecutter 9/16, enchanting table 12/16, end portal frame 13/16,
+ * mud 14/16, then a full block (risers of 4/16 at most). Steep: iron trapdoor 3/16, smooth stone
+ * slab 8/16, enchanting table 12/16, then a full block (risers of 5/16 at most). Both are taller
+ * than the Slanted ramp's own risers (about 1.2/16 block at most), so a body that climbs these climbs
  * that. The blocks each lane really got, and their collision tops, are logged as TERRAIN lines.
  *
  * <p>What this does NOT cover: there are no wheels here, so the body slides on its underside -
@@ -167,9 +168,15 @@ public final class ChassisEndTaperRampProbe {
   return true;
  }
 
- /** A closed bottom-half iron trapdoor: a fixed 3/16-block step nobody can open by hand. */
+ /**
+  * A closed bottom-half iron trapdoor: a fixed 3/16-block step nobody can open by hand. Never
+  * placed next to a power source, which would open it (a daylight detector did, in an earlier run).
+  */
  private static final BlockState LOW_STEP = Blocks.IRON_TRAPDOOR.defaultBlockState()
    .setValue(TrapDoorBlock.HALF, Half.BOTTOM).setValue(TrapDoorBlock.OPEN, false);
+ /** An unlit campfire: a fixed 7/16-block step that neither burns nor changes shape. */
+ private static final BlockState UNLIT_CAMPFIRE = Blocks.CAMPFIRE.defaultBlockState()
+   .setValue(CampfireBlock.LIT, false);
 
  private static void buildLane(ServerLevel level, Lane lane) {
   BlockState stone = Blocks.STONE.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
@@ -184,10 +191,10 @@ public final class ChassisEndTaperRampProbe {
   }
   // Block index k along the lane: k = 0 is the block whose near face is obstacleZ.
   BlockState[] steps = switch (lane.terrain) {
-   case GENTLE -> new BlockState[]{LOW_STEP, Blocks.DAYLIGHT_DETECTOR.defaultBlockState(),
-     Blocks.SMOOTH_STONE_SLAB.defaultBlockState(), Blocks.STONECUTTER.defaultBlockState(),
-     Blocks.ENCHANTING_TABLE.defaultBlockState(), Blocks.END_PORTAL_FRAME.defaultBlockState(),
-     Blocks.CHEST.defaultBlockState()};
+   case GENTLE -> new BlockState[]{Blocks.REPEATER.defaultBlockState(), LOW_STEP,
+     UNLIT_CAMPFIRE, Blocks.SMOOTH_STONE_SLAB.defaultBlockState(),
+     Blocks.STONECUTTER.defaultBlockState(), Blocks.ENCHANTING_TABLE.defaultBlockState(),
+     Blocks.END_PORTAL_FRAME.defaultBlockState(), Blocks.MUD.defaultBlockState()};
    case STEEP -> new BlockState[]{LOW_STEP, Blocks.SMOOTH_STONE_SLAB.defaultBlockState(),
      Blocks.ENCHANTING_TABLE.defaultBlockState()};
    default -> new BlockState[0];
