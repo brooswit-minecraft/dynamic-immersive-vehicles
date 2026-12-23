@@ -35,4 +35,6 @@ jobs:
         run: gradle --no-daemon --stacktrace test --tests 'io.github.brooswitminecraft.div.FixedSeamShapeQueryTest'
       - name: Print the result
         if: always()
-        run: cat build/fixed-seam-shape-query.txt || true
+        run: |
+          find . -name fixed-seam-shape-query.txt -exec cat {} \; || true
+          grep -h -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*"' build/test-results/test/TEST-*FixedSeam*.xml || true
