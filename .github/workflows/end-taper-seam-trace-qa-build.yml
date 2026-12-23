@@ -33,8 +33,7 @@ jobs:
           changed=$(git diff --name-only "$TAPER_SOURCE_SHA" HEAD)
           echo "Files changed since $TAPER_SOURCE_SHA:"
           echo "$changed"
-          expected=$(printf '%s
-' .github/workflows/end-taper-seam-trace-qa-build.yml src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java src/main/java/io/github/brooswitminecraft/div/SeamContactTrace.java)
+          expected=$(printf '%s\n' .github/workflows/end-taper-seam-trace-qa-build.yml src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java src/main/java/io/github/brooswitminecraft/div/SeamContactTrace.java)
           if [ "$changed" != "$expected" ]; then
             echo "This branch must differ from $TAPER_SOURCE_SHA only by this workflow and the seam trace." >&2
             exit 1
