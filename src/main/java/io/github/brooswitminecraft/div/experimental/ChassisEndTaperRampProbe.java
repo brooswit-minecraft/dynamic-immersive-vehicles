@@ -10,7 +10,8 @@ import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -29,11 +30,16 @@ import org.slf4j.Logger;
  * a disposable stone-floored test area. Every lane gets the same drive: a capped per-tick push
  * toward {@value #TARGET_SPEED} m/s along the lane, on the reference (lower) body.
  *
- * <p>Lanes, each run once with the plain box and once tapered: a gentle ramp (snow layers 2..8
- * then a full block: 1/8-block risers), a steep ramp (layers 3, 5, 7, then a full block: 1/4-block
- * risers), each approached nose-first (forward) and tail-first (reverse); a flat lane; and a
- * three-block wall. The ramps' risers are taller than the Slanted ramp's own (about 1.2/16 block
- * at most), so a body that climbs these climbs that.
+ * <p>Lanes, each run once with the plain box and once tapered: a gentle ramp and a steep ramp, each
+ * approached nose-first (forward) and tail-first (reverse); a flat lane; and a three-block wall.
+ * The ramp steps are fixed-height vanilla blocks rather than snow layers, because the Layered
+ * mods that DIV now requires at runtime rewrite vanilla snow (a 2-layer snow step became a
+ * 0.75-tall layered snow cell). Gentle: iron trapdoor 3/16, daylight detector 6/16, smooth stone
+ * slab 8/16, stonecutter 9/16, enchanting table 12/16, end portal frame 13/16, chest 14/16, then a
+ * full block (risers of 3/16 at most). Steep: iron trapdoor 3/16, smooth stone slab 8/16,
+ * enchanting table 12/16, then a full block (risers of 5/16 at most). Both are taller than the
+ * Slanted ramp's own risers (about 1.2/16 block at most), so a body that climbs these climbs
+ * that. The blocks each lane really got, and their collision tops, are logged as TERRAIN lines.
  *
  * <p>What this does NOT cover: there are no wheels here, so the body slides on its underside -
  * the worst case for the collider, but not a drive of the real Mercedes. Whether the real car on
@@ -114,6 +120,7 @@ public final class ChassisEndTaperRampProbe {
     case SETTLE -> {
      if (ticksInPhase >= SETTLE_TICKS) {
       for (Lane lane : lanes) { lane.reference().updatePose(); lane.start = new Vector3d(lane.reference().getPose().position()); }
+      for (Lane lane : lanes) dumpTerrain(level, lane, "beforeDrive");
       LOGGER.info(TAG + "driving every lane toward " + TARGET_SPEED + " m/s, push capped at " + MAX_IMPULSE_PER_TICK + " N*s per tick");
       next(Phase.DRIVE);
      }
@@ -121,7 +128,7 @@ public final class ChassisEndTaperRampProbe {
     case DRIVE -> {
      for (Lane lane : lanes) driveAndMeasure(lane);
      if (ticksInPhase % 40 == 0) for (Lane lane : lanes) logLane("tick=" + ticksInPhase, lane);
-     if (ticksInPhase >= DRIVE_TICKS) { summarize(); cleanup(level); next(Phase.DONE); }
+     if (ticksInPhase >= DRIVE_TICKS) { for (Lane lane : lanes) dumpTerrain(level, lane, "afterDrive"); summarize(); cleanup(level); next(Phase.DONE); }
     }
     case DONE -> {}
    }
@@ -160,6 +167,10 @@ public final class ChassisEndTaperRampProbe {
   return true;
  }
 
+ /** A closed bottom-half iron trapdoor: a fixed 3/16-block step nobody can open by hand. */
+ private static final BlockState LOW_STEP = Blocks.IRON_TRAPDOOR.defaultBlockState()
+   .setValue(TrapDoorBlock.HALF, Half.BOTTOM).setValue(TrapDoorBlock.OPEN, false);
+
  private static void buildLane(ServerLevel level, Lane lane) {
   BlockState stone = Blocks.STONE.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
   for (int dx = -LANE_HALF_WIDTH; dx <= LANE_HALF_WIDTH; dx++) {
@@ -172,10 +183,14 @@ public final class ChassisEndTaperRampProbe {
    }
   }
   // Block index k along the lane: k = 0 is the block whose near face is obstacleZ.
-  int[] layers = switch (lane.terrain) {
-   case GENTLE -> new int[]{2, 3, 4, 5, 6, 7, 8};
-   case STEEP -> new int[]{3, 5, 7};
-   default -> new int[0];
+  BlockState[] steps = switch (lane.terrain) {
+   case GENTLE -> new BlockState[]{LOW_STEP, Blocks.DAYLIGHT_DETECTOR.defaultBlockState(),
+     Blocks.SMOOTH_STONE_SLAB.defaultBlockState(), Blocks.STONECUTTER.defaultBlockState(),
+     Blocks.ENCHANTING_TABLE.defaultBlockState(), Blocks.END_PORTAL_FRAME.defaultBlockState(),
+     Blocks.CHEST.defaultBlockState()};
+   case STEEP -> new BlockState[]{LOW_STEP, Blocks.SMOOTH_STONE_SLAB.defaultBlockState(),
+     Blocks.ENCHANTING_TABLE.defaultBlockState()};
+   default -> new BlockState[0];
   };
   for (int k = 0; k < LANE_HALF_LENGTH; k++) {
    int z = blockZ(lane, k);
@@ -183,13 +198,30 @@ public final class ChassisEndTaperRampProbe {
    for (int dx = -LANE_HALF_WIDTH; dx <= LANE_HALF_WIDTH; dx++) {
     BlockPos pos = new BlockPos(lane.x + dx, FLOOR_Y + 1, z);
     switch (lane.terrain) {
-     case GENTLE, STEEP -> level.setBlock(pos, k < layers.length
-       ? Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, layers[k]) : stone, 3);
+     case GENTLE, STEEP -> level.setBlock(pos, k < steps.length ? steps[k] : stone, 3);
      case WALL -> { if (k == 0) for (int dy = 0; dy < 3; dy++) level.setBlock(pos.above(dy), stone, 3); }
      case FLAT -> {}
     }
    }
   }
+ }
+
+ /** Logs what each ramp lane's step blocks really are and their collision tops. */
+ private static void dumpTerrain(ServerLevel level, Lane lane, String when) {
+  if (lane.terrain != Terrain.GENTLE && lane.terrain != Terrain.STEEP) return;
+  StringBuilder sb = new StringBuilder(TAG + "TERRAIN " + when + " lane=" + lane.name);
+  for (int k = -1; k < 9; k++) {
+   for (int dy = 0; dy <= 1; dy++) {
+    BlockPos pos = new BlockPos(lane.x, FLOOR_Y + 1 + dy, blockZ(lane, k));
+    BlockState st = level.getBlockState(pos);
+    if (dy == 1 && st.isAir()) continue;
+    var shape = st.getCollisionShape(level, pos);
+    sb.append(" | k=").append(k).append(dy == 1 ? "+1" : "").append(' ').append(st)
+      .append(" colTop=").append(shape.isEmpty() ? "empty" : String.format(Locale.ROOT, "%.4f", shape.max(net.minecraft.core.Direction.Axis.Y)))
+      .append(" boxes=").append(shape.toAabbs().size());
+   }
+  }
+  LOGGER.info(sb.toString());
  }
 
  /** World z of the block at index k ahead of the body along the lane's direction. */
