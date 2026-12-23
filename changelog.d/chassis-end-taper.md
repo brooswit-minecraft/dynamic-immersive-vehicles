@@ -1,4 +1,4 @@
-release: with-next
+release: experimental
 gameplay: checked
 evidence: one Mercedes climbed a layered ramp forward and backward on medium wheels, and forward on small wheels with the raised underside. Low speed and small wheels in reverse are not covered (https://github.com/brooswit-minecraft/dynamic-immersive-vehicles/pull/65#pullrequestreview-6480428489)
 

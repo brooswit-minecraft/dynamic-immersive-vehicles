@@ -6,6 +6,7 @@ pull requests) and ci.yml's `changelog` job. The rules are in changelog.d/README
 Standard library only.
 
   check     PR rule: a change to what ships needs a changelog.d entry
+  pick      find the newest commit on main that passed CI, whichever run got here first
   plan      decide whether a commit gets a prerelease, and which version
   assemble  audit the built jar, write the checksum, manifest and release notes
   publish   create the GitHub prerelease once, or verify the one that already exists
@@ -19,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -317,6 +319,32 @@ class GitHub:
         return self.call("GET", f"/releases/tags/{tag}", missing_ok=True)
 
 
+def pick(github, main, trigger, trigger_run):
+    """The newest commit on main that CI passed on, and that CI run.
+
+    GitHub keeps one waiting run per concurrency group and CI can finish out of commit order, so the
+    run that gets to publish may have been started by an older commit. Whichever survives releases
+    the newest tested commit; one still being tested starts its own run when it passes."""
+    page = github.call("GET", "/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100")
+    green = {run["head_sha"]: run["html_url"] for run in reversed(page["workflow_runs"])
+             if run["conclusion"] == "success" and run["event"] == "push" and run["head_branch"] == "main"}
+    green.setdefault(trigger, trigger_run)
+    for sha in lines(git("rev-list", "--first-parent", main)):
+        if sha in green:
+            return sha, green[sha]
+    raise Stop(f"no commit on {main} has passed CI")
+
+
+def check_assets(tag, assets, expected):
+    """Exactly the files that were built, byte for byte. A digest GitHub doesn't give is a failure."""
+    found = {a["name"]: a for a in assets}
+    if sorted(found) != sorted(expected):
+        raise Stop(f"{tag} has the wrong files: {sorted(found)}")
+    for name, sha256 in expected.items():
+        if found[name]["state"] != "uploaded" or found[name].get("digest") != f"sha256:{sha256}":
+            raise Stop(f"{tag}: {name} on GitHub isn't confirmed to match the file that was built")
+
+
 def verify_published(github, tag, commit, expected=None):
     release = github.published(tag)
     if release is None:
@@ -332,9 +360,8 @@ def verify_published(github, tag, commit, expected=None):
         raise Stop(f"{tag} is published with the wrong files: {sorted(assets)}. Nothing was changed")
     if not release["prerelease"]:
         raise Stop(f"{tag} isn't marked as a prerelease")
-    for name, sha256 in (expected or {}).items():
-        if assets[name].get("digest") != f"sha256:{sha256}":
-            raise Stop(f"{tag}: {name} on GitHub doesn't match the file that was built")
+    if expected:
+        check_assets(tag, release["assets"], expected)
     return release
 
 
@@ -358,10 +385,16 @@ def publish(github, plan, out):
         "name": f"{tag}: experimental, gameplay {label}", "body": (out / "notes.md").read_text()})
     upload = draft["upload_url"].split("{")[0]
     for file in files:
-        asset = github.call("POST", f"{upload}?name={urllib.parse.quote(file.name)}", file.read_bytes(),
-                            "application/octet-stream")
-        if asset.get("digest") not in (None, f"sha256:{expected[file.name]}"):
-            raise Stop(f"{file.name} arrived damaged; {tag} stays an unpublished draft")
+        github.call("POST", f"{upload}?name={urllib.parse.quote(file.name)}", file.read_bytes(),
+                    "application/octet-stream")
+    # Read the draft back and compare every file before anyone can see it. GitHub may need a moment to
+    # work out a digest; if one never comes, the release stays a draft and the run fails.
+    for attempt in range(5):
+        assets = github.call("GET", f"/releases/{draft['id']}")["assets"]
+        if all(a["state"] == "uploaded" and a.get("digest") for a in assets):
+            break
+        time.sleep(3)
+    check_assets(f"the draft for {tag}", assets, expected)
     github.call("PATCH", f"/releases/{draft['id']}", {"draft": False, "prerelease": True, "make_latest": "false"})
     return verify_published(github, tag, commit, expected)
 
@@ -381,6 +414,10 @@ def main(argv=None):
     sub = commands.add_parser("check")
     sub.add_argument("--base", required=True)
     sub.add_argument("--head", default="HEAD")
+    sub = commands.add_parser("pick")
+    sub.add_argument("--main", default="origin/main")
+    sub.add_argument("--trigger", required=True, help="the commit whose CI run started this")
+    sub.add_argument("--trigger-run", required=True)
     sub = commands.add_parser("plan")
     sub.add_argument("--commit", default="HEAD")
     sub.add_argument("--require-on", help="fail unless the commit is on this branch")
@@ -397,9 +434,21 @@ def main(argv=None):
     args = parser.parse_args(argv)
     repo = os.environ.get("GITHUB_REPOSITORY", "brooswit-minecraft/dynamic-immersive-vehicles")
 
+    def connect():
+        return GitHub(repo, os.environ["GH_TOKEN"], os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+
+    def output(**values):
+        if path := os.environ.get("GITHUB_OUTPUT"):
+            with open(path, "a") as file:
+                file.writelines(f"{key}={value}\n" for key, value in values.items())
+
     if args.command == "check":
         ships, entries = check_pull_request(args.base, args.head)
         report(f"Changes what ships: {'yes' if ships else 'no'}. Changelog entries: {', '.join(entries) or 'none'}.")
+    elif args.command == "pick":
+        commit, ci_run = pick(connect(), args.main, args.trigger, args.trigger_run)
+        report(f"Newest commit on main that passed CI: {commit} ({ci_run}).")
+        output(commit=commit, ci_run=ci_run)
     elif args.command == "plan":
         if args.require_on and subprocess.run(
                 ["git", "merge-base", "--is-ancestor", args.commit, args.require_on]).returncode:
@@ -409,16 +458,14 @@ def main(argv=None):
         report(f"Prerelease plan for {plan['commit'][:7]}: {plan['action']} {version} ({plan['reason']}).")
         if args.out:
             args.out.write_text(json.dumps(plan, indent=2) + "\n")
-        if output := os.environ.get("GITHUB_OUTPUT"):
-            with open(output, "a") as file:
-                file.write(f"action={plan['action']}\nversion={version}\n")
+        output(action=plan["action"], version=version)
     elif args.command == "assemble":
         plan = json.loads(args.plan.read_text())
         assemble(plan, args.build, args.out, args.ci_run, repo)
         report((args.out / "notes.md").read_text())
     else:
         plan = json.loads(args.plan.read_text())
-        github = GitHub(repo, os.environ["GH_TOKEN"], os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+        github = connect()
         if plan["action"] == "verify":
             release = verify_published(github, plan["tag"], plan["commit"])
             report(f"Already released, nothing to do: {release['html_url']}")

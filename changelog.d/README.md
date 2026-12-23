@@ -50,8 +50,10 @@ release says `release: experimental`, and something that ships really changed si
 
 - Rerunning CI on a released commit checks that release and changes nothing. An older commit that is
   already part of a later release is skipped.
-- When several merges land together, only the newest one that passed CI is released, with all entries.
-- The release is a draft until every file is uploaded, so a failed run publishes nothing. Rerunning
+- When several merges land together, whichever run gets to publish releases the newest commit on `main`
+  that passed CI, with all entries, even if an older commit started that run. A commit that is still
+  being tested, or that failed, is never released.
+- The release is a draft until every file is uploaded and GitHub's own SHA-256 of it matches, so a failed run publishes nothing. Rerunning
   it replaces its own draft; a draft or tag made by hand is never touched, and the run fails instead.
 - A published release is never overwritten or deleted.
 

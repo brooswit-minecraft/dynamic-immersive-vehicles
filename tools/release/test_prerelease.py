@@ -8,7 +8,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import threading
@@ -184,6 +183,8 @@ class FakeGitHub(BaseHTTPRequestHandler):
         if path.startswith("/releases/tags/"):
             found = [r for r in hub.releases if not r["draft"] and r["tag_name"] == path.rsplit("/", 1)[1]]
             return self.answer(200, found[0]) if found else self.answer(404)
+        if path == "/actions/workflows/ci.yml/runs":
+            return self.answer(200, {"workflow_runs": hub.ci_runs})
         if path == "/releases" and self.command == "GET":
             return self.answer(200, hub.releases if parse_qs(url.query)["page"] == ["1"] else [])
         if path == "/releases":
@@ -196,9 +197,15 @@ class FakeGitHub(BaseHTTPRequestHandler):
             if hub.fail_upload:
                 return self.answer(502)
             asset = {"name": parse_qs(url.query)["name"][0], "state": "uploaded",
-                     "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
+                     "digest": "sha256:" + hashlib.sha256(raw).hexdigest(), **hub.asset_fault}
             release["assets"].append(asset)
             return self.answer(201, asset)
+        if self.command == "GET":
+            hub.reads += 1
+            if hub.reads == hub.digest_after:
+                for asset in release["assets"]:
+                    asset["digest"] = "sha256:" + hub.digests[asset["name"]]
+            return self.answer(200, release)
         if self.command == "DELETE":
             hub.releases.remove(release)
             return self.answer(204)
@@ -215,6 +222,8 @@ class PublishTest(Repo):
         self.hub = ThreadingHTTPServer(("127.0.0.1", 0), FakeGitHub)
         self.hub.url = f"http://127.0.0.1:{self.hub.server_port}"
         self.hub.tags, self.hub.releases, self.hub.writes, self.hub.fail_upload = {}, [], [], False
+        self.hub.ci_runs, self.hub.asset_fault = [], {}
+        self.hub.reads, self.hub.digest_after, self.hub.digests = 0, None, {}
         threading.Thread(target=self.hub.serve_forever, daemon=True).start()
         self.addCleanup(self.hub.server_close)
         self.addCleanup(self.hub.shutdown)
@@ -297,6 +306,64 @@ class PublishTest(Repo):
         self.assertEqual(1, len(self.hub.releases))
         self.assertEqual(4, len(self.hub.releases[0]["assets"]))
 
+    def test_draft_with_an_unconfirmed_or_wrong_file_is_never_made_public(self):
+        self.change()
+        self.prepare()
+        for fault in ({"digest": None}, {"digest": "sha256:" + "0" * 64}, {"state": "starter"}, {"name": "other"}):
+            self.hub.asset_fault = fault
+            with self.subTest(fault), mock.patch("time.sleep"), self.assertRaises(p.Stop):
+                self.publish()
+            self.assertEqual({}, self.hub.tags)
+            self.assertNotIn("PATCH", [method for method, _ in self.hub.writes])
+            self.assertEqual([True], [r["draft"] for r in self.hub.releases])
+
+    def test_digest_that_arrives_late_is_waited_for(self):
+        self.change()
+        self.prepare()
+        self.hub.asset_fault = {"digest": None}
+        self.hub.digest_after = 3
+        self.hub.digests = {f.name: p.digest(f) for f in (self.out / "assets").iterdir()}
+        with mock.patch("time.sleep") as sleep:
+            self.publish()
+        self.assertEqual(2, sleep.call_count)
+        self.assertFalse(self.hub.releases[0]["draft"])
+
+    def pick(self, trigger):
+        output = self.dir / ".git" / "output"
+        output.write_text("")
+        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}):
+            self.run_tool("pick", "--main", "main", "--trigger", trigger, "--trigger-run", "https://ci/trigger")
+        return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def ci(self, sha, conclusion="success", event="push", branch="main"):
+        # Newest run first, like GitHub.
+        self.hub.ci_runs.insert(0, {"head_sha": sha, "conclusion": conclusion, "event": event, "head_branch": branch,
+                                    "html_url": f"https://ci/{sha}"})
+
+    def test_older_run_that_replaced_a_waiting_newer_one_releases_the_newer_commit(self):
+        # Both passed; the newer commit's CI finished first, then the older one's run took its place.
+        older, newer = self.change("one"), self.change("two")
+        self.ci(newer)
+        self.ci(older)
+        picked = self.pick(older)
+        self.assertEqual({"commit": newer, "ci_run": f"https://ci/{newer}"}, picked)
+        self.run_tool("plan", "--commit", picked["commit"], "--out", str(self.plan_file))
+        plan = json.loads(self.plan_file.read_text())
+        self.assertEqual(("publish", newer, 2), (plan["action"], plan["commit"], len(plan["entries"])))
+
+    def test_untested_or_failed_tip_is_never_picked(self):
+        good, red, untested = self.change("one"), self.change("two"), self.change("three")
+        self.ci(good)
+        self.ci(red, "failure")
+        self.ci(untested, None)
+        self.ci(untested, event="pull_request")
+        self.assertEqual(good, self.pick(good)["commit"])
+
+    def test_trigger_counts_even_if_the_run_list_lags(self):
+        older, newer = self.change("one"), self.change("two")
+        self.ci(older)
+        self.assertEqual({"commit": newer, "ci_run": "https://ci/trigger"}, self.pick(newer))
+
     def test_hand_made_draft_is_never_touched(self):
         self.change()
         self.prepare()
@@ -348,7 +415,9 @@ class WorkflowTest(unittest.TestCase):
         for guard in ("conclusion == 'success'", "event == 'push'", "head_branch == 'main'", "--require-on origin/main",
                       "cancel-in-progress: false", "persist-credentials: false"):
             self.assertIn(guard, text)
-        self.assertEqual(1, len(re.findall(r"github\.token", text)))
+        # The token goes to picking and publishing, never to the Gradle build.
+        with_token = [step.split("\n")[0] for step in text.split("- name: ") if "github.token" in step]
+        self.assertEqual(["Pick the newest commit on main that passed CI", "Publish or verify the prerelease"], with_token)
         self.assertNotRegex(text, r"secrets\.|workflow_dispatch:")
 
 
