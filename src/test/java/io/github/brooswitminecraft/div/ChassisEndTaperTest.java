@@ -187,7 +187,8 @@ class ChassisEndTaperTest {
  }
 
  @Test void zeroUndersideRaiseIsExactlyTheOldPlan() {
-  var old = mercPlan(), zero = raisedPlan(0);
+  var old = mercPlan();
+  var zero = raisedPlan(0);
   assertEquals(old.centralHalfExtents(), zero.centralHalfExtents());
   assertEquals(old.front().localCenter(), zero.front().localCenter());
   assertEquals(old.front().halfExtents(), zero.front().halfExtents());
