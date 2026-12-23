@@ -1,0 +1,77 @@
+name: End taper seam trace QA build
+
+# Disposable QA jar to find what still stops the real Mercedes at the sandstone ramp's lower
+# seam. It runs on pushes to this QA branch and nowhere else; this branch is never merged.
+# The jar's code is PR #65 head 4834464dc8c847e8ee1a3f5126c1ab5eed571dc2 plus ONLY the
+# QA seam trace (SeamContactTrace.java and its call in PhysicsBridge.java, which logs
+# "[DIV seamTrace]" lines and changes no forces); the job below proves that with a diff.
+# The trace is on by default (-Ddiv.seamTrace=false turns it off). It is not a release:
+# nothing is tagged or published. The taper is off unless a vehicle sets
+# chassisEndTaperLength (plus a rise) in config/dynamic-immersive-vehicles.json.
+on:
+  push:
+    branches: [div/end-taper-seam-trace-qa]
+
+permissions:
+  contents: read
+
+env:
+  TAPER_SOURCE_SHA: 4834464dc8c847e8ee1a3f5126c1ab5eed571dc2
+
+jobs:
+  qa-jar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Prove the jar code matches PR #65's head
+        run: |
+          changed=$(git diff --name-only "$TAPER_SOURCE_SHA" HEAD)
+          echo "Files changed since $TAPER_SOURCE_SHA:"
+          echo "$changed"
+          expected=$(printf '%s
+' .github/workflows/end-taper-seam-trace-qa-build.yml src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java src/main/java/io/github/brooswitminecraft/div/SeamContactTrace.java)
+          if [ "$changed" != "$expected" ]; then
+            echo "This branch must differ from $TAPER_SOURCE_SHA only by this workflow and the seam trace." >&2
+            exit 1
+          fi
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.8'
+
+      - name: Compile, test, and package
+        run: gradle --no-daemon --stacktrace clean build
+
+      - name: Record the commits and jar checksum
+        run: |
+          {
+            echo "taper source (PR #65 head): $TAPER_SOURCE_SHA"
+            echo "QA branch commit: ${{ github.sha }}"
+            echo "adds: QA-only seam trace ([DIV seamTrace] log lines, on by default)"
+          } > build/QA_COMMIT.txt
+          cat build/QA_COMMIT.txt
+          cd build
+          sha256sum libs/*.jar | tee artifact-checksums.txt
+
+      - name: Upload QA jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: div-end-taper-seam-trace-qa-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            build/libs/*.jar
+            build/artifact-checksums.txt
+            build/QA_COMMIT.txt
