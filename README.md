@@ -19,7 +19,7 @@ DIV refuses to load unless all of these are installed, on both client and server
 | Sable | `sable` | 2.0.x (`[2.0.5,2.1)`) | |
 | Sable Companion | `sablecompanion` | 1.6.x (`[1.6.0,1.7)`) | |
 | Layered Block Generation | `smoothslopes` | 0.4.0 or newer | [layered-block-generation](https://github.com/brooswit-minecraft/layered-block-generation) releases. |
-| Layered Block Slopes | pending | pending | The thin add-on from [layered-block-slopes](https://github.com/brooswit-minecraft/layered-block-slopes). Its loader ID and first usable version are added here, in `neoforge.mods.toml` and in `gradle.properties` once it has a release. Until then DIV must not be merged with this requirement or released. |
+| Layered Block Slopes | `layeredblockslopes` | 0.1.0 or newer | The thin add-on from [layered-block-slopes](https://github.com/brooswit-minecraft/layered-block-slopes) releases. It requires Layered Blocks 0.8.0 or newer. |
 
 Layered Blocks (loader ID `layeredslopes`, from
 [layered-blocks](https://github.com/brooswit-minecraft/layered-blocks)) is
@@ -1372,7 +1372,7 @@ CI uses Java 21 and Gradle 8.8 and is split across three workflows
   checks every required runtime mod pin is filled in, downloads it fresh from
   its repo with the pinned sha512, and checks DIV's `neoforge.mods.toml`
   still requires Immersive Vehicles and each directly required mod; it fails
-  while the Layered Block Slopes add-on pin is pending. `missing-required-mod`
+  if any pin is set back to pending. `missing-required-mod`
   boots the server once per required mod with that mod left out
   (`-PdivOmitRequiredMod=<loader ID>`) and passes only if NeoForge refuses to
   start with a message naming it.

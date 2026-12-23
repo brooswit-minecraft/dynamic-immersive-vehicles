@@ -39,8 +39,8 @@ repositories {
 // runtimeOnly: never compiled against, never bundled into DIV's jar (the plain `jar` task below
 // still zips only this project's classes/resources). Each one is a GitHub release asset from the
 // canonical repo path, pinned in gradle.properties and checked against its sha512 before use.
-// An entry whose pins are still PENDING (the Slopes add-on, until its first usable release) is
-// skipped here; CI's required-dependency-pins job and release.yml fail while it is.
+// An entry whose pins are PENDING is skipped here; CI's required-dependency-pins job and
+// release.yml fail while any is.
 //
 // -PdivOmitRequiredMod=<loader ID> leaves exactly one required mod off the runtime classpath so
 // CI can check NeoForge refuses to boot with a clear message naming it. Never set for an

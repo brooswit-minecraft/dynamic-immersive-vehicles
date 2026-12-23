@@ -61,7 +61,7 @@ jobs:
 
       - name: Check required runtime mod pins
         # DIV must never be released requiring a mod that has no pinned, downloadable release
-        # (John, Dec 20 2026). Fails while the Layered Block Slopes add-on pins are PENDING.
+        # (John, Dec 20 2026). Fails if any required pin is PENDING or no longer matches its release.
         run: bash tools/ci/required-dependency-pins.sh
 
       - name: Compile, test, and package

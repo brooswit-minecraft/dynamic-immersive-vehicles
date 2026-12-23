@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Required runtime mod pins check (John, Dec 20 2026). Run from the repository root.
 #
-# Fails while any required pin in gradle.properties is still PENDING (the Layered Block Slopes
-# add-on until its first usable release), so a PR that would make DIV require an unsatisfiable
+# Fails while any required pin in gradle.properties is PENDING, so a PR that would make DIV require an unsatisfiable
 # dependency cannot pass CI. For every pin that is filled in, it downloads the release asset
 # fresh from its canonical (post-rename) GitHub repo path with no cache, checks its sha512, checks
 # the jar's own neoforge.mods.toml declares the expected loader ID and version, and checks that

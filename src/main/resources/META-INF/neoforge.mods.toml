@@ -47,8 +47,13 @@ type="required"
 versionRange="[0.4.0,)"
 ordering="NONE"
 side="BOTH"
-# Layered Block Slopes add-on: PENDING. Its required entry is added here, with its real loader ID
-# and first usable version, in the same change that fills in layeredblockslopes_* in
-# gradle.properties (CI's required-dependency-pins job checks the two agree).
+# Layered Block Slopes add-on: loader ID layeredblockslopes, first release 0.1.0 (pinned as
+# layeredblockslopes_* in gradle.properties; CI's required-dependency-pins job checks the two agree).
+[[dependencies.dynamicimmersivevehicles]]
+modId="layeredblockslopes"
+type="required"
+versionRange="[0.1.0,)"
+ordering="NONE"
+side="BOTH"
 [[mixins]]
 config="div.mixins.json"

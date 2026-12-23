@@ -135,8 +135,7 @@ jobs:
             server.log
             run/logs/**
 
-  # Required runtime mod pins (John, Dec 20 2026): fails while any required pin is still PENDING
-  # (the Layered Block Slopes add-on until its first usable release), and checks each filled-in
+  # Required runtime mod pins (John, Dec 20 2026): fails if any required pin is PENDING, and checks each filled-in
   # pin downloads fresh from its canonical repo path with the pinned sha512, declares the expected
   # loader ID/version, does not depend on DIV, and has a required entry in DIV's mods.toml. Also
   # checks the existing Immersive Vehicles (mts) requirement is still there.
@@ -153,8 +152,8 @@ jobs:
   # Missing required mod check (John, Dec 20 2026): boots the headless dev server once per
   # required mod with exactly that mod left off the runtime classpath, and passes only if NeoForge
   # refuses to start with a clear message naming it. Layered Blocks is not declared by DIV itself,
-  # so its row checks the message from Layered Block Generation, which requires it. The Layered
-  # Block Slopes add-on gets its own row in the same change that pins its first usable release.
+  # so its row checks the message from Layered Block Generation, which requires it (the Slopes
+  # add-on requires it too).
   missing-required-mod:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -165,6 +164,8 @@ jobs:
           - omit: mts
             requirer: dynamicimmersivevehicles
           - omit: smoothslopes
+            requirer: dynamicimmersivevehicles
+          - omit: layeredblockslopes
             requirer: dynamicimmersivevehicles
           - omit: layeredslopes
             requirer: smoothslopes
