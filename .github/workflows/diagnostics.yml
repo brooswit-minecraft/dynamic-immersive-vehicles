@@ -432,9 +432,9 @@ jobs:
               "divtest:seam_plain": {"massKg": 1200.0},
               "divtest:seam_taper": {"massKg": 1200.0, "chassisEndTaperLength": 1.0, "chassisEndTaperFrontRise": 0.3, "chassisEndTaperRearRise": 0.3},
               "divtest:seam_taperlong": {"massKg": 1200.0, "chassisEndTaperLength": 1.4, "chassisEndTaperFrontRise": 0.42, "chassisEndTaperRearRise": 0.42},
-              "divtest:seam_taper_lift6": {"massKg": 1200.0, "chassisEndTaperLength": 1.0, "chassisEndTaperFrontRise": 0.3, "chassisEndTaperRearRise": 0.3},
-              "divtest:seam_taper_lift12": {"massKg": 1200.0, "chassisEndTaperLength": 1.0, "chassisEndTaperFrontRise": 0.3, "chassisEndTaperRearRise": 0.3},
-              "divtest:seam_taper_lift18": {"massKg": 1200.0, "chassisEndTaperLength": 1.0, "chassisEndTaperFrontRise": 0.3, "chassisEndTaperRearRise": 0.3}
+              "divtest:seam_taper_raise6": {"massKg": 1200.0, "chassisEndTaperLength": 1.0, "chassisEndTaperFrontRise": 0.3, "chassisEndTaperRearRise": 0.3, "chassisEndTaperUndersideRaise": 0.06},
+              "divtest:seam_taper_raise12": {"massKg": 1200.0, "chassisEndTaperLength": 1.0, "chassisEndTaperFrontRise": 0.3, "chassisEndTaperRearRise": 0.3, "chassisEndTaperUndersideRaise": 0.12},
+              "divtest:seam_taper_raise18": {"massKg": 1200.0, "chassisEndTaperLength": 1.0, "chassisEndTaperFrontRise": 0.3, "chassisEndTaperRearRise": 0.3, "chassisEndTaperUndersideRaise": 0.18}
             }
           }
           EOF

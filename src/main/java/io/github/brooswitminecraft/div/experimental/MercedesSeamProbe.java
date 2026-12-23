@@ -169,12 +169,16 @@ public final class MercedesSeamProbe {
   lanes.add(new Lane("r0.42-taper1.0", "seam_taper", 0.42, 1.0, 0.3, X0 + LANE_SPACING * i++));
   // The longer-taper, creep and narrow lanes are left out of this run to keep the lane count (and
   // the newly generated chunks) where it was: 14 lanes hung in terrain smoothing.
-  // Crest test (JW, Dec 23): small tyres with the whole collider underside raised, to measure how
-  // much centre clearance lets them over the crest; plus medium and large tyres with the biggest
-  // lift as controls. Probe only, the real merc230 and #65 are unchanged.
-  for (double lift : new double[]{0.06, 0.12, 0.18}) lanes.add(lifted("r0.25-taper1.0-lift" + lift, 0.25, lift, X0 + LANE_SPACING * i++));
-  lanes.add(lifted("r0.33-taper1.0-lift0.18", 0.33, 0.18, X0 + LANE_SPACING * i++));
-  lanes.add(lifted("r0.42-taper1.0-lift0.18", 0.42, 0.18, X0 + LANE_SPACING * i++));
+  // Crest check of the real chassisEndTaperUndersideRaise setting (taper 1.0/0.3 plus the raise,
+  // set through the CI tuning file): small tyres at three raises, medium at 0.06, large at 0.18.
+  for (double raise : new double[]{0.06, 0.12, 0.18}) lanes.add(raised("r0.25-taper1.0-raise" + raise, 0.25, raise, X0 + LANE_SPACING * i++));
+  lanes.add(raised("r0.33-taper1.0-raise0.06", 0.33, 0.06, X0 + LANE_SPACING * i++));
+  lanes.add(raised("r0.42-taper1.0-raise0.18", 0.42, 0.18, X0 + LANE_SPACING * i++));
+ }
+
+ /** A lane whose vehicle tuning sets chassisEndTaperUndersideRaise (the collision boxes stay merc230's). */
+ private static Lane raised(String name, double radius, double raise, int x) {
+  return new Lane(name, "seam_taper_raise" + Math.round(raise * 100), radius, 1.0, 0.3, x);
  }
 
  private static Lane lifted(String name, double radius, double lift, int x) {
