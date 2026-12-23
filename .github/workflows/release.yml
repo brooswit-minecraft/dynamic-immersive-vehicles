@@ -10,6 +10,8 @@ name: Release build
 # this run's artifact, then `gh release create <tag> <jar> <checksum> --notes ...`
 # as before. This just removes the need to build that jar from a live, uploaded
 # PR build; it builds clean from the exact ref being released.
+# The artifact also carries REQUIRED_DEPENDENCIES.txt: the exact mods, versions, download URLs
+# and sha512s a released DIV jar needs at runtime, to attach to the release alongside the jar.
 on:
   workflow_dispatch:
     inputs:
@@ -57,8 +59,13 @@ jobs:
         with:
           gradle-version: '8.8'
 
+      - name: Check required runtime mod pins
+        # DIV must never be released requiring a mod that has no pinned, downloadable release
+        # (John, Dec 20 2026). Fails if any required pin is PENDING or no longer matches its release.
+        run: bash tools/ci/required-dependency-pins.sh
+
       - name: Compile, test, and package
-        run: gradle --no-daemon --stacktrace clean build
+        run: gradle --no-daemon --stacktrace clean build writeRequiredDependencies
 
       - name: Record the resolved commit and artifact checksum
         # Checksum paths are written relative to `build/`, matching the layout the
@@ -80,3 +87,4 @@ jobs:
             build/libs/*.jar
             build/artifact-checksums.txt
             build/RELEASE_COMMIT.txt
+            build/REQUIRED_DEPENDENCIES.txt

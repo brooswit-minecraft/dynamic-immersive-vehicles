@@ -9,6 +9,38 @@ jars are modified, copied, bundled, or published here.
 > this build to an existing world until the runtime checklist in
 > [VERIFICATION.md](VERIFICATION.md) passes.
 
+## Runtime requirements
+
+DIV refuses to load unless all of these are installed, on both client and server:
+
+| Mod | Loader ID | Supported version | Notes |
+| --- | --- | --- | --- |
+| Immersive Vehicles | `mts` | 24.x (`[24.0.0,25)`) | Pinned for builds as `curse.maven:minecraft-transport-simulator-286703:7926606`. |
+| Sable | `sable` | 2.0.x (`[2.0.5,2.1)`) | |
+| Sable Companion | `sablecompanion` | 1.6.x (`[1.6.0,1.7)`) | |
+| Layered Block Generation | `smoothslopes` | 0.4.0 or newer | [layered-block-generation](https://github.com/brooswit-minecraft/layered-block-generation) releases. |
+| Layered Block Slopes | `layeredblockslopes` | 0.1.0 or newer | The thin add-on from [layered-block-slopes](https://github.com/brooswit-minecraft/layered-block-slopes) releases. It requires Layered Blocks 0.8.0 or newer. |
+
+Layered Blocks (loader ID `layeredslopes`, from
+[layered-blocks](https://github.com/brooswit-minecraft/layered-blocks)) is
+also needed, but DIV does not declare it: Layered Block Generation and Layered
+Block Slopes both require it, so NeoForge names it through them if it is
+missing. DIV uses no code from Layered Blocks, Generation or Slopes; it only
+requires them to be present. None of them depends on DIV, so there is no
+dependency cycle.
+
+The optional DIV erosion compatibility mod and the Layered Block Vanilla
+Immersion (Grading) relationship are unchanged: DIV still declares neither,
+and the erosion mod still lists DIV as optional.
+
+The exact supported stack is pinned in `gradle.properties`
+(`layeredblockgeneration_*`, `layeredblocks_*`, `layeredblockslopes_*`) as
+GitHub release assets with sha512s. `build.gradle` downloads and checks those
+jars and puts them on the dev/CI runtime classpath only (never compiled
+against, never bundled). The release build adds `REQUIRED_DEPENDENCIES.txt`
+with the exact versions, download links and sha512s to attach next to the
+jar.
+
 ## Scope
 
 Companion physics now applies to every eligible IV vehicle **by default**,
@@ -1336,7 +1368,14 @@ CI uses Java 21 and Gradle 8.8 and is split across three workflows
   server with the same pinned dependencies to check that NeoForge starts
   and this addon's Mixins apply; see [VERIFICATION.md](VERIFICATION.md) for
   what it does and does not prove. A newer push to the same PR/branch
-  cancels a still-running older run for it.
+  cancels a still-running older run for it. `required-dependency-pins`
+  checks every required runtime mod pin is filled in, downloads it fresh from
+  its repo with the pinned sha512, and checks DIV's `neoforge.mods.toml`
+  still requires Immersive Vehicles and each directly required mod; it fails
+  if any pin is set back to pending. `missing-required-mod`
+  boots the server once per required mod with that mod left out
+  (`-PdivOmitRequiredMod=<loader ID>`) and passes only if NeoForge refuses to
+  start with a message naming it.
 - **`diagnostics.yml`** (manual - `gh workflow run diagnostics.yml`, or the
   Actions tab) - the investigation-only runtime probes from past reviews
   (`anchor-frame-probe`, `two-body-impulse-probe`, `ground-support-fixture`).
@@ -1346,7 +1385,10 @@ CI uses Java 21 and Gradle 8.8 and is split across three workflows
   silently dropped. See VERIFICATION.md for what each one proves.
 - **`release.yml`** (manual - `gh workflow run release.yml -f ref=<ref>`) -
   builds the addon jar and its checksum from a chosen branch/tag/commit and
-  attaches them to the workflow run as a downloadable artifact. It does not
+  attaches them to the workflow run as a downloadable artifact. It first runs
+  the same required-pin check (so it cannot package DIV while a required mod
+  has no pinned release) and adds `REQUIRED_DEPENDENCIES.txt` to the
+  artifact. It does not
   create or publish a GitHub Release; every existing release on this repo
   was hand-created with hand-written notes (`gh release list`), and that
   review/notes step stays manual - download this run's jar, then

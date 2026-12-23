@@ -36,5 +36,24 @@ type="required"
 versionRange="[1.6.0,1.7)"
 ordering="AFTER"
 side="BOTH"
+# Required runtime mods (John, Dec 20 2026). Layered Block Generation's stable loader ID is
+# smoothslopes. Layered Blocks (layeredslopes) is deliberately not listed: it comes in through
+# Generation and the Layered Block Slopes add-on, which both require it. ordering="NONE": DIV
+# only needs these present, not loaded first, and neither of them depends on DIV, so this adds
+# no dependency or ordering cycle.
+[[dependencies.dynamicimmersivevehicles]]
+modId="smoothslopes"
+type="required"
+versionRange="[0.4.0,)"
+ordering="NONE"
+side="BOTH"
+# Layered Block Slopes add-on: loader ID layeredblockslopes, first release 0.1.0 (pinned as
+# layeredblockslopes_* in gradle.properties; CI's required-dependency-pins job checks the two agree).
+[[dependencies.dynamicimmersivevehicles]]
+modId="layeredblockslopes"
+type="required"
+versionRange="[0.1.0,)"
+ordering="NONE"
+side="BOTH"
 [[mixins]]
 config="div.mixins.json"
