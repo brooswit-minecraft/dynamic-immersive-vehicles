@@ -3029,6 +3029,35 @@ public final class PhysicsBridge {
    * (John's comment 55126) so a test exercises this EXACT branching logic with injected fake
    * leaf operations, rather than a parallel reimplementation.
    */
+  // QA-ONLY seam trace helpers (PR #65 investigation, never merged).
+  private List<SeamContactTrace.NamedBox> seamTraceBoxes() {
+   List<SeamContactTrace.NamedBox> out=new java.util.ArrayList<>();
+   out.add(new SeamContactTrace.NamedBox(twoBodyActive?"lower":"single",box));
+   if (upperBox!=null) out.add(new SeamContactTrace.NamedBox("upper",upperBox));
+   if (endTaper!=null) for (var p:endTaper.pieces()) out.add(new SeamContactTrace.NamedBox("taper-"+p.piece().label(),p.box()));
+   return out;
+  }
+  private String seamTraceShapeText(List<PartGroundDevice> wheels) {
+   StringBuilder sb=new StringBuilder(String.format(java.util.Locale.ROOT,
+     "massKg=%.1f chassisCenter=(%.4f,%.4f,%.4f) chassisHalf=(%.4f,%.4f,%.4f) twoBody=%s lowerMassKg=%.1f upperMassKg=%.1f taperRequested=%s taperEligibleAtBuild=%s taperBuilt=%s",
+     mass,center.x,center.y,center.z,halfExtents.x,halfExtents.y,halfExtents.z,twoBodyActive,lowerMassKg,upperMassKg,endTaperRequested,endTaperEligibleAtBuild,endTaper!=null));
+   sb.append(" tuning{suspensionTravel=").append(tuning.suspensionTravel).append(" friction=").append(tuning.friction)
+     .append(" driveForce=").append(tuning.driveForce).append(" brakeForce=").append(tuning.brakeForce)
+     .append(" taperLength=").append(tuning.chassisEndTaperLength).append(" taperFrontRise=").append(tuning.chassisEndTaperFrontRise)
+     .append(" taperRearRise=").append(tuning.chassisEndTaperRearRise).append("}");
+   if (endTaper!=null) {
+    var plan=endTaper.plan();
+    sb.append(String.format(java.util.Locale.ROOT," taperPlan{targetHalf=(%.4f,%.4f,%.4f) centralHalf=(%.4f,%.4f,%.4f) centralMassKg=%.1f",
+      plan.targetHalfExtents().x,plan.targetHalfExtents().y,plan.targetHalfExtents().z,plan.centralHalfExtents().x,plan.centralHalfExtents().y,plan.centralHalfExtents().z,plan.centralMassKg()));
+    for (var pc:plan.pieces()) sb.append(String.format(java.util.Locale.ROOT," %s:localCenter=(%.4f,%.4f,%.4f) half=(%.4f,%.4f,%.4f) massKg=%.1f rise=%.3f angleDeg=%.2f",
+      pc.label(),pc.localCenter().x,pc.localCenter().y,pc.localCenter().z,pc.halfExtents().x,pc.halfExtents().y,pc.halfExtents().z,pc.massKg(),pc.rise(),Math.toDegrees(pc.angleRadians())));
+    sb.append("}");
+   }
+   for (var b:seamTraceBoxes()) if (b.box()!=null) { var h=b.box().getHalfExtents(); sb.append(String.format(java.util.Locale.ROOT," box:%s half=(%.4f,%.4f,%.4f)",b.name(),h.x(),h.y(),h.z())); }
+   for (int i=0;i<wheels.size();i++) { var w=wheels.get(i); sb.append(String.format(java.util.Locale.ROOT," wheel%d:local=(%.4f,%.4f,%.4f) radius=%.4f",
+     i,w.localOffset.x,w.localOffset.y,w.localOffset.z,w.getHeight()/2)); }
+   return sb.toString();
+  }
   public void remove() {
    var c=SubLevelContainer.getContainer(level);
    if (c==null) return;
@@ -3560,6 +3589,35 @@ public final class PhysicsBridge {
      // anyLower, or hits is empty (no ray hit this tick at all) - lower is the harmless default
      // when there is nothing to own either way.
      owner=lowerCandidate;
+    }
+   }
+   // QA-ONLY seam trace (PR #65 investigation, never merged): see SeamContactTrace.
+   if (SeamContactTrace.ENABLED) {
+    Vector3d traceForward=q.transform(new Vector3d(0,0,1));
+    String traceKind=SeamContactTrace.decide(v.uniqueUUID,v.throttleVar.currentValue,pose.position(),traceForward,velocity);
+    if (!traceKind.isEmpty()) {
+     String traceKey=v.definition.packID+":"+v.definition.systemName;
+     if (SeamContactTrace.needsShape(v.uniqueUUID)) SeamContactTrace.shape(v.uniqueUUID,traceKey,seamTraceShapeText(wheels));
+     List<SeamContactTrace.WheelSample> traceWheels=new java.util.ArrayList<>();
+     for (int wi=0;wi<wheels.size();wi++) {
+      var wheel=wheels.get(wi);
+      WheelHit wh=null;
+      for (var h:hits) if (h.wheelIndex()==wi) { wh=h; break; }
+      double r=wheel.getHeight()/2;
+      if (wh==null) {
+       Vector3d anchorLocal=new Vector3d(wheel.localOffset.x,wheel.localOffset.y+tuning.suspensionTravel*.5,wheel.localOffset.z).sub(center);
+       Vector3d rayStart=q.transform(new Vector3d(anchorLocal)).add(pose.position());
+       traceWheels.add(new SeamContactTrace.WheelSample(wi,new Vector3d(wheel.localOffset.x,wheel.localOffset.y,wheel.localOffset.z),r,tuning.suspensionTravel,
+         twoBodyActive && io.github.brooswitminecraft.div.experimental.TwoBodyChassis.isUpperHalf(anchorLocal.y),rayStart,false,null,null,"-",0,0,0));
+      } else {
+       Vector3d hitWorld=new Vector3d(wh.point()).add(pose.position());
+       traceWheels.add(new SeamContactTrace.WheelSample(wi,new Vector3d(wheel.localOffset.x,wheel.localOffset.y,wheel.localOffset.z),r,tuning.suspensionTravel,
+         wh.upperOwned(),wh.start(),true,new net.minecraft.world.phys.Vec3(hitWorld.x,hitWorld.y,hitWorld.z),wh.contactBlockPos(),String.valueOf(wh.contactFace()),
+         wh.compression(),wh.normal(),wh.driveShareRatio()));
+      }
+     }
+     SeamContactTrace.sample(traceKind,level,v.uniqueUUID,traceKey,pose.position(),q,velocity,angular,v.throttleVar.currentValue,drive,braking,
+       twoBodyActive,seamTraceBoxes(),traceWheels);
     }
    }
    // MINECRAFT-519: optional, bounded axle anti-roll coupling (see AntiRoll's own doc) - runs
