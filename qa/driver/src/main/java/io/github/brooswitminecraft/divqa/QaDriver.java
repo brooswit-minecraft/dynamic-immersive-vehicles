@@ -6,7 +6,6 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import mcinterface1211.WrapperPlayer;
 import minecrafttransportsimulator.entities.components.AEntityB_Existing;
-import minecrafttransportsimulator.entities.instances.AEntityVehicleD_Moving;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.entities.instances.PartEngine;
 import minecrafttransportsimulator.entities.instances.PartSeat;
@@ -259,7 +258,7 @@ final class QaDriver {
  private static void logStop(Drive d, String reason) {
   EntityVehicleF_Physics v = d.seat.vehicle;
   v.throttleVar.setTo(0, true);
-  v.brakeVar.setTo(AEntityVehicleD_Moving.MAX_BRAKE, true);
+  v.brakeVar.setTo(EntityVehicleF_Physics.MAX_BRAKE, true);
   LOGGER.info(TAG + "drive stop reason=" + reason + " heldTicks=" + d.session.heldTicks() + " " + describe(v) + " " + pose(v));
   if (!d.seat.player.isRemoved()) tell(d.seat.player, "Throttle off, brake on (" + reason + ").");
  }
