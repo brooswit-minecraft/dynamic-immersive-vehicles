@@ -262,12 +262,14 @@ public final class MercedesSeamProbe {
   return best;
  }
 
+ private static final java.util.Map<Long, List<net.minecraft.world.phys.AABB>> SWEEP_BOXES = new java.util.HashMap<>();
+
  /** True if the point lies inside (or on) any collision box of the cell that contains it. */
  private static boolean solidAt(ServerLevel level, Vec3 p) {
   BlockPos pos = BlockPos.containing(p);
-  var shape = level.getBlockState(pos).getCollisionShape(level, pos);
+  var boxes = SWEEP_BOXES.computeIfAbsent(pos.asLong(), k -> level.getBlockState(pos).getCollisionShape(level, pos).toAabbs());
   double lx = p.x - pos.getX(), ly = p.y - pos.getY(), lz = p.z - pos.getZ();
-  for (var b : shape.toAabbs())
+  for (var b : boxes)
    if (lx >= b.minX - 1e-6 && lx <= b.maxX + 1e-6 && ly >= b.minY - 1e-6 && ly <= b.maxY + 1e-6 && lz >= b.minZ - 1e-6 && lz <= b.maxZ + 1e-6) return true;
   return false;
  }
@@ -295,8 +297,8 @@ public final class MercedesSeamProbe {
     Vec3 start = new Vec3(x, surf + a, z), end = start.add(dir.scale(length));
     if (!loaded(level, start.x, start.z) || !loaded(level, end.x, end.z)) continue;
     double firstSolidT = Double.NaN;
-    for (int k = 0; k <= 400; k++) {
-     double t = k / 400.0;
+    for (int k = 0; k <= 160; k++) {
+     double t = k / 160.0;
      if (solidAt(level, start.add(dir.scale(length * t)))) { firstSolidT = t; break; }
     }
     boolean startInside = firstSolidT == 0.0;
@@ -327,6 +329,7 @@ public final class MercedesSeamProbe {
     }
    }
   }
+  SWEEP_BOXES.clear();
   LOGGER.info(TAG + "RAYSWEEP casts=" + casts + " misses=" + misses + " insideStarts=" + insideStarts + " insideHits=" + insideHits
     + " insideStartMisses=" + insideStartMiss + " anomalies=" + anomalies + " byKind=" + byKind + bad);
  }
