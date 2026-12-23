@@ -149,4 +149,55 @@ class ChassisEndTaperTest {
   assertThrows(IllegalArgumentException.class, () -> new ChassisEndTaper.Config(1, 0, 0));
   assertThrows(IllegalArgumentException.class, () -> new ChassisEndTaper.Config(Double.NaN, 0.3, 0.3));
  }
+ // Underside raise: lifts the whole tapered underside, keeps every piece centred and the COM put.
+
+ private static ChassisEndTaper.Plan raisedPlan(double raise) {
+  return ChassisEndTaper.plan(MERC_LOWER, 600, new ChassisEndTaper.Config(1.0, 0.3, 0.3, raise));
+ }
+
+ @Test void undersideRaiseLiftsTheCentralBottomAndKeepsItsCenter() {
+  var plan = raisedPlan(0.06);
+  assertEquals(MERC_LOWER.y - 0.06, plan.centralHalfExtents().y, EPS);
+  assertEquals(-MERC_LOWER.y + 0.06, ChassisEndTaper.undersideY(plan), EPS);
+  assertEquals(MERC_LOWER.x, plan.centralHalfExtents().x, EPS);
+  assertEquals(MERC_LOWER.z - 1.0, plan.centralHalfExtents().z, EPS);
+ }
+
+ @Test void undersideRaiseLiftsBothEndBoxesSoNoEdgeHangsBelowTheMiddle() {
+  var plan = raisedPlan(0.06);
+  double bottom = -MERC_LOWER.y + 0.06, hz = MERC_LOWER.z;
+  for (var piece : plan.pieces()) {
+   for (var c : piece.bottomFaceCorners()) {
+    boolean atJunction = Math.abs(Math.abs(c.z) - (hz - 1.0)) < 1e-9;
+    boolean atEnd = Math.abs(Math.abs(c.z) - hz) < 1e-9;
+    assertTrue(atJunction || atEnd, "bottom corner z " + c.z);
+    assertEquals(atJunction ? bottom : bottom + 0.3, c.y, 1e-9);
+   }
+   for (var c : piece.corners()) assertTrue(c.y >= bottom - 1e-9 && c.y <= MERC_LOWER.y - 0.06 + 1e-9, "corner y " + c.y);
+   assertEquals(0, piece.localCenter().y, 1e-12);
+  }
+ }
+
+ @Test void undersideRaiseKeepsMassAndCenterOfMass() {
+  var plan = raisedPlan(0.12);
+  assertEquals(600, ChassisEndTaper.assemblyMass(plan), 1e-9);
+  var com = ChassisEndTaper.assemblyCom(plan);
+  assertEquals(0, com.y, 1e-12);
+  assertEquals(0, com.z, 1e-9);
+ }
+
+ @Test void zeroUndersideRaiseIsExactlyTheOldPlan() {
+  var old = mercPlan(), zero = raisedPlan(0);
+  assertEquals(old.centralHalfExtents(), zero.centralHalfExtents());
+  assertEquals(old.front().localCenter(), zero.front().localCenter());
+  assertEquals(old.front().halfExtents(), zero.front().halfExtents());
+  assertEquals(old.centralMassKg(), zero.centralMassKg(), 0);
+ }
+
+ @Test void tooLargeOrNegativeUndersideRaiseIsRejected() {
+  assertThrows(IllegalArgumentException.class, () -> raisedPlan(0.25 * 0.75 + 0.001));
+  assertDoesNotThrow(() -> raisedPlan(0.18));
+  assertThrows(IllegalArgumentException.class, () -> new ChassisEndTaper.Config(1.0, 0.3, 0.3, -0.01));
+  assertThrows(IllegalArgumentException.class, () -> new ChassisEndTaper.Config(1.0, 0.3, 0.3, Double.NaN));
+ }
 }

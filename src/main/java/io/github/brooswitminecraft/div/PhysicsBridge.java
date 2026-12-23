@@ -644,6 +644,7 @@ public final class PhysicsBridge {
   if (!java.util.Objects.equals(target.chassisEndTaperLength, fresh.chassisEndTaperLength)) pendingOut.add("chassisEndTaperLength");
   if (!java.util.Objects.equals(target.chassisEndTaperFrontRise, fresh.chassisEndTaperFrontRise)) pendingOut.add("chassisEndTaperFrontRise");
   if (!java.util.Objects.equals(target.chassisEndTaperRearRise, fresh.chassisEndTaperRearRise)) pendingOut.add("chassisEndTaperRearRise");
+  if (!java.util.Objects.equals(target.chassisEndTaperUndersideRaise, fresh.chassisEndTaperUndersideRaise)) pendingOut.add("chassisEndTaperUndersideRaise");
   if (!java.util.Objects.equals(target.enabled, fresh.enabled)) pendingOut.add("enabled");
   boolean selfRightChanged = !java.util.Objects.equals(target.selfRightStrength, fresh.selfRightStrength)
     || !java.util.Objects.equals(target.selfRightDamping, fresh.selfRightDamping)

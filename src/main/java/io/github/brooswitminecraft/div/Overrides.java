@@ -125,6 +125,10 @@ public final class Overrides {
   public Double chassisEndTaperLength;
   public Double chassisEndTaperFrontRise;
   public Double chassisEndTaperRearRise;
+  // Optional underside raise for a tapered chassis (blocks, default 0, needs the taper above):
+  // lifts the bottom of the tapered collider between the axles so a low car does not rest on its
+  // middle at a crest. See ChassisEndTaper's own doc ("Underside raise").
+  public Double chassisEndTaperUndersideRaise;
   // Ticket 53331/53332/53335/53337: John's hands-on feedback ("flops over to the side when I
   // turn...also maybe less grip or side force from the tires so the thing slides, rather than
   // violently flipping") - the lateral semi-axis of an ANISOTROPIC (elliptical) friction budget
@@ -575,6 +579,7 @@ public final class Overrides {
    if (chassisEndTaperLength != null && !(Double.isFinite(chassisEndTaperLength) && chassisEndTaperLength > 0 && chassisEndTaperLength <= 64)) throw new IllegalArgumentException("invalid vehicle tuning");
    if (chassisEndTaperFrontRise != null && !(Double.isFinite(chassisEndTaperFrontRise) && chassisEndTaperFrontRise >= 0 && chassisEndTaperFrontRise <= 64)) throw new IllegalArgumentException("invalid vehicle tuning");
    if (chassisEndTaperRearRise != null && !(Double.isFinite(chassisEndTaperRearRise) && chassisEndTaperRearRise >= 0 && chassisEndTaperRearRise <= 64)) throw new IllegalArgumentException("invalid vehicle tuning");
+   if (chassisEndTaperUndersideRaise != null && !(Double.isFinite(chassisEndTaperUndersideRaise) && chassisEndTaperUndersideRaise >= 0 && chassisEndTaperUndersideRaise <= 64)) throw new IllegalArgumentException("invalid vehicle tuning");
    // Strictly between 0 (exclusive, never a true zero-lateral-grip vehicle - that would be a
    // physically nonsensical ice-skate tire) and 1 (inclusive - the no-op/unconfigured value).
    // Never above 1: this knob is explicitly for REDUCING lateral grip (John's own "less grip...
@@ -908,7 +913,7 @@ public final class Overrides {
      || selfRightFadeStartDegrees != null || selfRightFadeEndDegrees != null)
     throw new IllegalArgumentException("part overrides do not support selfRight* fields (no part-level consumer yet)");
    if (upperMassFraction != null) throw new IllegalArgumentException("part overrides do not support 'upperMassFraction' (no part-level consumer yet)");
-   if (chassisEndTaperLength != null || chassisEndTaperFrontRise != null || chassisEndTaperRearRise != null)
+   if (chassisEndTaperLength != null || chassisEndTaperFrontRise != null || chassisEndTaperRearRise != null || chassisEndTaperUndersideRaise != null)
     throw new IllegalArgumentException("part overrides do not support chassisEndTaper* fields (vehicle-only concept)");
    // MINECRAFT-552: lateralGripMultiplier is now a supported part-level field (installed-tire
    // lateral-grip overrides) - see PhysicsBridge.tirePartLateralGripMultiplier. Bounds are still
@@ -1042,7 +1047,7 @@ public final class Overrides {
   c.selfRightStrength=t.selfRightStrength; c.selfRightDamping=t.selfRightDamping; c.selfRightMaxTorque=t.selfRightMaxTorque;
   c.selfRightFadeStartDegrees=t.selfRightFadeStartDegrees; c.selfRightFadeEndDegrees=t.selfRightFadeEndDegrees;
   c.upperMassFraction=t.upperMassFraction; c.lateralGripMultiplier=t.lateralGripMultiplier;
-  c.chassisEndTaperLength=t.chassisEndTaperLength; c.chassisEndTaperFrontRise=t.chassisEndTaperFrontRise; c.chassisEndTaperRearRise=t.chassisEndTaperRearRise;
+  c.chassisEndTaperLength=t.chassisEndTaperLength; c.chassisEndTaperFrontRise=t.chassisEndTaperFrontRise; c.chassisEndTaperRearRise=t.chassisEndTaperRearRise; c.chassisEndTaperUndersideRaise=t.chassisEndTaperUndersideRaise;
   c.angularWaterDrag=t.angularWaterDrag;
   c.antiRollStiffness=t.antiRollStiffness;
   c.stallAngleDegrees=t.stallAngleDegrees; c.liftSlope=t.liftSlope; c.controlSurfaceSlope=t.controlSurfaceSlope;
@@ -1106,6 +1111,7 @@ public final class Overrides {
   m.chassisEndTaperLength = child.chassisEndTaperLength!=null?child.chassisEndTaperLength:parent.chassisEndTaperLength;
   m.chassisEndTaperFrontRise = child.chassisEndTaperFrontRise!=null?child.chassisEndTaperFrontRise:parent.chassisEndTaperFrontRise;
   m.chassisEndTaperRearRise = child.chassisEndTaperRearRise!=null?child.chassisEndTaperRearRise:parent.chassisEndTaperRearRise;
+  m.chassisEndTaperUndersideRaise = child.chassisEndTaperUndersideRaise!=null?child.chassisEndTaperUndersideRaise:parent.chassisEndTaperUndersideRaise;
   m.lateralGripMultiplier = child.lateralGripMultiplier!=null?child.lateralGripMultiplier:parent.lateralGripMultiplier;
   m.angularWaterDrag = child.angularWaterDrag!=null?child.angularWaterDrag:parent.angularWaterDrag;
   m.antiRollStiffness = child.antiRollStiffness!=null?child.antiRollStiffness:parent.antiRollStiffness;
@@ -1340,6 +1346,7 @@ public final class Overrides {
   result.chassisEndTaperLength = firstNonNull(override!=null?override.chassisEndTaperLength:null, packMetadata!=null?packMetadata.chassisEndTaperLength:null, ivAdapted!=null?ivAdapted.chassisEndTaperLength:null, physicallyDerived!=null?physicallyDerived.chassisEndTaperLength:null);
   result.chassisEndTaperFrontRise = firstNonNull(override!=null?override.chassisEndTaperFrontRise:null, packMetadata!=null?packMetadata.chassisEndTaperFrontRise:null, ivAdapted!=null?ivAdapted.chassisEndTaperFrontRise:null, physicallyDerived!=null?physicallyDerived.chassisEndTaperFrontRise:null);
   result.chassisEndTaperRearRise = firstNonNull(override!=null?override.chassisEndTaperRearRise:null, packMetadata!=null?packMetadata.chassisEndTaperRearRise:null, ivAdapted!=null?ivAdapted.chassisEndTaperRearRise:null, physicallyDerived!=null?physicallyDerived.chassisEndTaperRearRise:null);
+  result.chassisEndTaperUndersideRaise = firstNonNull(override!=null?override.chassisEndTaperUndersideRaise:null, packMetadata!=null?packMetadata.chassisEndTaperUndersideRaise:null, ivAdapted!=null?ivAdapted.chassisEndTaperUndersideRaise:null, physicallyDerived!=null?physicallyDerived.chassisEndTaperUndersideRaise:null);
   result.lateralGripMultiplier = firstNonNull(override!=null?override.lateralGripMultiplier:null, packMetadata!=null?packMetadata.lateralGripMultiplier:null, ivAdapted!=null?ivAdapted.lateralGripMultiplier:null, physicallyDerived!=null?physicallyDerived.lateralGripMultiplier:null, FALLBACK.lateralGripMultiplier);
   result.antiRollStiffness = firstNonNull(override!=null?override.antiRollStiffness:null, packMetadata!=null?packMetadata.antiRollStiffness:null, ivAdapted!=null?ivAdapted.antiRollStiffness:null, physicallyDerived!=null?physicallyDerived.antiRollStiffness:null, FALLBACK.antiRollStiffness);
   result.stallAngleDegrees = firstNonNull(override!=null?override.stallAngleDegrees:null, packMetadata!=null?packMetadata.stallAngleDegrees:null, ivAdapted!=null?ivAdapted.stallAngleDegrees:null, physicallyDerived!=null?physicallyDerived.stallAngleDegrees:null, FALLBACK.stallAngleDegrees);
@@ -1448,18 +1455,23 @@ public final class Overrides {
   * The resolved tapered-chassis-ends request, or {@code null} when it is off: off unless
   * {@code chassisEndTaperLength} is set and at least one rise is above zero (an unset rise means
   * that end stays square). Throws {@link IllegalArgumentException} for a half-set entry (a rise
-  * with no length) so the operator learns the entry did nothing.
+  * or an underside raise with no taper) so the operator learns the entry did nothing.
   */
  public static ChassisEndTaper.Config chassisEndTaperConfig(Tuning resolved) {
   Double length = resolved.chassisEndTaperLength;
   double front = resolved.chassisEndTaperFrontRise != null ? resolved.chassisEndTaperFrontRise : 0;
   double rear = resolved.chassisEndTaperRearRise != null ? resolved.chassisEndTaperRearRise : 0;
+  double raise = resolved.chassisEndTaperUndersideRaise != null ? resolved.chassisEndTaperUndersideRaise : 0;
   if (length == null) {
    if (front > 0 || rear > 0) throw new IllegalArgumentException("chassisEndTaperFrontRise/RearRise need chassisEndTaperLength");
+   if (raise > 0) throw new IllegalArgumentException("chassisEndTaperUndersideRaise needs a chassis end taper");
    return null;
   }
-  if (front == 0 && rear == 0) return null;
-  return new ChassisEndTaper.Config(length, front, rear);
+  if (front == 0 && rear == 0) {
+   if (raise > 0) throw new IllegalArgumentException("chassisEndTaperUndersideRaise needs a chassis end taper");
+   return null;
+  }
+  return new ChassisEndTaper.Config(length, front, rear, raise);
  }
  /** {@link #resolved} with no pack-metadata/IV-adapted/physically-derived source yet available -
   * exactly today's two-level chain (operator override, then the documented fallback), until
