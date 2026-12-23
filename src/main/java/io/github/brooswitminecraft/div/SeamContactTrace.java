@@ -51,7 +51,7 @@ final class SeamContactTrace {
    boolean hit, Vec3 hitLocation, BlockPos hitBlock, String hitFace, double compression, double loadN, double driveShare) {}
 
  private static final class State {
-  long ticks; int lines; boolean shapeLogged; boolean stalled;
+  long ticks, throttleTicks; int lines; boolean shapeLogged; boolean stalled;
   final double[] progressRing = new double[STALL_WINDOW]; int ringFilled;
   double progress; Vector3d lastPosition;
  }
@@ -69,17 +69,20 @@ final class SeamContactTrace {
   s.ticks++;
   if (s.lastPosition != null) s.progress += new Vector3d(position).sub(s.lastPosition).dot(forward);
   s.lastPosition = new Vector3d(position);
-  int slot = (int) (s.ticks % STALL_WINDOW);
+  boolean throttleOn = Math.abs(throttle) > 0.05;
+  // The stall window counts only ticks with throttle on, so pressing the throttle from rest is
+  // not itself a stall.
+  if (!throttleOn) { s.stalled = false; s.ringFilled = 0; return ""; }
+  int slot = (int) (s.throttleTicks++ % STALL_WINDOW);
   double past = s.progressRing[slot];
   s.progressRing[slot] = s.progress;
+  boolean windowFull = s.ringFilled >= STALL_WINDOW;
   if (s.ringFilled < STALL_WINDOW) s.ringFilled++;
   if (s.lines >= MAX_LINES_PER_VEHICLE) return "";
-  boolean throttleOn = Math.abs(throttle) > 0.05;
   double speed = velocity.dot(forward);
-  if (!throttleOn) { s.stalled = false; return ""; }
-  if (s.ringFilled >= STALL_WINDOW && Math.abs(s.progress - past) < STALL_PROGRESS) {
+  if (windowFull && Math.abs(s.progress - past) < STALL_PROGRESS) {
    if (!s.stalled) { s.stalled = true; return "STALL"; }
-  } else if (Math.abs(s.progress - past) > 0.2) s.stalled = false;
+  } else if (windowFull && Math.abs(s.progress - past) > 0.2) s.stalled = false;
   if (Math.abs(speed) < SLOW_SPEED && s.ticks % SAMPLE_EVERY == 0) return "SAMPLE";
   return "";
  }
@@ -117,6 +120,7 @@ final class SeamContactTrace {
      w.radius(), w.upperOwned() ? "upperOwned" : "lowerOwned"));
    if (!w.hit()) {
     sb.append(String.format(Locale.ROOT, " MISS rayStart=(%.3f,%.3f,%.3f) loadN=0", w.rayStart().x(), w.rayStart().y(), w.rayStart().z()));
+    appendMissDetail(sb, level, w, up);
     continue;
    }
    sb.append(String.format(Locale.ROOT, " hit=(%.3f,%.3f,%.3f) block=%s face=%s compression=%.3f/%.3f loadN=%.0f driveShare=%.2f",
@@ -154,6 +158,35 @@ final class SeamContactTrace {
    for (String n : near) sb.append(" ").append(n);
   }
   LOGGER.info(sb.toString());
+ }
+
+ /** For a wheel whose suspension ray found nothing: the ray's reach and direction, whether its
+  *  start point already lies inside a collision box (and whose), the real surface straight
+  *  below the start and its gap, and the same cast repeated now, so a log can tell "ground out of
+  *  reach" from "ground in reach but the query skipped it". */
+ private static void appendMissDetail(StringBuilder sb, ServerLevel level, WheelSample w, Vector3d up) {
+  Vec3 start = new Vec3(w.rayStart().x(), w.rayStart().y(), w.rayStart().z());
+  double reach = w.radius() + w.travel();
+  sb.append(String.format(Locale.ROOT, " reach=%.3f rayDir=(%.3f,%.3f,%.3f)", reach, -up.x, -up.y, -up.z));
+  if (!loaded(level, start.x, start.z)) { sb.append(" ground=unloaded"); return; }
+  BlockPos cell = BlockPos.containing(start);
+  boolean inside = false;
+  for (var b : level.getBlockState(cell).getCollisionShape(level, cell).toAabbs()) {
+   double lx = start.x - cell.getX(), ly = start.y - cell.getY(), lz = start.z - cell.getZ();
+   if (lx >= b.minX && lx <= b.maxX && ly >= b.minY && ly <= b.maxY && lz >= b.minZ && lz <= b.maxZ) { inside = true; break; }
+  }
+  sb.append(" startCell=").append(blockName(level, cell)).append(" startInsideCollision=").append(inside);
+  double top = topBelow(level, start.x, start.y + 1.0, start.z);
+  if (Double.isFinite(top)) {
+   BlockPos under = BlockPos.containing(start.x, top - 1e-4, start.z);
+   sb.append(String.format(Locale.ROOT, " surfaceBelowStart=%.3f gap=%.3f block=%s", top, start.y - top, blockName(level, under)));
+  } else sb.append(" surfaceBelowStart=none");
+  Vec3 end = start.add(-up.x * reach, -up.y * reach, -up.z * reach);
+  if (!loaded(level, end.x, end.z)) { sb.append(" recast=unloaded"); return; }
+  var hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+  if (hit.getType() == HitResult.Type.MISS) sb.append(" recast=MISS");
+  else sb.append(String.format(Locale.ROOT, " recast=hit@%.3f inside=%s block=%s", hit.getLocation().distanceTo(start),
+    ((BlockHitResult) hit).isInside(), blockName(level, ((BlockHitResult) hit).getBlockPos())));
  }
 
  private static void appendAhead(StringBuilder sb, ServerLevel level, Vec3 from, Vector3d travel, String label) {
