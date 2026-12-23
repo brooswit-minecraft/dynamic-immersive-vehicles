@@ -1,0 +1,40 @@
+// DIV QA driver: a separate, test-only Gradle build. It is not part of the root project's build,
+// jar or release workflow, and DIV's own sources never reference it.
+plugins {
+ id 'java-library'
+ id 'net.neoforged.moddev' version '2.0.148'
+}
+
+group = 'io.github.brooswitminecraft'
+version = '0.1.0-qa'
+base { archivesName = 'divqadriver' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+ mavenCentral()
+ exclusiveContent {
+  forRepository { maven { name = 'Curse Maven'; url = 'https://cursemaven.com' } }
+  filter { includeGroup 'curse.maven' }
+ }
+}
+
+neoForge {
+ version = '21.1.265'
+ runs {
+  server {
+   server()
+   programArgument('nogui')
+   jvmArgument('-Ddivqa.driver=true')
+  }
+ }
+ mods { divqadriver { sourceSet sourceSets.main } }
+}
+
+dependencies {
+ // Immersive Vehicles 24.0.0, the same Curse Maven file DIV pins. Not bundled.
+ implementation('curse.maven:minecraft-transport-simulator-286703:7926606') { transitive = false }
+ testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+ testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test { useJUnitPlatform() }

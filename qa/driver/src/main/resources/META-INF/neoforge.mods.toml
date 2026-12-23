@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="divqadriver"
+version="0.1.0-qa"
+displayName="DIV QA driver (test only)"
+description="Test-only typed commands that start and drive an Immersive Vehicles vehicle through IV's own controls. Does nothing unless started with -Ddivqa.driver=true. Never ship."
+[[dependencies.divqadriver]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.265,)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.divqadriver]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+[[dependencies.divqadriver]]
+modId="mts"
+type="required"
+versionRange="[24.0.0,25)"
+ordering="AFTER"
+side="BOTH"
