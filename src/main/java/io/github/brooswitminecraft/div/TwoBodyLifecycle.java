@@ -62,10 +62,29 @@ public final class TwoBodyLifecycle {
   */
  public static Bodies create(ServerLevel level, Vector3d centerPosition, Quaterniond centerOrientation,
      Vector3d halfExtents, double totalMassKg, TwoBodyChassis.Config config) {
+  return create(level, centerPosition, centerOrientation, halfExtents, totalMassKg, config, null);
+ }
+
+ /**
+  * Same as {@link #create(ServerLevel, Vector3d, Quaterniond, Vector3d, double, TwoBodyChassis.Config)},
+  * except that when {@code lowerEndTaper} is non-null the LOWER half is built as that plan's
+  * shortened central box ({@link ChassisEndTaper.Plan#centralHalfExtents()}, carrying
+  * {@link ChassisEndTaper.Plan#centralMassKg()}) instead of the full lower half; the caller then
+  * attaches the plan's tilted end boxes with {@link ChassisEndTaperBodies#create}. The lower box's
+  * center, height and therefore the joint anchors are unchanged - only its length and its own
+  * share of the lower half's mass differ (the end boxes carry the rest).
+  */
+ public static Bodies create(ServerLevel level, Vector3d centerPosition, Quaterniond centerOrientation,
+     Vector3d halfExtents, double totalMassKg, TwoBodyChassis.Config config, ChassisEndTaper.Plan lowerEndTaper) {
   double halfHeightB = halfExtents.y;
   Vector3d eachHalfExtents = TwoBodyChassis.halfExtentsOfEachHalf(halfExtents);
   double upperMassKg = TwoBodyChassis.upperMassKg(totalMassKg, config);
   double lowerMassKg = TwoBodyChassis.lowerMassKg(totalMassKg, config);
+  Vector3d lowerHalfExtents = eachHalfExtents;
+  if (lowerEndTaper != null) {
+   lowerHalfExtents = new Vector3d(lowerEndTaper.centralHalfExtents());
+   lowerMassKg = lowerEndTaper.centralMassKg();
+  }
 
   Vector3d upperPosition = new Vector3d(centerOrientation.transform(TwoBodyChassis.upperCenterOffsetFromG(halfHeightB))).add(centerPosition);
   Vector3d lowerPosition = new Vector3d(centerOrientation.transform(TwoBodyChassis.lowerCenterOffsetFromG(halfHeightB))).add(centerPosition);
@@ -75,7 +94,7 @@ public final class TwoBodyLifecycle {
   physics.addObject(upperBox);
   BoxPhysicsObject lowerBox;
   try {
-   lowerBox = new BoxPhysicsObject(new Pose3d(lowerPosition, new Quaterniond(centerOrientation), new Vector3d(), new Vector3d(1)), eachHalfExtents, lowerMassKg);
+   lowerBox = new BoxPhysicsObject(new Pose3d(lowerPosition, new Quaterniond(centerOrientation), new Vector3d(), new Vector3d(1)), lowerHalfExtents, lowerMassKg);
    physics.addObject(lowerBox);
   } catch (RuntimeException ex) {
    physics.removeObject(upperBox);

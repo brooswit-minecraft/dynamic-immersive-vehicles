@@ -1,4 +1,5 @@
 package io.github.brooswitminecraft.div.mixin;
+import io.github.brooswitminecraft.div.BodyTiltSuppression;
 import io.github.brooswitminecraft.div.PhysicsBridge;
 import io.github.brooswitminecraft.div.VehicleMotionDiagnostics;
 import minecrafttransportsimulator.baseclasses.Point3D;
@@ -23,7 +24,11 @@ public abstract class VehicleMovementMixin {
  @Inject(method="moveVehicle", at=@At("HEAD"), cancellable=true)
  private void div$move(CallbackInfo ci) {
   EntityVehicleF_Physics vehicle = (EntityVehicleF_Physics)(Object)this;
-  if (!PhysicsBridge.active(vehicle)) return;
+  boolean divActive = PhysicsBridge.active(vehicle);
+  // Client only: lets the renderer skip IV's motion-derived body tilt while DIV drives this
+  // vehicle's orientation (BodyTiltSuppression). Records the same decision this hook acts on.
+  if (vehicle.world.isClient()) BodyTiltSuppression.recordClientOwnership(vehicle, divActive);
+  if (!divActive) return;
   if (vehicle.world.isClient()) {
    Point3D clientDeltaMBefore = VehicleMotionDiagnostics.ENABLED ? clientDeltaM.copy() : null;
    Point3D clientDeltaRBefore = VehicleMotionDiagnostics.ENABLED ? clientDeltaR.copy() : null;
