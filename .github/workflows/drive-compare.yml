@@ -15,14 +15,80 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  list:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: List the content pack's vehicles
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.8'}
+      - run: gradle --no-daemon --stacktrace clean build
+      - name: Failed tests
+        if: failure()
+        run: grep -l '<failure' build/test-results/test/*.xml | xargs -r grep -A4 '<failure' | head -60
+      - uses: actions/upload-artifact@v4
+        with: {name: div-jar, path: build/libs/*.jar, if-no-files-found: error}
+  drive:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {vehicle: quad, item: quad_olive, wheel: wheellarge}
+          - {vehicle: scout, item: scout_blue, wheel: wheelmedium}
+          - {vehicle: merc230, item: merc230_blue, wheel: wheelmedium}
+          - {vehicle: fordmustang69, item: fordmustang69_red, wheel: wheelmedium}
+          - {vehicle: firetruck, item: firetruck, wheel: wheellarge}
+          - {vehicle: gmcbrig, item: gmcbrig_black, wheel: wheellarge}
+          - {vehicle: ft17, item: ft17_olive, wheel: ft17track}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: brooswit-minecraft/sickos
+          ref: 2338ef38337db700cbc7a153ad927247c51395f1
+          path: sickos
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: actions/download-artifact@v4
+        with: {name: div-jar, path: build/div}
+      - name: Fetch the pinned official packwiz installer
         run: |
-          curl -fsSL --retry 3 -o /tmp/v29.jar 'https://mediafilez.forgecdn.net/files/7933/734/MTS%20Official%20Pack-1.21.1-V29.jar'
-          echo 'b7c3ced28a8a13a78c0a02a583cb92839b89f0565160fa1ce5943d40efd10c74cb5bee4bc4026cf42e66541320b4e53c360c49087bdab821887dd712a156734e  /tmp/v29.jar' | sha512sum -c
-          python3 qa/drive-compare/list_vehicles.py /tmp/v29.jar
+          mkdir -p build/tools
+          curl -fsSL --retry 3 -o build/tools/bootstrap.jar \
+            https://github.com/packwiz/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar
+          curl -fsSL --retry 3 -o build/tools/installer.jar \
+            https://github.com/packwiz/packwiz-installer/releases/download/v0.5.14/packwiz-installer.jar
+          sha256sum -c <<'SUMS'
+          a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c  build/tools/bootstrap.jar
+          c9f646908d340d84773948a9a7d98bc1dae250d35e1016dc6e2b8459760b5598  build/tools/installer.jar
+          SUMS
+      - name: Install a virtual screen and software graphics
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth xdotool libgl1-mesa-dri libopenal1
+      - name: Drive it three ways
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+          SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
+          RUNS: iv-1,current-1,fixed-1
+        run: |
+          ls -l build/div
+          fixed=$(ls build/div/*.jar | grep -v -- '-sources\|-javadoc' | head -1)
+          xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
+            --work build/drive --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} --wheel ${{ matrix.wheel }} \
+            --runs "$RUNS" --fixed "$fixed" \
+            --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
+      - name: Say what is still running
+        if: always()
+        run: pgrep -af 'java|Xvfb' || echo "no game process is left"
