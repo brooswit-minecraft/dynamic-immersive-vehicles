@@ -1356,6 +1356,29 @@ doesn't understand, no travel-direction evidence at all), `DirectionalGroundSurf
 returns the exact M508 baseline unchanged - see that class's own doc for the
 full fallback contract.
 
+## Body tilt from IV's animations
+
+While DIV drives a vehicle, its pitch and roll come from the rigid body. IV packs can also tilt a
+vehicle's body object from its acceleration and sideways slip (`acceleration`, `slip`, the
+vertical and lateral accelerations, `load_factor`, or a pack variable built from them with
+`variableModifiers`). Those values are frame-to-frame differences of the motion DIV writes, so on a
+DIV vehicle they add a second, jerky tilt on top of a pose that is already physical (PR #64's
+driven Mercedes A/B, review 6472434252).
+
+So on the client, for vehicles DIV is driving, DIV does not draw those motion-derived pitch/roll
+rotations on the vehicle's chassis/body root: a model object named `body` or `chassis` (any case)
+that has no `applyAfter` of its own. Objects attached to it with `applyAfter` follow its corrected
+pose and keep their own animations. Everything else is drawn as IV draws it: gauges, antennas and
+other details even when they use the same motion variables, steering, doors, lights,
+translations, yaw rotations, wheels and other parts, the camera code, and every vehicle DIV is not
+driving. The server never changes, so physics, collision and part
+positions are untouched. The first time a vehicle type renders, the log has one
+`[DIV body tilt]` line naming which object rotations were dropped (or that none were found).
+
+A pack whose chassis object has another name can be covered with
+`-Ddiv.bodyTiltObjects=name1,name2`, which replaces the default `body` and `chassis`. To get IV's
+own tilt back on every vehicle, launch with `-Ddiv.keepIvBodyTilt=true`.
+
 ## Build
 
 CI uses Java 21 and Gradle 8.8 and is split across three workflows
