@@ -3044,7 +3044,8 @@ public final class PhysicsBridge {
    sb.append(" tuning{suspensionTravel=").append(tuning.suspensionTravel).append(" friction=").append(tuning.friction)
      .append(" driveForce=").append(tuning.driveForce).append(" brakeForce=").append(tuning.brakeForce)
      .append(" taperLength=").append(tuning.chassisEndTaperLength).append(" taperFrontRise=").append(tuning.chassisEndTaperFrontRise)
-     .append(" taperRearRise=").append(tuning.chassisEndTaperRearRise).append("}");
+     .append(" taperRearRise=").append(tuning.chassisEndTaperRearRise).append(" undersideRaise=").append(tuning.chassisEndTaperUndersideRaise)
+     .append(" antiRollStiffness=").append(tuning.antiRollStiffness).append(" axleDriveForceSharing=").append(tuning.axleDriveForceSharing).append("}");
    if (endTaper!=null) {
     var plan=endTaper.plan();
     sb.append(String.format(java.util.Locale.ROOT," taperPlan{targetHalf=(%.4f,%.4f,%.4f) centralHalf=(%.4f,%.4f,%.4f) centralMassKg=%.1f",
@@ -3594,7 +3595,7 @@ public final class PhysicsBridge {
    // QA-ONLY seam trace (PR #65 investigation, never merged): see SeamContactTrace.
    if (SeamContactTrace.ENABLED) {
     Vector3d traceForward=q.transform(new Vector3d(0,0,1));
-    String traceKind=SeamContactTrace.decide(v.uniqueUUID,v.throttleVar.currentValue,pose.position(),traceForward,velocity);
+    String traceKind=SeamContactTrace.decide(v.uniqueUUID,v.throttleVar.currentValue,pose.position(),q,traceForward,velocity,angular);
     if (!traceKind.isEmpty()) {
      String traceKey=v.definition.packID+":"+v.definition.systemName;
      if (SeamContactTrace.needsShape(v.uniqueUUID)) SeamContactTrace.shape(v.uniqueUUID,traceKey,seamTraceShapeText(wheels));
@@ -3617,7 +3618,7 @@ public final class PhysicsBridge {
       }
      }
      SeamContactTrace.sample(traceKind,level,v.uniqueUUID,traceKey,pose.position(),q,velocity,angular,v.throttleVar.currentValue,drive,braking,
-       twoBodyActive,seamTraceBoxes(),traceWheels);
+       twoBodyActive,seamTraceBoxes(),traceWheels,mass,gravity);
     }
    }
    // MINECRAFT-519: optional, bounded axle anti-roll coupling (see AntiRoll's own doc) - runs

@@ -1,0 +1,77 @@
+name: End taper raise trace QA build
+
+# Disposable QA jar to find why the small-wheel Mercedes with the underside raise flips at high
+# throttle and stalls at low throttle on the sandstone ramp. It runs on pushes to this QA branch
+# and nowhere else; this branch is never merged. The jar's code is PR #65 head
+# 9cef8389438d6872fc578f07b69793fd64a20582 plus ONLY the QA trace (SeamContactTrace.java and its call in
+# PhysicsBridge.java, which log "[DIV seamTrace]" lines and change no forces); the job below
+# proves that with a diff. The trace is on by default (-Ddiv.seamTrace=false turns it off). It is
+# not a release: nothing is tagged or published. The taper and raise are off unless a vehicle
+# sets them in config/dynamic-immersive-vehicles.json.
+on:
+  push:
+    branches: [div/end-taper-raise-trace-qa]
+
+permissions:
+  contents: read
+
+env:
+  PR65_HEAD_SHA: 9cef8389438d6872fc578f07b69793fd64a20582
+
+jobs:
+  qa-jar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Prove the jar code is PR #65's head plus only the trace
+        run: |
+          changed=$(git diff --name-only "$PR65_HEAD_SHA" HEAD)
+          echo "Files changed since $PR65_HEAD_SHA:"
+          echo "$changed"
+          expected=$(printf '%s\n' .github/workflows/end-taper-raise-trace-qa-build.yml src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java src/main/java/io/github/brooswitminecraft/div/SeamContactTrace.java)
+          if [ "$changed" != "$expected" ]; then
+            echo "This branch must differ from $PR65_HEAD_SHA only by this workflow and the trace." >&2
+            exit 1
+          fi
+          git diff "$PR65_HEAD_SHA" HEAD -- src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.8'
+
+      - name: Compile, test, and package
+        run: gradle --no-daemon --stacktrace clean build
+
+      - name: Record the commits and jar checksum
+        run: |
+          {
+            echo "production source (PR #65 head): $PR65_HEAD_SHA"
+            echo "QA branch commit: ${{ github.sha }}"
+            echo "adds: QA-only per-tick trace ([DIV seamTrace] SHAPE/SAMPLE/STALL/UNSTABLE log lines, on by default)"
+          } > build/QA_COMMIT.txt
+          cat build/QA_COMMIT.txt
+          cd build
+          sha256sum libs/*.jar | tee artifact-checksums.txt
+
+      - name: Upload QA jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: div-pr65-9cef838-raise-trace-qa-jar
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            build/libs/*.jar
+            build/QA_COMMIT.txt
+            build/artifact-checksums.txt
