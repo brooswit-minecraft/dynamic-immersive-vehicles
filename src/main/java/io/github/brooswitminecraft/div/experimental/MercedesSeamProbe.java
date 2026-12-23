@@ -83,7 +83,7 @@ public final class MercedesSeamProbe {
 
  private static final class Lane {
   final String name, systemName; final double radius, taperLength, taperRise; final int x;
-  double targetSpeed = TARGET_SPEED; int rampHalfWidth = LANE_HALF_WIDTH; double progressAt20 = Double.NEGATIVE_INFINITY;
+  double targetSpeed = TARGET_SPEED, bodyLift = 0; int rampHalfWidth = LANE_HALF_WIDTH; double progressAt20 = Double.NEGATIVE_INFINITY;
   EntityVehicleF_Physics vehicle; PartEngine engine; net.minecraft.world.entity.Entity rider;
   double startY, startZ, maxRise = 0, maxNoseZ = Double.NEGATIVE_INFINITY, maxPitch = 0;
   int stallTick = -1, climbTick = -1; boolean climbed = false;
@@ -91,6 +91,8 @@ public final class MercedesSeamProbe {
    this.name = name; this.systemName = systemName; this.radius = radius; this.taperLength = taperLength; this.taperRise = taperRise; this.x = x;
   }
   int seamZ() { return Z0; } // near face of the layers=4 cell
+  /** Collider underside for this lane: merc230's, raised by bodyLift (test of more centre clearance). */
+  double minY() { return MIN_Y + bodyLift; }
  }
  private static final List<Lane> lanes = new ArrayList<>();
  private static final List<long[]> chunks = new ArrayList<>();
@@ -128,7 +130,7 @@ public final class MercedesSeamProbe {
        lane.startY = lane.vehicle.position.y; lane.startZ = lane.vehicle.position.z;
        var t = PhysicsBridge.activeTuning(lane.vehicle);
        LOGGER.info(TAG + "lane=" + lane.name + " settled at " + fmt(lane.vehicle.position) + " wheelRadius=" + lane.radius
-         + " expectedBodyClearance=" + f(lane.radius - (-MIN_Y)) + " taperLength=" + lane.taperLength + " taperRise=" + lane.taperRise
+         + " expectedBodyClearance=" + f(lane.radius - (-lane.minY())) + " bodyLift=" + lane.bodyLift + " taperLength=" + lane.taperLength + " taperRise=" + lane.taperRise
          + " mass=" + (t != null ? t.massKg : null) + " suspensionTravel=" + (t != null ? t.suspensionTravel : null) + " driveForce=" + (t != null ? t.driveForce : null));
        logContacts(level, lane, "settled");
       }
@@ -172,6 +174,18 @@ public final class MercedesSeamProbe {
   Lane creepPlain = new Lane("r0.33-plain-creep", "seam_plain", 0.33, 0, 0, X0 + LANE_SPACING * i++); creepPlain.targetSpeed = 1.0; lanes.add(creepPlain);
   Lane creep = new Lane("r0.33-taper1.0-creep", "seam_taper", 0.33, 1.0, 0.3, X0 + LANE_SPACING * i++); creep.targetSpeed = 1.0; lanes.add(creep);
   Lane narrow = new Lane("r0.33-taper1.0-narrow", "seam_taper", 0.33, 1.0, 0.3, X0 + LANE_SPACING * i++); narrow.rampHalfWidth = 1; lanes.add(narrow);
+  // Crest test (JW, Dec 23): small tyres with the whole collider underside raised, to measure how
+  // much centre clearance lets them over the crest; plus medium and large tyres with the biggest
+  // lift as controls. Probe only, the real merc230 and #65 are unchanged.
+  for (double lift : new double[]{0.06, 0.12, 0.18}) lanes.add(lifted("r0.25-taper1.0-lift" + lift, 0.25, lift, X0 + LANE_SPACING * i++));
+  lanes.add(lifted("r0.33-taper1.0-lift0.18", 0.33, 0.18, X0 + LANE_SPACING * i++));
+  lanes.add(lifted("r0.42-taper1.0-lift0.18", 0.42, 0.18, X0 + LANE_SPACING * i++));
+ }
+
+ private static Lane lifted(String name, double radius, double lift, int x) {
+  Lane lane = new Lane(name, "seam_taper_lift" + Math.round(lift * 100), radius, 1.0, 0.3, x);
+  lane.bodyLift = lift;
+  return lane;
  }
 
  private static int laneMinZ() { return Z0 - APPROACH_BLOCKS - (int) Math.ceil(MAX_Z - MIN_Z) - RUNWAY_BLOCKS; }
@@ -348,7 +362,7 @@ public final class MercedesSeamProbe {
  }
 
  private static void spawn(ServerLevel level, Lane lane) {
-  JSONVehicle definition = vehicleDefinition(lane.systemName);
+  JSONVehicle definition = vehicleDefinition(lane.systemName, lane.minY());
   var wheelFL = wheelSlot(new Point3D(-WHEEL_X, 0, FRONT_AXLE_Z), true);
   var wheelFR = wheelSlot(new Point3D(WHEEL_X, 0, FRONT_AXLE_Z), true);
   var wheelRL = wheelSlot(new Point3D(-WHEEL_X, 0, REAR_AXLE_Z), false);
@@ -376,7 +390,7 @@ public final class MercedesSeamProbe {
   LOGGER.info(TAG + "lane=" + lane.name + " spawned key=" + PACK_ID + ":" + lane.systemName + " at " + fmt(vehicle.position) + " wheelRadius=" + lane.radius);
  }
 
- private static JSONVehicle vehicleDefinition(String systemName) {
+ private static JSONVehicle vehicleDefinition(String systemName, double minY) {
   var v = new JSONVehicle();
   v.packID = PACK_ID; v.systemName = systemName;
   v.motorized = new JSONVehicle.VehicleMotorized();
@@ -389,7 +403,7 @@ public final class MercedesSeamProbe {
   v.general.health = 100;
   // IV collision boxes are square in x/z, so two square boxes at the z extremes give merc230's
   // exact envelope (only the union matters to PhysicsBridge's chassis bounds).
-  double width = HALF_X * 2, centerY = (MIN_Y + MAX_Y) / 2, height = MAX_Y - MIN_Y;
+  double width = HALF_X * 2, centerY = (minY + MAX_Y) / 2, height = MAX_Y - minY;
   var front = new JSONCollisionBox(); front.pos = new Point3D(0, centerY, MAX_Z - HALF_X); front.width = (float) width; front.height = (float) height;
   var rear = new JSONCollisionBox(); rear.pos = new Point3D(0, centerY, MIN_Z + HALF_X); rear.width = (float) width; rear.height = (float) height;
   var group = new JSONCollisionGroup();
@@ -564,7 +578,7 @@ public final class MercedesSeamProbe {
   else v.throttleVar.setTo(speed < lane.targetSpeed ? 1.0 : 0.0, false);
   double rise = v.position.y - lane.startY;
   lane.maxRise = Math.max(lane.maxRise, rise);
-  lane.maxNoseZ = Math.max(lane.maxNoseZ, world(v, 0, MIN_Y, MAX_Z).z - lane.seamZ());
+  lane.maxNoseZ = Math.max(lane.maxNoseZ, world(v, 0, lane.minY(), MAX_Z).z - lane.seamZ());
   lane.maxPitch = Math.max(lane.maxPitch, Math.abs(pitchDegrees(v)));
   if (!lane.climbed && rise >= CLIMBED_RISE && world(v, 0, 0, REAR_AXLE_Z).z > lane.seamZ() + 3) {
    lane.climbed = true; lane.climbTick = ticksInPhase;
@@ -573,7 +587,7 @@ public final class MercedesSeamProbe {
   if (lane.climbed || lane.stallTick >= 0) return;
   // Stalled: the nose gained under 2 cm over the last STALL_TICKS ticks with throttle applied.
   if (ticksInPhase % STALL_TICKS == 0) {
-   double nose = world(v, 0, MIN_Y, MAX_Z).z;
+   double nose = world(v, 0, lane.minY(), MAX_Z).z;
    boolean stuck = ticksInPhase > 40 && nose - lane.progressAt20 < 0.02;
    lane.progressAt20 = nose;
    if (!stuck) return;
@@ -586,7 +600,7 @@ public final class MercedesSeamProbe {
  private static void logLane(Lane lane) {
   var v = lane.vehicle;
   LOGGER.info(TAG + "lane=" + lane.name + " tick=" + ticksInPhase + " speed=" + f(speed(lane))
-    + " noseZ=" + f(world(v, 0, MIN_Y, MAX_Z).z - lane.seamZ()) + " frontAxleZ=" + f(world(v, 0, 0, FRONT_AXLE_Z).z - lane.seamZ())
+    + " noseZ=" + f(world(v, 0, lane.minY(), MAX_Z).z - lane.seamZ()) + " frontAxleZ=" + f(world(v, 0, 0, FRONT_AXLE_Z).z - lane.seamZ())
     + " rise=" + f(v.position.y - lane.startY) + " pitch=" + f(pitchDegrees(v)) + " throttle=" + f(v.throttleVar.currentValue));
  }
 
@@ -621,14 +635,14 @@ public final class MercedesSeamProbe {
   double junctionZ = lane.taperLength > 0 ? MAX_Z - lane.taperLength : MAX_Z;
   sb.append(" | underside(centre line, blocks past seam: height above floor / gap to collision top below)");
   for (double lz = junctionZ - 0.6; lz <= MAX_Z + 1e-9; lz += 0.1) {
-   double ly = MIN_Y + (lz > junctionZ ? lane.taperRise * (lz - junctionZ) / lane.taperLength : 0);
+   double ly = lane.minY() + (lz > junctionZ ? lane.taperRise * (lz - junctionZ) / lane.taperLength : 0);
    Vector3d p = world(v, 0, ly, lz);
    double top = topBelow(level, p.x, p.y + 0.6, p.z);
    sb.append(' ').append(f(p.z - lane.seamZ())).append(':').append(f(p.y - (FLOOR_Y + 1))).append('/').append(f(p.y - top));
   }
   // Forward casts: from the junction's (or plain front's) bottom edge and from each front
   // tyre's ground point, 5 mm up, 0.25 block along the body's forward axis.
-  for (double x : new double[]{-1.0, 0.0, 1.0}) castAhead(level, lane, sb, "junctionEdge x=" + x, world(v, x, MIN_Y + 0.005, junctionZ - 0.01), fwd);
+  for (double x : new double[]{-1.0, 0.0, 1.0}) castAhead(level, lane, sb, "junctionEdge x=" + x, world(v, x, lane.minY() + 0.005, junctionZ - 0.01), fwd);
   for (int i = 0; i < 2; i++) castAhead(level, lane, sb, "tyreGround " + names[i], world(v, wheels[i][0], -lane.radius + 0.005, wheels[i][1]), fwd);
   appendLiveBoxes(level, lane, sb, v);
   LOGGER.info(sb.toString());
