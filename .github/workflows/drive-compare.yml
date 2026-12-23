@@ -40,12 +40,6 @@ jobs:
       matrix:
         include:
           - {vehicle: quad, item: quad_olive, wheel: wheellarge}
-          - {vehicle: scout, item: scout_blue, wheel: wheelmedium}
-          - {vehicle: merc230, item: merc230_blue, wheel: wheelmedium}
-          - {vehicle: fordmustang69, item: fordmustang69_red, wheel: wheelmedium}
-          - {vehicle: firetruck, item: firetruck, wheel: wheellarge}
-          - {vehicle: gmcbrig, item: gmcbrig_black, wheel: wheellarge}
-          - {vehicle: ft17, item: ft17_olive, wheel: ft17track}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -81,7 +75,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
-          RUNS: iv-1,current-1,fixed-1
+          RUNS: iv-1,current-1,fixed-1,iv-2,current-2,fixed-2,fixed-set
         run: |
           ls -l build/div
           fixed=$(ls build/div/*.jar | grep -v -- '-sources\|-javadoc' | head -1)
