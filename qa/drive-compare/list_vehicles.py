@@ -1,0 +1,47 @@
+"""THROWAWAY: names and numbers of the ground vehicles in a content pack jar, no content."""
+import json, re, sys, zipfile
+G = 11.0
+def load(z, n):
+    t = z.read(n).decode('utf-8-sig')
+    try: return json.loads(t)
+    except ValueError: return json.loads(re.sub(r',(\s*[}\]])', r'\1', re.sub(r'^\s*//.*$', '', t, flags=re.M)))
+def pos(p):
+    p = p or [0, 0, 0]
+    return p if isinstance(p, list) else [p.get(k, 0) for k in 'xyz']
+z = zipfile.ZipFile(sys.argv[1]); parts, cars = {}, []
+for n in z.namelist():
+    if not n.endswith('.json') or 'jsondefs' not in n: continue
+    try: d = load(z, n)
+    except Exception as e: print('SKIP', n, type(e).__name__); continue
+    base = n.rsplit('/', 1)[1][:-5]
+    if '/vehicles/' in n: cars.append((base, d))
+    elif '/parts/' in n: parts[base] = d
+print('LIST', len(cars), 'vehicles', len(parts), 'parts')
+for name, d in sorted(cars, key=lambda c: c[1].get('motorized', {}).get('emptyMass', 0)):
+    m = d.get('motorized', {})
+    if m.get('isAircraft') or m.get('isBlimp'): kind = 'AIR'
+    elif m.get('isTrailer'): kind = 'TRAILER'
+    else: kind = 'GROUND'
+    boxes = [(pos(c.get('pos')), c['width'], c['height']) for g in d.get('collisionGroups') or [] for c in g.get('collisions', [])]
+    lo = [min(p[i] - (h if i == 1 else w) / 2 for p, w, h in boxes) for i in range(3)]
+    hi = [max(p[i] + (h if i == 1 else w) / 2 for p, w, h in boxes) for i in range(3)]
+    c = [(a + b) / 2 for a, b in zip(lo, hi)]
+    wheels, defaults = [], []
+    for p in d.get('parts') or []:
+        default = p.get('defaultPart') or next(iter((p.get('conditionalDefaultParts') or {}).values()), None)
+        if default: defaults.append(default.split(':')[-1])
+        ty = p.get('types') or []
+        if p.get('isSpare') or not any('ground' in t for t in ty): continue
+        part = parts.get((default or '').split(':')[-1], {}) if default else {}
+        gd = part.get('ground') or {}
+        h = gd.get('height') or p.get('minValue') or 0
+        q = pos(p.get('pos')); wheels.append((q[1], q[2], h, ty[0]))
+    mass = m.get('emptyMass', 0) + sum((parts.get(x, {}).get('generic') or {}).get('mass', 0) for x in defaults)
+    out = 'no wheels'
+    if wheels:
+        f = max(w[1] for w in wheels) - c[2]; r = c[2] - min(w[1] for w in wheels)
+        ht = sum(c[1] - w[0] + w[2] / 2 for w in wheels) / len(wheels)
+        lim = mass * G * max(.25, .65 * min(f, r) / ht) if min(f, r) > 0 and ht > 0 else float('inf')
+        out = f'wheels={len(wheels)} {wheels[0][3]} r={wheels[0][2]/2:.2f} front={f:.2f} rear={r:.2f} height={ht:.2f} limit={lim:.0f}{" LOWERED" if lim < 12000 else ""}'
+    subs = [(s.get('subName') or '') for s in d.get('definitions') or []]
+    print(f'LIST {kind} {name} mass={mass} size={hi[0]-lo[0]:.1f}x{hi[1]-lo[1]:.1f}x{hi[2]-lo[2]:.1f} {out} incremental={m.get("hasIncrementalThrottle", False)} first={subs[:1]} defaults={len(defaults)} missing={[x for x in defaults if x not in parts][:3]}')
