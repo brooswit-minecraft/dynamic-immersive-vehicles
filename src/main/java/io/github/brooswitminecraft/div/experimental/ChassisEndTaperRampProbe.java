@@ -114,6 +114,7 @@ public final class ChassisEndTaperRampProbe {
     case SETTLE -> {
      if (ticksInPhase >= SETTLE_TICKS) {
       for (Lane lane : lanes) { lane.reference().updatePose(); lane.start = new Vector3d(lane.reference().getPose().position()); }
+      for (Lane lane : lanes) dumpTerrain(level, lane, "beforeDrive");
       LOGGER.info(TAG + "driving every lane toward " + TARGET_SPEED + " m/s, push capped at " + MAX_IMPULSE_PER_TICK + " N*s per tick");
       next(Phase.DRIVE);
      }
@@ -121,7 +122,7 @@ public final class ChassisEndTaperRampProbe {
     case DRIVE -> {
      for (Lane lane : lanes) driveAndMeasure(lane);
      if (ticksInPhase % 40 == 0) for (Lane lane : lanes) logLane("tick=" + ticksInPhase, lane);
-     if (ticksInPhase >= DRIVE_TICKS) { summarize(); cleanup(level); next(Phase.DONE); }
+     if (ticksInPhase >= DRIVE_TICKS) { for (Lane lane : lanes) dumpTerrain(level, lane, "afterDrive"); summarize(); cleanup(level); next(Phase.DONE); }
     }
     case DONE -> {}
    }
@@ -190,6 +191,24 @@ public final class ChassisEndTaperRampProbe {
     }
    }
   }
+ }
+
+ /** Throwaway terrain check: what the ramp blocks became and their collision tops. */
+ private static void dumpTerrain(ServerLevel level, Lane lane, String when) {
+  if (lane.terrain != Terrain.GENTLE && lane.terrain != Terrain.STEEP) return;
+  StringBuilder sb = new StringBuilder(TAG + "TERRAIN " + when + " lane=" + lane.name);
+  for (int k = -1; k < 9; k++) {
+   for (int dy = 0; dy <= 1; dy++) {
+    BlockPos pos = new BlockPos(lane.x, FLOOR_Y + 1 + dy, blockZ(lane, k));
+    BlockState st = level.getBlockState(pos);
+    if (dy == 1 && st.isAir()) continue;
+    var shape = st.getCollisionShape(level, pos);
+    sb.append(" | k=").append(k).append(dy == 1 ? "+1" : "").append(' ').append(st)
+      .append(" colTop=").append(shape.isEmpty() ? "empty" : String.format(Locale.ROOT, "%.4f", shape.max(net.minecraft.core.Direction.Axis.Y)))
+      .append(" boxes=").append(shape.toAabbs().size());
+   }
+  }
+  LOGGER.info(sb.toString());
  }
 
  /** World z of the block at index k ahead of the body along the lane's direction. */
