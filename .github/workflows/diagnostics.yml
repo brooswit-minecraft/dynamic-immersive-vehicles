@@ -464,6 +464,11 @@ jobs:
           grep 'DIV chassisEndTaper\]' server.log || true
           echo "=== Mercedes seam probe log lines ==="
           grep 'DIV mercedesSeamProbe' server.log || true
+          echo "=== seam trace: $(grep -c 'DIV seamTrace' server.log || true) lines ==="
+          grep 'DIV seamTrace\] SHAPE' server.log | head -12 || true
+          grep 'DIV seamTrace\] STALL' server.log | head -12 || true
+          grep 'DIV seamTrace\] SAMPLE' server.log | head -40 || true
+          grep -n -A8 'SeamContactTrace' server.log | head -40 || true
           echo "=== result: $status ==="
           if [ "$status" != "PROBE_COMPLETE" ]; then
             echo "Mercedes seam probe did not complete cleanly (status=$status) - see server.log." >&2
