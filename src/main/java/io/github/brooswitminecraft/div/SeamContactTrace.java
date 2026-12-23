@@ -51,7 +51,7 @@ final class SeamContactTrace {
    boolean hit, Vec3 hitLocation, BlockPos hitBlock, String hitFace, double compression, double loadN, double driveShare) {}
 
  private static final class State {
-  long ticks; int lines; boolean shapeLogged; boolean stalled;
+  long ticks, throttleTicks; int lines; boolean shapeLogged; boolean stalled;
   final double[] progressRing = new double[STALL_WINDOW]; int ringFilled;
   double progress; Vector3d lastPosition;
  }
@@ -69,17 +69,20 @@ final class SeamContactTrace {
   s.ticks++;
   if (s.lastPosition != null) s.progress += new Vector3d(position).sub(s.lastPosition).dot(forward);
   s.lastPosition = new Vector3d(position);
-  int slot = (int) (s.ticks % STALL_WINDOW);
+  boolean throttleOn = Math.abs(throttle) > 0.05;
+  // The stall window counts only ticks with throttle on, so pressing the throttle from rest is
+  // not itself a stall.
+  if (!throttleOn) { s.stalled = false; s.ringFilled = 0; return ""; }
+  int slot = (int) (s.throttleTicks++ % STALL_WINDOW);
   double past = s.progressRing[slot];
   s.progressRing[slot] = s.progress;
+  boolean windowFull = s.ringFilled >= STALL_WINDOW;
   if (s.ringFilled < STALL_WINDOW) s.ringFilled++;
   if (s.lines >= MAX_LINES_PER_VEHICLE) return "";
-  boolean throttleOn = Math.abs(throttle) > 0.05;
   double speed = velocity.dot(forward);
-  if (!throttleOn) { s.stalled = false; return ""; }
-  if (s.ringFilled >= STALL_WINDOW && Math.abs(s.progress - past) < STALL_PROGRESS) {
+  if (windowFull && Math.abs(s.progress - past) < STALL_PROGRESS) {
    if (!s.stalled) { s.stalled = true; return "STALL"; }
-  } else if (Math.abs(s.progress - past) > 0.2) s.stalled = false;
+  } else if (windowFull && Math.abs(s.progress - past) > 0.2) s.stalled = false;
   if (Math.abs(speed) < SLOW_SPEED && s.ticks % SAMPLE_EVERY == 0) return "SAMPLE";
   return "";
  }
