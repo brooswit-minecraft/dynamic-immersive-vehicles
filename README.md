@@ -587,6 +587,19 @@ after changes.
 }
 ```
 
+`driveForce` and `brakeForce` (newtons over all wheels, defaults `8000` and
+`12000`) are used exactly as written when you set them, directly or through a
+template. When you leave one out, its default is lowered for a ground vehicle
+that it would tip over: at most 65% of the force that lifts the front or rear
+wheels, worked out from the vehicle's weight, wheelbase and height
+([`TipSafeForce`](src/main/java/io/github/brooswitminecraft/div/TipSafeForce.java)).
+A 450 kg quad gets about 2500 N of each. There is no minimum, so a very short
+or tall vehicle can end up with little push of its own; set the two values if
+you want more than it can take without tipping. (`gearRatioAware`, off by
+default, still scales the drive force per gear afterwards.) An ordinary car, truck or bus is far
+under its limit and keeps the full defaults, and so do trailers, vehicles
+whose wheels are all on one axle, and a plane's or helicopter's thrust.
+
 `marineSteerDegrees` (optional, 0-60 degrees) is an independent steering
 limit for water-propeller thrust direction (float-only hulls, and the water
 side of an amphibious vehicle) - a separate bound from `maxSteerDegrees`,
