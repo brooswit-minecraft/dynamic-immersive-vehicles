@@ -23,7 +23,7 @@ SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
 RUNS = {"iv-1": (None, None), "current-1": ("current", None), "fixed-1": ("fixed", None),
-        "iv-2": (None, None), "current-2": ("current", None), "fixed-2": ("fixed", "file from current-1"),
+        "iv-2": (None, None), "current-2": ("current", None), "fixed-2": ("fixed", None),
         "fixed-set": ("fixed", {"driveForce": 8000.0, "brakeForce": 12000.0})}
 STATE = {}
 
@@ -113,7 +113,7 @@ def summarize(name, data):
             "gapMeanMs": round(sum(gaps) / len(gaps), 1)}, first, end
 
 
-def drive(name, base, work, vehicle, neoforge, project, fixed):
+def drive(name, base, work, vehicle, neoforge, project, previous):
     jar, extra = RUNS[name]
     logs, root, game = work / "logs" / name, base / "server", work / name
     logs.mkdir(parents=True)
@@ -124,11 +124,12 @@ def drive(name, base, work, vehicle, neoforge, project, fixed):
     shutil.copytree(base / "client", game)
     for place in (root, game):
         jars = list((place / "mods").glob(old.DIV_JAR))
-        require(len(jars) == 1 and "experimental.8" in jars[0].name, f"{name}: DIV jars {jars}")
-        if jar != "current":
+        require(len(jars) == 1 and "experimental.9" in jars[0].name, f"{name}: DIV jars {jars}")
+        # "fixed" is the pack exactly as it is; the others only swap or drop this one jar.
+        if jar != "fixed":
             jars[0].unlink()
-        if jar == "fixed":
-            shutil.copy(fixed, place / "mods")
+        if jar == "current":
+            shutil.copy(previous, place / "mods")
         if isinstance(extra, dict):
             quad = {**old.QUAD, **extra}
             (place / "config" / SETTINGS).write_text(json.dumps({"templates": {}, "vehicles": {f"mtsofficialpack:{vehicle}": quad}, "parts": {}}), encoding="utf-8")
@@ -176,7 +177,7 @@ def main():
     parser.add_argument("--item", required=True)
     parser.add_argument("--wheel", required=True)
     parser.add_argument("--runs", required=True)
-    parser.add_argument("--fixed", required=True, type=Path)
+    parser.add_argument("--previous", required=True, type=Path)
     parser.add_argument("--bootstrap", required=True, type=Path)
     parser.add_argument("--installer", required=True, type=Path)
     args = parser.parse_args()
@@ -211,7 +212,7 @@ def main():
     for name in args.runs.split(","):
         print(f"::group::{name} with {args.vehicle}", flush=True)
         try:
-            results.append(drive(name, base, work, args.vehicle, neoforge, project, args.fixed.resolve()))
+            results.append(drive(name, base, work, args.vehicle, neoforge, project, args.previous.resolve()))
         except (SuiteError, OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
             failed.append(name)
             traceback.print_exc()
