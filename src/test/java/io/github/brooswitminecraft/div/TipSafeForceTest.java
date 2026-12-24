@@ -31,8 +31,16 @@ class TipSafeForceTest {
   assertEquals(2 * one, limit(900, .625, .6875, QUAD_HEIGHT), 1e-9);
   assertEquals(one / 2, TipSafeForce.limit(450, GRAVITY / 2, new double[]{.625, -.6875}, new double[]{-QUAD_HEIGHT, -QUAD_HEIGHT}), 1e-9);
  }
- @Test void anUnevenLayoutStillKeepsAQuarterOfItsWeight() {
-  assertEquals(1000 * GRAVITY * .25, limit(1000, .01, 2, 1), 1e-9);
+ @Test void neverAboveTheMarginHoweverShortOrTallTheVehicle() {
+  // The center of mass almost over the front axle: 1% of the weight tips it, so the limit is .65%.
+  assertEquals(1000 * GRAVITY * .0065, limit(1000, .01, 2, 1), 1e-9);
+  for (double front : new double[]{.001, .01, .1, .3, 1, 3})
+   for (double rear : new double[]{.001, .01, .1, .3, 1, 3})
+    for (double height : new double[]{.1, .5, 1, 3, 10}) {
+     double tipsAt = 1000 * GRAVITY * Math.min(front, rear) / height;
+     double limit = limit(1000, front, rear, height);
+     assertTrue(limit > 0 && limit <= TipSafeForce.MARGIN * tipsAt * (1 + 1e-12), front + "/" + rear + "/" + height + ": " + limit + " of " + tipsAt);
+    }
  }
  @Test void noLimitWithoutWheelsOnBothSidesOfTheCenter() {
   assertEquals(Double.POSITIVE_INFINITY, TipSafeForce.limit(450, GRAVITY, new double[0], new double[0]));

@@ -20,13 +20,13 @@ final class TipSafeForce {
   * (450 kg with its driver) at about 2500 N. Driven in the game, it then leans about 8 degrees at
   * most when it pulls away or brakes hard; with 8000/12000 N it leaned 36 and rolled over. */
  static final double MARGIN = .65;
- /** Never under a quarter of the weight, so an unusual wheel layout can still pull away and stop. */
- static final double LEAST_WEIGHT_SHARE = .25;
  /**
   * The most force, in newtons over all wheels, that a default may ask of the tires.
   * {@code wheelZ} and {@code contactY} are each wheel's position along the vehicle and the height
   * of its contact with the ground, both relative to the center of mass (so {@code contactY} is
-  * negative). Infinite, meaning "no limit", when the wheels don't reach both sides of the center of
+  * negative). Always {@link #MARGIN} of the tipping force, however small that is: a center of mass
+  * almost over an axle leaves next to nothing, and such a vehicle needs a configured force to pull
+  * harder than it can without tipping. Infinite, meaning "no limit", when the wheels don't reach both sides of the center of
   * mass: such a vehicle (a single axle, for example) isn't balanced by its own wheels, and this
   * calculation says nothing about it.
   */
@@ -40,6 +40,6 @@ final class TipSafeForce {
   }
   double distance = Math.min(front, -rear);
   if (!(distance > 0) || !(height > 0)) return Double.POSITIVE_INFINITY;
-  return massKg * gravity * Math.max(LEAST_WEIGHT_SHARE, MARGIN * distance / height);
+  return massKg * gravity * MARGIN * distance / height;
  }
 }
