@@ -167,6 +167,13 @@ def ramp_script(said):
                 key("keyup", each)
         said.append(f"{name} {time.monotonic() - began:.1f}s parked={rows()[-1]['parked']}")
         STATE["marks"].append((name, int(rows()[-1]["tick"])))
+    def unpark():  # N is Immersive Vehicles' own key for the parking brake, a toggle
+        for turn in range(8):
+            if rows()[-1]["parked"] not in ("1", "true"):
+                break
+            press("unpark", ["n"], lambda data: data[-1]["parked"] not in ("1", "true"), .35)
+            time.sleep(.5)
+        require(rows()[-1]["parked"] not in ("1", "true"), "the parking brake never came off")
     never = lambda z: False
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
@@ -176,14 +183,10 @@ def ramp_script(said):
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         press("park", ["Shift_R", "s"], lambda data: data[-1]["parked"] in ("1", "true"), 1.5)
         press("stand", [], lambda data: False, 6)
-        for turn in range(8):  # the key is a toggle and one short press can get lost
-            press("unpark", ["Shift_R", "s"], lambda data: data[-1]["parked"] not in ("1", "true"), .35)
-            time.sleep(.5)
-            if rows()[-1]["parked"] not in ("1", "true"):
-                break
-        require(rows()[-1]["parked"] not in ("1", "true"), "the parking brake never came off")
+        unpark()
         cruise("start again", None, lambda z: z > crest + 9, 15)
         press("brake on top", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        unpark()
         cruise("back down", None, lambda z: False, 1, go="s")
         cruise("back down", None, lambda z: z < FOOT + 5, 20, top=.15, go="s")
         press("brake backing down", ["w"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
