@@ -21,6 +21,8 @@ final class TipSafeForce {
   * (450 kg with its driver) at about 2500 N. Driven in the game, it then leans about 8 degrees at
   * most when it pulls away or brakes hard; with 8000/12000 N it leaned 36 and rolled over. */
  static final double MARGIN = .65;
+ /** Pull that gets a vehicle moving uphill, against what the slope takes just to stand still. */
+ private static final double UPHILL = 1.25;
  /**
   * The most force, in newtons over all wheels, that a default may ask of the tires.
   * {@code wheelZ} and {@code contactY} are each wheel's position along the vehicle and the height
@@ -83,12 +85,14 @@ final class TipSafeForce {
   * {@link #limit} for driving up a slope. {@code pull} is what the slope takes, in newtons, from
   * everything the wheels have to move. Holding still against that tips a vehicle no further than
   * its brakes do when it stands there, so it isn't what the margin is for: the margin counts only
-  * for the force on top of it. On the flat, and downhill, exactly the limit it was.
+  * for the force on top of it. It is raised only as far as {@link #UPHILL} of that pull, so a
+  * vehicle the limit already lets up the slope keeps exactly the limit it had, as does everything
+  * on the flat and downhill.
   */
  static double onSlope(double limit, double pull) {
   if (!(pull > 0) || !Double.isFinite(limit)) return limit;
   double tipsAt = limit / MARGIN;
-  return limit + (1 - MARGIN) * Math.min(pull, tipsAt);
+  return Math.max(limit, Math.min(limit + (1 - MARGIN) * Math.min(pull, tipsAt), UPHILL * pull));
  }
  /**
   * What is left of {@link #limit} once one end of the vehicle is off the ground: 1 while it stands,
