@@ -22,20 +22,24 @@ DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=60"
 SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
-RUNS = {"iv-1": (None, None), "current-1": ("current", None), "fixed-1": ("fixed", None),
-        "iv-2": (None, None), "current-2": ("current", None), "fixed-2": ("fixed", None),
-        "fixed-set": ("fixed", {"driveForce": 8000.0, "brakeForce": 12000.0})}
+RUNS = {"iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
+        "new-1": ("new", None), "new-2": ("new", None), "new-bare": ("new", "bare")}
 STATE = {}
 
 
 def make_ground(server):
-    server.run("forceload add 150 930 190 1140", r"chunks? in minecraft:overworld|Marked", 300)
-    for corner in ("150 100 930", "190 100 1140", "150 100 1140", "190 100 930", "170 100 1030"):
-        deadline = time.monotonic() + 300
+    """A level stone field, 201 by 201, so a vehicle can turn both ways on it."""
+    server.run("forceload add 70 930 280 1140", r"chunks? in minecraft:overworld|Marked", 300)
+    for corner in ("70 100 930", "280 100 1140", "70 100 1140", "280 100 930", "170 100 1030"):
+        deadline = time.monotonic() + 400
         while server.run(f"execute if loaded {corner}", r"Test (passed|failed)").group(1) != "passed":
             require(time.monotonic() < deadline, f"never generated {corner}")
             time.sleep(2)
-    server.run("fill 156 159 935 186 159 1135 minecraft:stone", r"Successfully filled")
+    for x in range(75, 276, 67):
+        for z in range(935, 1136, 67):
+            box = f"{x} {{}} {z} {min(x + 66, 275)} {{}} {min(z + 66, 1135)}"
+            server.run("fill " + box.format(160, 166) + " minecraft:air", r"Successfully filled|No blocks were filled", 60)
+            server.run("fill " + box.format(159, 159) + " minecraft:stone", r"Successfully filled", 60)
     server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
     server.run("save-all flush", r"Saved the game", 300)
 
@@ -61,18 +65,34 @@ def drive_step(server, words):
                             stdout=subprocess.PIPE, text=True).stdout.split()[-1]
     subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True, timeout=20)
     said = []
-    for name, limit, done in (("w", 9, lambda now: now >= TARGET), ("s", 9, lambda now: now <= STOPPED)):
-        key("keydown", name)
+
+    def hold(names, limit, done=lambda now: False, least=0.6):
+        for name in names:
+            key("keydown", name)
         began = time.monotonic()
         try:
             while time.monotonic() - began < limit:
                 time.sleep(0.02)
                 data = rows()
-                if time.monotonic() - began > 0.6 and done(speed(data, len(data) - 1)):
+                if time.monotonic() - began > least and done(speed(data, len(data) - 1)):
                     break
         finally:
-            key("keyup", name)
-        said.append(f"{name} {time.monotonic() - began:.1f}s")
+            for name in names:
+                key("keyup", name)
+        said.append(f"{'+'.join(names) or 'none'} {time.monotonic() - began:.1f}s")
+        STATE["marks"].append(("+".join(names) or "none", int(rows()[-1]["tick"])))
+    STATE["marks"] = [("start", int(rows()[-1]["tick"]))]
+    hold([], 2)  # engine on, no key: does it stay where it is?
+    hold(["w"], 9, lambda now: now >= TARGET)
+    hold([], 1.5)
+    hold(["w"], 4, lambda now: now >= TARGET)
+    hold(["w", "a"], 2.5)
+    hold(["w"], 1.5)
+    hold(["w", "d"], 2.5)
+    hold(["w"], 1)
+    hold(["s"], 9, lambda now: now <= STOPPED)
+    hold(["s"], 3)  # keeps holding: Immersive Vehicles may go into reverse
+    hold(["s", "a"], 2)
     time.sleep(2)
     print("      keys:", ", ".join(said), flush=True)
     client.DROVE.append(1)
@@ -82,38 +102,32 @@ ORIGINAL, client.drive_step = client.drive_step, drive_step
 
 
 def summarize(name, data):
-    first = next((i for i, row in enumerate(data) if float(row["throttle"]) > 0.5), None)
-    require(first is not None, f"{name}: the throttle never opened")
-    brake = next((i for i in range(first + 5, len(data)) if float(data[i]["brake"]) > 0.5), None)
-    require(brake is not None, f"{name}: the brake never came on")
-    rest = float(data[first - 1]["noseUp"])
-    speeds = [speed(data, i) for i in range(len(data))]
-    stop = next((i for i in range(brake, len(data)) if speeds[i] <= 0.02), None)
-    end = min(len(data), (stop or len(data) - 1) + 20)
-
-    def path(a, b):
-        return ((float(data[b]["x"]) - float(data[a]["x"])) ** 2 + (float(data[b]["z"]) - float(data[a]["z"])) ** 2) ** 0.5
-
-    def reach(value):
-        at = next((i for i in range(first, brake + 5) if speeds[i] >= value), None)
-        return None if at is None else at - first
-
-    def lean(a, b):
-        values = [float(row["noseUp"]) - rest for row in data[a:b]]
-        return round(max(values), 1), round(-min(values), 1)
-    up, back = lean(first, brake), lean(brake, end)
-    gaps = [float(row["gapMs"]) for row in data[first:end]]
-    top = max(speeds[first:brake + 5])
-    return {"run": name, "vehicles": sorted({int(row["vehicles"]) for row in data}), "mass": float(data[first]["mass"]),
-            "ticksTo.1": reach(.1), "ticksTo.2": reach(.2), "ticksTo.3": reach(.3), "driveTicks": brake - first,
-            "driveBlocks": round(path(first, brake), 1), "topSpeed": round(top, 3),
-            "driveNoseUp": up[0], "driveNoseDown": up[1], "brakeFrom": round(speeds[brake], 3),
-            "brakeTicks": None if stop is None else stop - brake, "brakeBlocks": None if stop is None else round(path(brake, stop), 2),
-            "brakeNoseUp": back[0], "brakeNoseDown": back[1], "minUpright": min(float(row["upY"]) for row in data[first:end]),
-            "gapMeanMs": round(sum(gaps) / len(gaps), 1)}, first, end
+    """Per key phase: what the vehicle did, from its real position and attitude."""
+    index = {int(row["tick"]): i for i, row in enumerate(data)}
+    marks = [(what, index[tick]) for what, tick in STATE["marks"]]
+    first, end = marks[0][1], marks[-1][1]
+    out = {"run": name, "vehicles": sorted({int(row["vehicles"]) for row in data}), "mass": float(data[first]["mass"])}
+    f = lambda i, k: float(data[i][k])
+    rest = f(max(0, first - 1), "rollDeg")
+    for number, ((_, a), (what, b)) in enumerate(zip(marks, marks[1:])):
+        span = range(a, b + 1)
+        yaw = 0
+        for i in range(a, b):
+            yaw += (f(i + 1, "yaw") - f(i, "yaw") + 540) % 360 - 180
+        path = sum(((f(i + 1, "x") - f(i, "x")) ** 2 + (f(i + 1, "z") - f(i, "z")) ** 2) ** .5 for i in range(a, b))
+        rolls = [f(i, "rollDeg") - rest for i in span]
+        # Side slip: how far the real movement points away from the nose, while it moves.
+        out[f"{number}:{what}"] = {"ticks": b - a, "blocks": round(path, 2), "speed": [round(speed(data, a), 3), round(speed(data, b), 3)],
+                                   "yaw": round(yaw, 1), "roll": [round(min(rolls), 1), round(max(rolls), 1), round(rolls[-1], 1)],
+                                   "minUp": round(min(f(i, "upY") for i in span), 3), "nose": [round(min(f(i, "noseUp") for i in span), 1), round(max(f(i, "noseUp") for i in span), 1)],
+                                   "throttle": round(max(f(i, "throttle") for i in span), 2), "grounded": [min(int(data[i]["grounded"]) for i in span), max(int(data[i]["grounded"]) for i in span)],
+                                   "rpm": round(f(b, "rpm")), "gear": f(b, "gear")}
+    gaps = [f(i, "gapMs") for i in range(first, end)]
+    out["gapMeanMs"] = round(sum(gaps) / len(gaps), 1)
+    return out, first, end
 
 
-def drive(name, base, work, vehicle, neoforge, project, previous):
+def drive(name, base, work, vehicle, neoforge, project):
     jar, extra = RUNS[name]
     logs, root, game = work / "logs" / name, base / "server", work / name
     logs.mkdir(parents=True)
@@ -125,17 +139,11 @@ def drive(name, base, work, vehicle, neoforge, project, previous):
     for place in (root, game):
         jars = list((place / "mods").glob(old.DIV_JAR))
         require(len(jars) == 1 and "experimental.9" in jars[0].name, f"{name}: DIV jars {jars}")
-        # "fixed" is the pack exactly as it is; the others only swap or drop this one jar.
-        if jar != "fixed":
-            jars[0].unlink()
-        if jar == "current":
-            shutil.copy(previous, place / "mods")
-        if isinstance(extra, dict):
-            quad = {**old.QUAD, **extra}
-            (place / "config" / SETTINGS).write_text(json.dumps({"templates": {}, "vehicles": {f"mtsofficialpack:{vehicle}": quad}, "parts": {}}), encoding="utf-8")
-        elif extra and (work / "logs" / "current-1" / SETTINGS).is_file():
-            shutil.copy(work / "logs" / "current-1" / SETTINGS, place / "config")
-            print("      uses the settings file the current release wrote", flush=True)
+        jars[0].unlink()
+        if jar:
+            shutil.copy(STATE["jars"][jar], place / "mods")
+        if extra == "bare":  # an existing settings file without the quad's own entry
+            (place / "config" / SETTINGS).write_text(json.dumps({"templates": {}, "vehicles": {}, "parts": {}}), encoding="utf-8")
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
@@ -163,8 +171,8 @@ def drive(name, base, work, vehicle, neoforge, project, previous):
     result, first, end = summarize(name, data)
     result["vehicle"] = vehicle
     print("RESULT " + json.dumps(result), flush=True)
-    for row in data[max(0, first - 3):end]:
-        print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "speed", "throttle", "brake", "gear", "rpm")))
+    for row in data[max(0, first - 60):end:2]:
+        print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer")))
     require(result["vehicles"] == [1], f"{name}: vehicles in the world: {result['vehicles']}")
     shutil.rmtree(game)
     return result
@@ -175,15 +183,19 @@ def main():
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--vehicle", required=True)
     parser.add_argument("--item", required=True)
-    parser.add_argument("--wheel", required=True)
+    parser.add_argument("--pack", default="mtsofficialpack")
+    parser.add_argument("--extra", type=Path)
+    parser.add_argument("--base", type=Path)
+    parser.add_argument("--new", type=Path)
     parser.add_argument("--runs", required=True)
-    parser.add_argument("--previous", required=True, type=Path)
     parser.add_argument("--bootstrap", required=True, type=Path)
     parser.add_argument("--installer", required=True, type=Path)
     args = parser.parse_args()
     require(os.environ.get("DISPLAY"), "a client needs a screen; run this under xvfb-run")
-    os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:mtsofficialpack.{args.item}", TRY_NAME=args.vehicle,
-                      TRY_WHEEL=args.wheel, QUAD_ROUTE="171 160 955 0 1")
+    os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:{args.pack}.{args.item}", TRY_NAME=args.vehicle,
+                      QUAD_ROUTE="171 160 985 0 1")
+    STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve()}
+    extras = sorted(args.extra.resolve().glob("*.jar")) if args.extra else []
     roster, work = sickos_pack.load_roster(), args.work.resolve()
     base, neoforge = work / "base", roster["pack"]["versions"]["neoforge"]
     (work / "logs").mkdir(parents=True)
@@ -194,6 +206,8 @@ def main():
     root = base / "server"
     world.install(root, args.bootstrap.resolve(), args.installer.resolve(), "server")
     world.check_install(roster, root, "server")
+    for jar in extras:
+        shutil.copy(jar, root / "mods")
     world.install_neoforge(root, neoforge)
     world.write_preset(root, work / "logs")
     shutil.copytree(root / "config", base / "kept" / "config")
@@ -203,6 +217,8 @@ def main():
     shutil.copytree(root / "mods", base / "kept" / "mods")
     world.install(base / "client", args.bootstrap.resolve(), args.installer.resolve(), "client")
     world.check_install(roster, base / "client", "client")
+    for jar in extras:
+        shutil.copy(jar, base / "client" / "mods")
     (base / "client" / "options.txt").write_text(client.OPTIONS, encoding="utf-8")
     project = work / "probe"
     shutil.copytree(client.FIXTURE, project)
@@ -212,7 +228,7 @@ def main():
     for name in args.runs.split(","):
         print(f"::group::{name} with {args.vehicle}", flush=True)
         try:
-            results.append(drive(name, base, work, args.vehicle, neoforge, project, args.previous.resolve()))
+            results.append(drive(name, base, work, args.vehicle, neoforge, project))
         except (SuiteError, OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
             failed.append(name)
             traceback.print_exc()

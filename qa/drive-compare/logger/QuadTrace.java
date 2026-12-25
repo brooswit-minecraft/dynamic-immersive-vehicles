@@ -35,7 +35,7 @@ public final class QuadTrace {
 
     public QuadTrace() throws IOException {
         out = new PrintWriter("quad-trace.csv", "UTF-8");
-        out.println("tick,ms,gapMs,workMs,vehicles,x,y,z,noseUp,rollDeg,upY,yaw,speed,throttle,brake,parked,gear,rpm,target,force,grounded,mass");
+        out.println("tick,ms,gapMs,workMs,vehicles,x,y,z,noseUp,rollDeg,upY,yaw,speed,throttle,brake,parked,gear,rpm,target,force,grounded,mass,steer");
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::before);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::after);
     }
@@ -71,33 +71,52 @@ public final class QuadTrace {
         }
         PartEngine engine = car.engines.isEmpty() ? null : car.engines.get(0);
         var o = car.orientation;
-        out.println(String.format(Locale.ROOT, "%d,%d,%.1f,%.1f,%d,%.4f,%.4f,%.4f,%.2f,%.2f,%.4f,%.1f,%.4f,%.2f,%.2f,%s,%.0f,%.0f,%.0f,%.3f,%d,%.1f",
+        out.println(String.format(Locale.ROOT, "%d,%d,%.1f,%.1f,%d,%.4f,%.4f,%.4f,%.2f,%.2f,%.4f,%.1f,%.4f,%.2f,%.2f,%s,%.0f,%.0f,%.0f,%.3f,%d,%.1f,%.2f",
                 tick, (began - born) / 1000000, gap, work, count, car.position.x, car.position.y, car.position.z,
                 Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, o.m12)))), Math.toDegrees(Math.atan2(o.m10, o.m11)), o.m11,
                 Math.toDegrees(Math.atan2(o.m02, o.m22)), car.axialVelocity, car.throttleVar.currentValue, car.brakeVar.currentValue,
                 car.parkingBrakeVar.isActive, engine == null ? 0 : engine.currentGearVar.currentValue, engine == null ? 0 : engine.rpm,
                 number(engine, "engineTargetRPM"), number(engine, "engineForceValue"),
-                car.groundDeviceCollective.groundedGroundDevices.size(), car.currentMass));
+                car.groundDeviceCollective.groundedGroundDevices.size(), car.currentMass, steer(car)));
         out.flush();
     }
 
-    /** A vehicle from the creative tab comes without wheels or seats: add the pack's own. */
-    private static void fit(EntityVehicleF_Physics car) {
-        String wheel = System.getenv().getOrDefault("TRY_WHEEL", "wheelmedium");
-        for (int slot = 0; slot < car.definition.parts.size(); slot++) {
-            JSONPartDefinition place = car.definition.parts.get(slot);
-            boolean ground = place.types.stream().anyMatch(type -> type.startsWith("ground_"));
-            if (car.partsInSlots.get(slot) != null || !(ground || place.isController)) {
-                continue;
-            }
-            for (AItemPack<?> item : PackParser.getAllItemsForPack("mtsofficialpack", true)) {
-                if (item instanceof AItemPart part && part.isPartValidForPackDef(place, car.subDefinition, true)
-                        && (!ground || part.definition.systemName.equals(wheel))) {
-                    APart added = car.addPartFromStack(part.getNewStack(null), null, slot, false, false);
-                    say("fitted " + part.definition.systemName + " in slot " + slot + ": " + (added != null));
-                    break;
+    private static double steer(EntityVehicleF_Physics car) {
+        for (Class<?> type = car.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (field.getType() == ComputedVariable.class && field.getName().toLowerCase(Locale.ROOT).equals("rudderanglevar")) {
+                    try {
+                        field.setAccessible(true);
+                        return ((ComputedVariable) field.get(car)).currentValue;
+                    } catch (ReflectiveOperationException | RuntimeException error) {
+                        return Double.NaN;
+                    }
                 }
             }
+        }
+        return Double.NaN;
+    }
+
+    /** A vehicle from the creative tab may come without parts: add the ones its own pack names as defaults. */
+    private static void fit(EntityVehicleF_Physics car) {
+        for (int slot = 0; slot < car.definition.parts.size(); slot++) {
+            JSONPartDefinition place = car.definition.parts.get(slot);
+            boolean needed = place.isController || place.types.stream().anyMatch(type -> type.startsWith("ground_") || type.startsWith("engine_"));
+            if (car.partsInSlots.get(slot) != null || !needed) {
+                continue;
+            }
+            String name = place.defaultPart;
+            if (name == null || !name.contains(":")) {
+                say("no default for slot " + slot + " " + place.types);
+                continue;
+            }
+            boolean done = false;
+            for (AItemPack<?> item : PackParser.getAllItemsForPack(name.split(":")[0], true)) {
+                if (!done && item instanceof AItemPart part && part.definition.systemName.equals(name.split(":")[1]) && part.isPartValidForPackDef(place, car.subDefinition, false)) {
+                    done = car.addPartFromStack(part.getNewStack(null), null, slot, false, false) != null;
+                }
+            }
+            say("fitted " + name + " in slot " + slot + ": " + done);
         }
     }
 
@@ -129,7 +148,7 @@ public final class QuadTrace {
             Point3D at = part.localOffset;
             String more = part instanceof PartGroundDevice || part instanceof PartEngine ? variables(part, part.getClass()) : "";
             if (part instanceof PartGroundDevice wheel) {
-                more += " height=" + wheel.getHeight() + " width=" + wheel.getWidth() + " driven=" + wheel.placementDefinition.isController;
+                more += " height=" + wheel.getHeight() + " width=" + wheel.getWidth() + " spare=" + wheel.isSpare;
             }
             if (part instanceof PartEngine engine) {
                 more += " gearRatios=" + engine.definition.engine.gearRatios;

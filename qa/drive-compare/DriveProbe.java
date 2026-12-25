@@ -48,8 +48,8 @@ final class DriveProbe {
         if (age == 900) {
             Screenshot.grab(game.gameDirectory, "sickos-drive.png", game.getMainRenderTarget(), message -> { });
         }
-        if (age >= 900) {
-            return age > 940 && end("gave up in stage " + stage);
+        if (age >= 1000) {
+            return age > 1040 && end("gave up in stage " + stage);
         }
         switch (stage) {
             case 0 -> {
@@ -130,10 +130,10 @@ final class DriveProbe {
                 if (age % 10 == 0) {
                     say(String.format(Locale.ROOT, "t=%d moved=%.2f %s", age, away, state()));
                 }
-                if (age == 70) {
+                if (age == 250) {
                     Screenshot.grab(game.gameDirectory, "sickos-drive.png", game.getMainRenderTarget(), message -> { });
                 }
-                if (age == 560) {
+                if (age == 860) {
                     seen.put("moved", away);
                     seen.put("topSpeedBlocksPerTick", top);
                     seen.put("atRest", Math.abs(vehicle.axialVelocity) < 0.02);

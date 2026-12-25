@@ -1,28 +1,64 @@
 name: Bike and ATV drive (throwaway)
 # THROWAWAY, never merge. Read-only: no secrets, no release, no content pack upload.
+# Every game it starts runs and ends inside its job.
 on:
   push:
     branches: [claude/bike-atv-drive]
 permissions:
   contents: read
+concurrency:
+  group: bike-atv-drive
+  cancel-in-progress: true
 jobs:
-  list:
+  drive:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, runs: 'base-1,iv-1'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, runs: 'base-1,base-bare,iv-1'}
+          - {pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, runs: 'base-1'}
+          - {pack: belroftmotors, vehicle: nugget, item: nugget, runs: 'base-1'}
+          - {pack: belroftmotors, vehicle: keeper, item: keeper, runs: 'base-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {repository: brooswit-minecraft/sickos, ref: 227ae99c126b740064c814f7795d934d61fe51f9, path: sickos, persist-credentials: false}
+        with: {repository: brooswit-minecraft/sickos, ref: b3d121cb37941c4c3aebc7e91ba519953957dffb, path: sickos, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/sickos, ref: 227ae99c126b740064c814f7795d934d61fe51f9, path: trial, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
-      - run: |
-          ls sickos/mods | tr '\n' ' '
-          python3 qa/drive-compare/fetch_pins.py sickos/mods build/packs belroft trin unu immersive official
-          ls -l build/packs
-          python3 qa/drive-compare/list_packs.py 'silver|quad|sedan|rodeo|bike|trike|atv' build/packs/*.jar
-      - name: Wheel states Immersive Vehicles keeps
+      - name: Fetch the released build, the installer and the pinned content pack
         run: |
-          cd build/packs; J=$(ls | grep -i immersive | grep -vi flowing | head -1); echo "$J"
-          P=minecrafttransportsimulator.entities
-          for c in instances.PartGroundDevice instances.APart components.AEntityE_Interactable; do echo "== $c"; javap -p -cp "$J" $P.$c | grep -iE 'isSpare|active|flat|damage|broken|boolean|canCollide|onGround'; done
+          mkdir -p build/div build/tools build/packs
+          curl -fsSL --retry 3 -o build/div/base.jar https://github.com/brooswit-minecraft/dynamic-immersive-vehicles/releases/download/v0.1.0-experimental.10/dynamic-immersive-vehicles-0.1.0-experimental.10.jar
+          curl -fsSL --retry 3 -o build/tools/bootstrap.jar https://github.com/packwiz/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar
+          curl -fsSL --retry 3 -o build/tools/installer.jar https://github.com/packwiz/packwiz-installer/releases/download/v0.5.14/packwiz-installer.jar
+          sha256sum -c <<'SUMS'
+          c0b14dd322d477734e3e90c23bf9c4c506e4bb0ee40dc6a26143b773012a3f89  build/div/base.jar
+          a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c  build/tools/bootstrap.jar
+          c9f646908d340d84773948a9a7d98bc1dae250d35e1016dc6e2b8459760b5598  build/tools/installer.jar
+          SUMS
+          if [ ${{ matrix.pack }} != mtsofficialpack ]; then python3 qa/drive-compare/fetch_pins.py trial/mods build/packs belroft; fi
+      - name: Install a virtual screen and software graphics
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth xdotool libgl1-mesa-dri libopenal1
+      - name: Drive
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+          SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
+        run: |
+          xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
+            --work build/drive --pack ${{ matrix.pack }} --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
+            --runs "${{ matrix.runs }}" --base build/div/base.jar --extra build/packs \
+            --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
+      - name: Say what is still running
+        if: always()
+        run: pgrep -af 'java|Xvfb' || echo "no game process is left"
