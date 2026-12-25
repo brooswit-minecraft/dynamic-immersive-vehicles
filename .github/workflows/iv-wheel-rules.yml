@@ -18,12 +18,13 @@ jobs:
           python3 qa/tmp/fetch_pins.py sickos/mods build/packs immersive-vehicles.pw belroft trin unu
           J=$(ls build/packs/Immersive*.jar)
           M=minecrafttransportsimulator
-          show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | cut -c1-170 | head -${3:-60} | sed "s/^/${2} /"; }
-          for c in APart PartGroundDevice PartPropeller AEntityD_Definable AEntityE_Interactable; do for d in entities.instances entities.components; do
-            javap -p -c -cp "$J" $M.$d.$c 2>/dev/null | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v c=$c '/^  [a-z].*\(/ {m=$0} /isActiveVar/ && !/^  / {print "ACT " c " | " m " | " $0}' | cut -c1-330; done; done
-          show $M.entities.instances.APart update 200 | grep -v "^update *$" | head -200
-          show $M.entities.instances.PartPropeller addToForceOutput 160
-          show $M.entities.instances.EntityVehicleF_Physics getForcesAndMotions 420
+          show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
+          for c in jsondefs.JSONAnimationDefinition 'jsondefs.JSONAnimationDefinition$AnimationComponentType' baseclasses.ComputedVariable baseclasses.AnimationSwitchbox entities.instances.PartPropeller entities.instances.PartEngine entities.instances.EntityVehicleF_Physics entities.components.AEntityD_Definable; do javap -p -cp "$J" "$M.$c" | sed "s/$M\.//g;s/^/SIG2 /" | cut -c1-230; done
+          javap -p -cp "$J" "$M.jsondefs.JSONPartDefinition" | grep -i "active\|anim" | sed "s/^/SIG2 /"
+          show $M.entities.instances.APart createComputedVariable 90
+          show $M.entities.instances.EntityVehicleF_Physics getForcesAndMotions 1500 | tail -900
+          show $M.entities.instances.PartEngine addToForceOutput 160
+          show $M.entities.instances.PartPropeller update 260
           python3 - <<'P'
           import json,zipfile,glob,re
           for j in sorted(glob.glob('build/packs/*.jar')):
@@ -37,6 +38,6 @@ jobs:
                       for c in x.get('connections') or []:
                           if c.get('type')=='trailer_fifthwheel': print('FIFTH',j.split('/')[-1][:14],n,'hitch' if x.get('isHitch') else 'hookup',c.get('pos'),[q.get('subName') for q in d.get('definitions') or []][:3])
                   m=d.get('motorized') or {}
-                  if m.get('isAircraft') or 'aurornis' in n.lower() and d.get('motorized'):
+                  if m.get('isAircraft') or 'aurornis' in n.lower():
                       print('AIR',j.split('/')[-1][:14],n,[q.get('subName') for q in d.get('definitions') or []][:2],json.dumps({k:v for k,v in m.items() if not isinstance(v,(list,dict))})[:420])
           P
