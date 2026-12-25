@@ -19,11 +19,10 @@ jobs:
           J=$(ls build/packs/Immersive*.jar)
           M=minecrafttransportsimulator
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
-          curl -sfLo g.jar https://repo1.maven.org/maven2/com/google/code/gson/gson/2.13.1/gson-2.13.1.jar
-          java -cp g.jar qa/tmp/Air.java build/packs
-          mkdir x; (cd x; unzip -q "../$J" 'minecrafttransportsimulator/*')
-          for f in $(grep -rlE "groundedGroundDevices|groundDeviceCollective" x --include=*.class); do
-            c=$(echo ${f#x/} | sed 's/.class$//;s,/,.,g'); echo "HAS $c"
-            javap -p -cp "$J" "$c" | grep "(" | grep -iE "brak|skid|frict|ground" | sed "s/^/METH ${c##*.} /;s/$M\.//g"
-            for m in getBrakingForce getSkiddingForce getMotiveFriction getLateralFriction; do show "$c" $m 400 | sed "s/^/B ${c##*.} /" | cut -c1-170 | head -230; done
-          done
+          M2=$M.entities.instances
+          show $M2.EntityVehicleF_Physics getForcesAndMotions 520
+          show $M2.EntityVehicleF_Physics update 400 | grep -B12 -A60 rotorRotation
+          show $M2.PartPropeller addToForceOutput 300
+          show $M.entities.instances.AEntityVehicleD_Moving getTurningForce 300
+          show $M.entities.instances.AEntityVehicleD_Moving moveVehicle 10
+          for f in build/packs/*.jar; do for n in $(unzip -Z1 "$f" | grep -iE "aurornis.*json$"); do echo "== $n"; unzip -p "$f" "$n" | tr -d ' \t\r\n' | grep -oE '.{160}"turnsWithSteer":[a-z]+.{60}' ; unzip -p "$f" "$n" | tr -d ' \t\r\n' | grep -oE '"(rudderArea|elevatorArea|aileronArea|tailDistance|wingSpan|wingArea|emptyMass|crossSectionalArea|dragCoefficient)":[0-9.]+'; done; done
