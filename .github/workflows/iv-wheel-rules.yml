@@ -17,8 +17,6 @@ jobs:
       - run: |
           python3 qa/tmp/fetch_pins.py sickos/mods build/packs immersive-vehicles.pw
           J=$(ls build/packs/Immersive*.jar)
-          for c in $(unzip -Z1 "$J" | grep -E 'GroundDevice|entities/instances/(APart|EntityVehicleF_Physics|AEntityVehicleD_Moving|PartSeat)\.class|AEntityVehicle[CDE]' | sed 's/.class$//;s#/#.#g'); do
-            echo "CLASS $c"
-            javap -p -c -cp "$J" "$c" | awk '/^  [a-z].*[(;]/{m=$0} /isSpare|isActiveVar|isActive:|ComputedVariable.isActive/{print "USE " m " :: " $0}' | sed 's/minecrafttransportsimulator.//g' | cut -c1-230 | sort -u
-          done
-          javap -p -cp "$J" minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics | grep -iE 'rudder|steer' | sed 's/^/VAR /'
+          javap -p -c -cp "$J" minecrafttransportsimulator.entities.instances.APart > a.txt; javap -p -c -cp "$J" minecrafttransportsimulator.entities.instances.PartGroundDevice > g.txt
+          sed 's/minecrafttransportsimulator.//g' a.txt | awk '/public void update\(\)/{on=1} on{print "UPD " $0} on&&/^$/{exit}' | sed -n '60,150p' | cut -c1-150
+          grep -n -A6 'isActiveVar' a.txt | sed 's/minecrafttransportsimulator.//g;s/^/ACT /' | cut -c1-160 | head -60
