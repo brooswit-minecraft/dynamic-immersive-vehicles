@@ -30,9 +30,36 @@ class RollStabilityTest {
   var car = fourWheels(1, 1);
   double weight = MASS * GRAVITY;
   assertTrue(car.narrow());
-  assertEquals(0, torque(car, 3, new Vector3d(0, 1, 2), 10, .79 * weight));
-  assertEquals(-.2 * weight, torque(car, 3, STILL, 10, weight), 1e-6);
-  assertEquals(.2 * weight, torque(car, 3, STILL, 10, -weight), 1e-6);
+  assertEquals(0, torque(car, 0, new Vector3d(0, 1, 2), 10, .79 * weight));
+  assertEquals(-.2 * weight, torque(car, 0, STILL, 10, weight), 1e-6);
+  assertEquals(.2 * weight, torque(car, 0, STILL, 10, -weight), 1e-6);
+ }
+ @Test void theFurtherItLeansOutOfTheTurnTheLessItsWheelsAreLeftToHold() {
+  var quad = fourWheels(.6, 1);
+  double weight = MASS * GRAVITY, moment = .4 * weight;
+  assertEquals(0, torque(quad, 0, STILL, 5, moment));
+  assertEquals(0, torque(quad, -15, STILL, 5, moment), "leaning into the turn");
+  assertTrue(torque(quad, 15, STILL, 5, moment) < 0);
+  assertEquals(-torque(quad, 15, STILL, 5, moment), torque(quad, -15, STILL, 5, -moment), 1e-6);
+  // Past the point where its weight stands over the outer wheels, it takes the whole moment back.
+  assertEquals(-moment, torque(quad, 35, STILL, 5, moment), 1e-6);
+ }
+ @Test void softSpringsDoNotLeanAnAtvOverInAHardTurn() {
+  // Springs and half-critical dampers that let it lean 20 degrees before its inner wheels lift, and
+  // tires that hold 1 g sideways. Without the help, or with one that forgets the lean, it goes over.
+  var quad = fourWheels(.6, 1);
+  double weight = MASS * GRAVITY, lean = 0, rate = 0, most = 0;
+  double stiffness = .6 * weight / Math.toRadians(20), damping = Math.sqrt(stiffness * INERTIA);
+  for (int tick = 0; tick < 200; tick++) {
+   double moment = weight * Math.cos(Math.toRadians(lean));
+   double springs = Math.clamp(-stiffness * Math.toRadians(lean), -.6 * weight, .6 * weight) - damping * rate;
+   double total = moment + springs + weight * Math.sin(Math.toRadians(lean))
+     + RollStability.torque(quad, FORWARD, up(lean), new Vector3d(0, 1, rate), 7, moment, MASS, GRAVITY, INERTIA, true, weight);
+   rate += total / INERTIA / 20;
+   lean += Math.toDegrees(rate / 20);
+   most = Math.max(most, lean);
+  }
+  assertTrue(lean > 2 && most < 20, "settles at " + lean + ", at most " + most);
  }
  @Test void aNarrowerTrackGetsMoreHelpWithoutAJump() {
   double before = 0, weight = MASS * GRAVITY;
