@@ -208,6 +208,36 @@ def ramp_script(said):
                 key("keyup", each)
         said.append(f"{name} {time.monotonic() - began:.1f}s parked={rows()[-1]['parked']}")
         STATE["marks"].append((name, int(rows()[-1]["tick"])))
+    def follow(name, until, limit, top=0.2):
+        """Steers back to the middle of the ramp and along it, as a driver would, and brakes 3 blocks from its side."""
+        x0, half = SCENES[STATE["scene"]][0], int(os.environ.get("RAMP_HALF") or 6)
+        began, held, edge = time.monotonic(), set(), False
+        try:
+            while time.monotonic() - began < limit:
+                time.sleep(0.02)
+                data = rows()
+                now, then = data[-1], data[max(0, len(data) - 5)]
+                x, yaw = float(now["x"]), float(now["yaw"])
+                if until(float(now["z"])):
+                    break
+                if abs(x - x0) > half - 3:
+                    edge = True
+                    break
+                rate = (yaw - float(then["yaw"]) + 180) % 360 - 180  # over 4 ticks
+                miss = max(-25, min(25, (x0 - x) * 5)) - yaw - 2 * rate
+                want = {"a"} if miss > 8 else {"d"} if miss < -8 else set()
+                if speed(data, len(data) - 1) < top:
+                    want.add("w")
+                for each in held - want:
+                    key("keyup", each)
+                for each in want - held:
+                    key("keydown", each)
+                held = want
+        finally:
+            for each in held:
+                key("keyup", each)
+        said.append(f"{name} {time.monotonic() - began:.1f}s{' STOPPED AT THE EDGE' if edge else ''}")
+        STATE["marks"].append((name, int(rows()[-1]["tick"])))
     never = lambda z: False
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
@@ -231,7 +261,10 @@ def ramp_script(said):
     cruise("up", None, lambda z: z > crest + 7, 12)
     if steer:
         cruise("left on top", "a", never, 1)
-    cruise("on", None, lambda z: z > crest + TOP + 14, 9)
+        follow("back to the middle and down", lambda z: z > crest + TOP + 14, 25)
+        press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+    else:
+        cruise("on", None, lambda z: z > crest + TOP + 14, 9)
     time.sleep(1.5)
     STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
 
