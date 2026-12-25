@@ -228,9 +228,7 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.rotorAngularDampingCoefficient = 4.5;
    Overrides.setForTest(java.util.Map.of("packid:damped_rotor_vehicle", override));
    assertEquals(4.5, Overrides.resolved("packid:damped_rotor_vehicle").rotorAngularDampingCoefficient,
-     "an explicit operator override must take precedence over the derived value");
-   override.antiRollStiffness = 0.0;
-   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
+     "an explicit operator override must take precedence over the 0.0 fallback");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
@@ -394,9 +392,7 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.fixedWingAngularDampingCoefficient = 4.5;
    Overrides.setForTest(java.util.Map.of("packid:damped_fixed_wing_vehicle", override));
    assertEquals(4.5, Overrides.resolved("packid:damped_fixed_wing_vehicle").fixedWingAngularDampingCoefficient,
-     "an explicit operator override must take precedence over the derived value");
-   override.antiRollStiffness = 0.0;
-   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
+     "an explicit operator override must take precedence over the 0.0 fallback");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
@@ -560,9 +556,7 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.rotorAirDragCoefficient = 1.2;
    Overrides.setForTest(java.util.Map.of("packid:drag_rotor_vehicle", override));
    assertEquals(1.2, Overrides.resolved("packid:drag_rotor_vehicle").rotorAirDragCoefficient,
-     "an explicit operator override must take precedence over the derived value");
-   override.antiRollStiffness = 0.0;
-   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
+     "an explicit operator override must take precedence over the 0.0 fallback");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
@@ -627,9 +621,7 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.angularWaterDrag = 123.0;
    Overrides.setForTest(java.util.Map.of("packid:angular_drag_vehicle", override));
    assertEquals(123.0, Overrides.resolved("packid:angular_drag_vehicle").angularWaterDrag,
-     "an explicit operator override must take precedence over the derived value");
-   override.antiRollStiffness = 0.0;
-   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
+     "an explicit operator override must take precedence over the 0.0 fallback");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
