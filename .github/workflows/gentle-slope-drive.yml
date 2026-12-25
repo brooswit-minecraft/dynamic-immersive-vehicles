@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: {ref: 177f18ca5bcb8c33746cb6907a418507494bef23, persist-credentials: false}
+        with: {ref: 726e920e896bbc80c571f0bc1e97e04b4a1ede85, persist-credentials: false}
       - run: git rev-parse HEAD
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
@@ -33,7 +33,7 @@ jobs:
       matrix:
         include:
           - {name: base, ref: 8fc772825d5cfd0a440c2eb27ca6f83d6f03253a}
-          - {name: new, ref: 90e79a94fd5a6a1fcaed0e6818399ba36ce9077f}
+          - {name: new, ref: e750a50704c16a9a5134f5cd3f47291056f7377f}
     steps:
       - uses: actions/checkout@v4
         with: {repository: brooswit-minecraft/layered-block-generation, ref: '${{ matrix.ref }}', persist-credentials: false}
