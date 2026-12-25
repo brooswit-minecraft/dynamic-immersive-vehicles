@@ -10,8 +10,8 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # NEW_REF: #77, #78, #79, #81 and the three small fixes (slope creep, trailer tail, narrow springs); HOLD_REF is without the last two
-  NEW_REF: 56a8f3d6d965cd9510c5884249457e48b5709280
+  # NEW_REF: #77, #78, #79, #81 and four small fixes (slope creep, push out of the road, trailer tail, narrow springs); HOLD_REF is without the last three
+  NEW_REF: c5f0c121a582a1d3482681eb6f4d2875b498d25c
   HOLD_REF: c0c94eef11a9f512057fd18c0183996a5eace23c
 jobs:
   build:
@@ -47,6 +47,9 @@ jobs:
           - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
           - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
           - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
+          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', air: '', runs: 'new-1,new-1@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
