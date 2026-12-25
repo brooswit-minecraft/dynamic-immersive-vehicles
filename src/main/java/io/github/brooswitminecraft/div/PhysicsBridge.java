@@ -2679,11 +2679,11 @@ public final class PhysicsBridge {
   // vehicle asked for one at all, endTaperEligibleAtBuild whether its plan allowed it then.
   private final ChassisEndTaperBodies.Assembly endTaper;
   final boolean endTaperRequested, endTaperEligibleAtBuild;
-  // The ends came from the vehicle's own geometry, not its entry; what they were, and which wheels
-  // they were worked out from.
+  // The ends came from the vehicle's own geometry, not its entry; what they were, and the wheels
+  // and tire heights they were worked out from.
   private final boolean endTaperDerived;
   private final ChassisEndTaper.Config endTaperConfigAtBuild;
-  private List<java.util.UUID> endTaperWheels;
+  private List<TaperWheel> endTaperWheels;
   // Diagnostic/test-only (MINECRAFT-526 review 53905/53907 - "last ACTUALLY EXECUTED stepper plus
   // advancing counter recorded inside non-skipped dispatch"): a selected Stepper alone does not
   // prove force application actually ran - M527's own root cause is exactly a selected non-GROUND
@@ -2842,6 +2842,11 @@ public final class PhysicsBridge {
    return tuning.chassisEndTaperLength!=null || tuning.chassisEndTaperFrontRise!=null
      || tuning.chassisEndTaperRearRise!=null || tuning.chassisEndTaperUndersideRaise!=null;
   }
+  /** What the derived ends take from one wheel: which one (a wheel moved to another slot is a new
+   * part) and how tall its tire is, in steps too coarse to follow an animation. Where it is comes
+   * from its slot, at rest, so a suspension that moves the wheel changes nothing here. */
+  private record TaperWheel(java.util.UUID part, long height) {}
+  private static final double TAPER_HEIGHT_STEP=.05;
   /** {@link ChassisEndTaper#derive} from the hull this body is built around and the wheels it has
    * now. Null for anything that rolls on something other than wheels: a track or skid reaches far
    * past its own center. */
@@ -2851,12 +2856,13 @@ public final class PhysicsBridge {
    double[] z=new double[wheels.size()], bottom=new double[z.length], radius=new double[z.length];
    for (int i=0;i<z.length;i++) {
     var g=wheels.get(i);
-    z[i]=g.localOffset.z; radius[i]=g.getHeight()/2; bottom[i]=g.localOffset.y-radius[i];
+    var place=PartPlace.atRest(g);
+    z[i]=place.z; radius[i]=g.getHeight()/2; bottom[i]=place.y-radius[i];
    }
    return ChassisEndTaper.derive(center.z-half.z,center.z+half.z,center.y-half.y,twoBody?half.y:2*half.y,z,bottom,radius);
   }
-  private static List<java.util.UUID> wheelIds(EntityVehicleF_Physics v) {
-   return installedGroundParts(v).stream().map(g -> g.uniqueUUID).toList();
+  private static List<TaperWheel> taperWheels(EntityVehicleF_Physics v) {
+   return installedGroundParts(v).stream().map(g -> new TaperWheel(g.uniqueUUID, Math.round(g.getHeight()/TAPER_HEIGHT_STEP))).toList();
   }
   /** The taper split for this vehicle's target box, or null (plain box) when it is off, the
    * vehicle is not a plain ground vehicle right now, or the entry does not fit this box. */
@@ -3031,7 +3037,7 @@ public final class PhysicsBridge {
    endTaperDerived=!endTaperSet(tuning);
    ChassisEndTaper.Config taperConfig=endTaperDerived ? derivedEndTaper(v,center,half,twoBodyActive) : endTaperConfig(vehicleKey, tuning);
    endTaperConfigAtBuild=taperConfig;
-   endTaperWheels=wheelIds(v);
+   endTaperWheels=taperWheels(v);
    endTaperRequested=taperConfig!=null;
    // Same rule as the two-body split itself (GROUND stepper, no buoyancy), but independent of
    // the two-body kill-switch, so the taper also works on the single-box chassis.
@@ -3195,8 +3201,8 @@ public final class PhysicsBridge {
    * wheels go on one by one after the hull exists). */
   boolean derivedEndTaperChanged(EntityVehicleF_Physics v) {
    if (!endTaperDerived) return false;
-   // Only a changed set of wheels counts: a pack may move a wheel with its suspension every tick.
-   var wheels=wheelIds(v);
+   // Wheels put on or taken off, or a tire that went flat or was changed; not the suspension's movement.
+   var wheels=taperWheels(v);
    if (wheels.equals(endTaperWheels)) return false;
    endTaperWheels=wheels;
    return ChassisEndTaper.differs(endTaperConfigAtBuild, derivedEndTaper(v,center,halfExtents,twoBodyActive));
@@ -4276,6 +4282,9 @@ public final class PhysicsBridge {
    * read; nothing here applies a force or changes a body. Only reached when
    * {@link #contactTraceWindow} is non-null (explicitly enabled for this vehicle).
    */
+  private static String taperLabel(ChassisEndTaper.Piece piece) {
+   return switch (piece.label()) { case "front" -> "taperFront"; case "rear" -> "taperRear"; default -> "taperFiller"; };
+  }
   private void traceChassisContact(EntityVehicleF_Physics v, int tick, List<ChassisContactTrace.WheelState> wheelStates, Quaterniond inverse, Vector3d velocity) {
    double throttle=v.throttleVar.currentValue;
    String key=v.definition.packID+":"+v.definition.systemName;
@@ -4285,7 +4294,7 @@ public final class PhysicsBridge {
    var boxes=new java.util.ArrayList<TracedBox>(twoBodyActive ? List.of(new TracedBox("lower",box),new TracedBox("upper",upperBox)) : List.of(new TracedBox("single",box)));
    // Tapered chassis ends (#65) are extra native boxes; trace them too, labelled like the corner probe.
    if (endTaper!=null) for (var piece : endTaper.pieces())
-    boxes.add(new TracedBox(piece.piece().label().equals("front") ? "taperFront" : "taperRear", piece.box()));
+    boxes.add(new TracedBox(taperLabel(piece.piece()), piece.box()));
    for (var traced : boxes) {
     var traceBox=contactTraceBox(traced.box());
     var terrain=scanResidentTerrain(traceBox);
@@ -4371,7 +4380,7 @@ public final class PhysicsBridge {
        : List.of(new BoxEntry("single", box)));
    // Tapered chassis ends: each tilted end box's own bottom corners (its slanted underside).
    if (endTaper != null) for (var piece : endTaper.pieces())
-    entries.add(new BoxEntry(piece.piece().label().equals("front") ? "taperFront" : "taperRear", piece.box()));
+    entries.add(new BoxEntry(taperLabel(piece.piece()), piece.box()));
    for (var entry : entries) {
     String label = entry.label();
     BoxPhysicsObject thisBox = entry.box();

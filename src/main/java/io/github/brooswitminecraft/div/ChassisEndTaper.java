@@ -43,8 +43,12 @@ import org.joml.Vector3dc;
  * </ul>
  * A rise of {@code 0} gives an untilted end box (that end keeps its square corner).
  *
+ * <p>The two ends may have their own lengths. The central box stays centered, so it is as long as
+ * the longer end allows, and the space it then leaves before the shorter end is filled by one more
+ * untilted box: the hull between the two tapers keeps its full height and has no gap.
+ *
  * <p><b>Mass and center of mass.</b> The target's mass is preserved exactly: the two end boxes
- * together get the tapered solid's end-segment share of it by volume, and that share is split
+ * (each with its filler box, if it has one) together get the tapered solid's end-segment share of it by volume, and that share is split
  * between front and rear so their first moments cancel. Every piece's center sits at
  * {@code y = 0} and the central box sits at the origin, so the assembly's center of mass is
  * exactly the target box's center - the place {@code PhysicsBridge} already assumes it is.
@@ -80,14 +84,17 @@ public final class ChassisEndTaper {
  public static final double MAX_UNDERSIDE_RAISE_FRACTION = 0.25;
  private static final double EPS = 1e-9;
 
- /** Resolved per-vehicle request. {@code length} is measured in from each end; rises are at the
+ /** Resolved per-vehicle request. Lengths are measured in from each end; rises are at the
   * very ends. All in blocks (metres). */
- public record Config(double length, double frontRise, double rearRise, double undersideRaise) {
+ public record Config(double frontLength, double rearLength, double frontRise, double rearRise, double undersideRaise) {
+  /** Both ends the same length. */
+  public Config(double length, double frontRise, double rearRise, double undersideRaise) { this(length, length, frontRise, rearRise, undersideRaise); }
   /** No underside raise. */
   public Config(double length, double frontRise, double rearRise) { this(length, frontRise, rearRise, 0); }
+  double longest() { return Math.max(frontLength, rearLength); }
   public Config {
    if (!(Double.isFinite(undersideRaise) && undersideRaise >= 0)) throw new IllegalArgumentException("chassisEndTaperUndersideRaise must be >= 0");
-   if (!(Double.isFinite(length) && length > 0)) throw new IllegalArgumentException("chassisEndTaperLength must be > 0");
+   for (double length : new double[]{frontLength, rearLength}) if (!(Double.isFinite(length) && length > 0)) throw new IllegalArgumentException("chassisEndTaperLength must be > 0");
    if (!(Double.isFinite(frontRise) && frontRise >= 0)) throw new IllegalArgumentException("chassisEndTaperFrontRise must be >= 0");
    if (!(Double.isFinite(rearRise) && rearRise >= 0)) throw new IllegalArgumentException("chassisEndTaperRearRise must be >= 0");
    if (frontRise == 0 && rearRise == 0) throw new IllegalArgumentException("at least one chassisEndTaper rise must be > 0");
@@ -105,6 +112,12 @@ public final class ChassisEndTaper {
  public static final double DERIVED_MAX_LENGTH_FRACTION = 0.8;
  /** Less rise than this isn't worth two more bodies. */
  public static final double DERIVED_MIN_RISE = 0.05;
+ /** Steepest derived underside, rise over run (about 56 degrees). Steeper is nearly a wall again. */
+ public static final double DERIVED_MAX_STEEPNESS = 1.5;
+ /** Wheels whose axles are this close along the vehicle, in blocks, stand on the same axle. */
+ public static final double DERIVED_SAME_AXLE = 0.1;
+ /** Two ends whose lengths differ by less than this ratio get the shorter one's length. */
+ public static final double DERIVED_SAME_LENGTH = 0.75;
 
  /**
   * The taper a vehicle needs so its wheels, not the square corner of its hull box, are what meets
@@ -117,7 +130,8 @@ public final class ChassisEndTaper {
   * the underside at the very end has to clear a {@link #DERIVED_STEP} riser plus whatever a
   * {@link #DERIVED_SLOPE} slope climbs between the tire's own leading edge and the hull's end;
   * the rise is what the ground clearance leaves of that, bounded by the box. An end that clears it
-  * already stays square.
+  * already stays square. Each end is worked out by itself and never starts past its own axle, so
+  * the hull between the axles is left as it is.
   *
   * @return {@code null} when nothing is needed, or when the wheels don't carry both ends (one
   *         axle only, like many trailers, whose nose may be what it rests on)
@@ -126,32 +140,48 @@ public final class ChassisEndTaper {
    double[] axleZ, double[] wheelBottom, double[] radius) {
   double half = (hullFront - hullRear) / 2;
   if (axleZ.length < 2 || !(half > 0 && targetHeight > 0)) return null;
-  int front = 0, rear = 0;
-  for (int i = 1; i < axleZ.length; i++) { if (axleZ[i] > axleZ[front]) front = i; if (axleZ[i] < axleZ[rear]) rear = i; }
-  if (axleZ[front] - axleZ[rear] < half / 2) return null;
-  double frontOver = hullFront - axleZ[front], rearOver = axleZ[rear] - hullRear, max = DERIVED_MAX_RISE_FRACTION * targetHeight;
-  double frontRise = derivedRise(frontOver, hullBottom - wheelBottom[front], radius[front], max);
-  double rearRise = derivedRise(rearOver, hullBottom - wheelBottom[rear], radius[rear], max);
+  double foremost = Double.NEGATIVE_INFINITY, rearmost = Double.POSITIVE_INFINITY;
+  for (double z : axleZ) { foremost = Math.max(foremost, z); rearmost = Math.min(rearmost, z); }
+  if (foremost - rearmost < half / 2) return null;
+  double[] mirrored = new double[axleZ.length];
+  for (int i = 0; i < mirrored.length; i++) mirrored[i] = -axleZ[i];
+  var front = derivedEnd(hullFront, foremost, hullBottom, targetHeight, half, axleZ, wheelBottom, radius);
+  var rear = derivedEnd(-hullRear, -rearmost, hullBottom, targetHeight, half, mirrored, wheelBottom, radius);
+  if (front == null && rear == null) return null;
+  double frontLength = front != null ? front.length : rear.length, rearLength = rear != null ? rear.length : frontLength;
+  // Ends that are nearly as long share the shorter length: that saves a box and stays clear of both axles.
+  if (Math.min(frontLength, rearLength) >= DERIVED_SAME_LENGTH * Math.max(frontLength, rearLength)) frontLength = rearLength = Math.min(frontLength, rearLength);
+  double frontRise = front != null ? Math.min(front.rise, DERIVED_MAX_STEEPNESS * frontLength) : 0;
+  double rearRise = rear != null ? Math.min(rear.rise, DERIVED_MAX_STEEPNESS * rearLength) : 0;
   // A short, tall box may have no room for two ends that steep: less rise is still better than none.
   for (int tries = 0; tries < 5 && (frontRise > 0 || rearRise > 0); tries++) {
-   // Starts at the axle; never steeper than 45 degrees, never eats the central box.
-   double length = Math.max(Math.max(frontRise > 0 ? frontOver : 0, rearRise > 0 ? rearOver : 0), Math.max(frontRise, rearRise));
-   var config = new Config(Math.min(length, DERIVED_MAX_LENGTH_FRACTION * half), frontRise, rearRise);
+   var config = new Config(frontLength, rearLength, frontRise, rearRise, 0);
    try { plan(new Vector3d(1, targetHeight / 2, half), 1e6, config); return config; }
    catch (IllegalArgumentException noRoom) { frontRise *= .7; rearRise *= .7; }
   }
   return null;
  }
- private static double derivedRise(double overhang, double clearance, double radius, double max) {
-  if (!(overhang > 0)) return 0;
-  double rise = Math.min(max, DERIVED_STEP + Math.max(0, overhang - radius) * DERIVED_SLOPE - clearance);
-  return rise >= DERIVED_MIN_RISE ? rise : 0;
+ private record End(double length, double rise) {}
+ /** What the end of the hull at {@code +hullEnd} needs, {@code null} for nothing. Every wheel on the
+  * outermost axle counts, whatever order the pack lists them in, and the one that needs most
+  * decides: with unequal or missing-height tires the hull still clears on both sides. */
+ private static End derivedEnd(double hullEnd, double axle, double hullBottom, double targetHeight, double half,
+   double[] axleZ, double[] wheelBottom, double[] radius) {
+  double overhang = hullEnd - axle, rise = 0;
+  if (!(overhang > 0)) return null;
+  // The taper starts at the axle at most, so the hull between the axles stays whole.
+  double length = Math.min(overhang, DERIVED_MAX_LENGTH_FRACTION * half);
+  double max = Math.min(DERIVED_MAX_RISE_FRACTION * targetHeight, DERIVED_MAX_STEEPNESS * length);
+  for (int i = 0; i < axleZ.length; i++) if (axle - axleZ[i] <= DERIVED_SAME_AXLE)
+   rise = Math.max(rise, DERIVED_STEP + Math.max(0, hullEnd - axleZ[i] - radius[i]) * DERIVED_SLOPE - (hullBottom - wheelBottom[i]));
+  rise = Math.min(rise, max);
+  return rise >= DERIVED_MIN_RISE ? new End(length, rise) : null;
  }
  /** Whether two requests (either may be {@code null}) differ enough to rebuild a body for. */
  static boolean differs(Config a, Config b) {
   if (a == null || b == null) return a != b;
   double tolerance = DERIVED_MIN_RISE;
-  return Math.abs(a.length - b.length) > tolerance || Math.abs(a.frontRise - b.frontRise) > tolerance
+  return Math.abs(a.frontLength - b.frontLength) > tolerance || Math.abs(a.rearLength - b.rearLength) > tolerance || Math.abs(a.frontRise - b.frontRise) > tolerance
     || Math.abs(a.rearRise - b.rearRise) > tolerance || Math.abs(a.undersideRaise - b.undersideRaise) > tolerance;
  }
 
@@ -183,8 +213,11 @@ public final class ChassisEndTaper {
 
  /** The full split of one target box. */
  public record Plan(Config config, Vector3d targetHalfExtents, double targetMassKg,
-   Vector3d centralHalfExtents, double centralMassKg, Piece front, Piece rear) {
-  public List<Piece> pieces() { return List.of(front, rear); }
+   Vector3d centralHalfExtents, double centralMassKg, Piece front, Piece rear, Piece filler) {
+  /** {@code filler} is null when both ends are the same length. */
+  public List<Piece> pieces() { return filler == null ? List.of(front, rear) : List.of(front, rear, filler); }
+  /** The end box the filler touches: the two overlap a little, so they must not push each other. */
+  public Piece besideFiller() { return filler == null ? null : filler.localCenter().z > 0 ? front : rear; }
  }
 
  /**
@@ -202,36 +235,46 @@ public final class ChassisEndTaper {
   // Bottom up by the raise, top down by the same amount: every piece keeps its center at y = 0.
   double hy = targetHy - raise;
   if (!(Double.isFinite(targetMassKg) && targetMassKg > 0)) throw new IllegalArgumentException("target mass must be > 0");
-  double length = config.length();
+  double length = config.longest(), frontLength = config.frontLength(), rearLength = config.rearLength();
   double centralHalf = hz - length;
   if (centralHalf < MIN_CENTRAL_HALF_LENGTH) throw new IllegalArgumentException("chassisEndTaperLength " + length + " leaves a central box shorter than " + (2 * MIN_CENTRAL_HALF_LENGTH) + " (box half length " + hz + ")");
   double height = 2 * hy;
   for (double rise : new double[]{config.frontRise(), config.rearRise()})
    if (rise > MAX_RISE_FRACTION * height) throw new IllegalArgumentException("chassisEndTaper rise " + rise + " exceeds " + MAX_RISE_FRACTION + " of the box height " + height);
 
-  PieceGeometry front = endGeometry(hx, hy, hz, length, config.frontRise(), +1);
-  PieceGeometry rear = endGeometry(hx, hy, hz, length, config.rearRise(), -1);
+  PieceGeometry front = endGeometry(hx, hy, hz, frontLength, config.frontRise(), +1);
+  PieceGeometry rear = endGeometry(hx, hy, hz, rearLength, config.rearRise(), -1);
   if (!(front.center.z > EPS && rear.center.z < -EPS)) throw new IllegalArgumentException("end boxes do not sit on their own side of the center");
-  double frontMinZ = minZ(front), rearMaxZ = maxZ(rear);
+  double fillerLength = Math.abs(frontLength - rearLength);
+  int fillerSide = fillerLength < EPS ? 0 : frontLength < rearLength ? 1 : -1;
+  double fillerZ = fillerSide * (centralHalf + fillerLength / 2);
+  double frontMinZ = Math.min(minZ(front), fillerSide > 0 ? centralHalf : hz), rearMaxZ = Math.max(maxZ(rear), fillerSide < 0 ? -centralHalf : -hz);
   if (frontMinZ - rearMaxZ < MIN_END_BOX_GAP) throw new IllegalArgumentException("front and rear end boxes would overlap (gap " + (frontMinZ - rearMaxZ) + ")");
 
   // Tapered-solid volume shares (per unit width, the width cancels): central segment is a
   // full-height slab; each end segment is the full-height slab minus its removed wedge.
   double centralVolume = 2 * centralHalf * height;
-  double frontVolume = length * height - length * config.frontRise() / 2;
-  double rearVolume = length * height - length * config.rearRise() / 2;
-  double endShare = targetMassKg * (frontVolume + rearVolume) / (centralVolume + frontVolume + rearVolume);
-  double zf = front.center.z, zr = -rear.center.z; // both > 0
-  double frontMass = endShare * zr / (zf + zr);
-  double rearMass = endShare * zf / (zf + zr);
-  double centralMass = targetMassKg - frontMass - rearMass;
-  if (frontMass < MIN_PIECE_MASS_KG || rearMass < MIN_PIECE_MASS_KG || centralMass < MIN_PIECE_MASS_KG)
+  double frontVolume = frontLength * height - frontLength * config.frontRise() / 2;
+  double rearVolume = rearLength * height - rearLength * config.rearRise() / 2;
+  double fillerVolume = fillerLength * height, ends = frontVolume + rearVolume + fillerVolume;
+  double endShare = targetMassKg * ends / (centralVolume + ends);
+  // The filler and the end box beside it balance the other end together.
+  double withFront = fillerSide > 0 ? fillerVolume : 0, withRear = fillerSide < 0 ? fillerVolume : 0;
+  double zf = (front.center.z * frontVolume + fillerZ * withFront) / (frontVolume + withFront);
+  double zr = -(rear.center.z * rearVolume + fillerZ * withRear) / (rearVolume + withRear); // both > 0
+  double frontGroup = endShare * zr / (zf + zr);
+  double rearGroup = endShare * zf / (zf + zr);
+  double frontMass = frontGroup * frontVolume / (frontVolume + withFront), rearMass = rearGroup * rearVolume / (rearVolume + withRear);
+  double fillerMass = frontGroup - frontMass + (rearGroup - rearMass);
+  double centralMass = targetMassKg - frontGroup - rearGroup;
+  if (frontMass < MIN_PIECE_MASS_KG || rearMass < MIN_PIECE_MASS_KG || centralMass < MIN_PIECE_MASS_KG || fillerSide != 0 && fillerMass < MIN_PIECE_MASS_KG)
    throw new IllegalArgumentException("a taper piece would weigh under " + MIN_PIECE_MASS_KG + " kg");
 
   return new Plan(config, new Vector3d(targetHalfExtents), targetMassKg,
     new Vector3d(hx, hy, centralHalf), centralMass,
     new Piece("front", front.center, front.rotation, front.half, frontMass, config.frontRise(), front.angle),
-    new Piece("rear", rear.center, rear.rotation, rear.half, rearMass, config.rearRise(), rear.angle));
+    new Piece("rear", rear.center, rear.rotation, rear.half, rearMass, config.rearRise(), rear.angle),
+    fillerSide == 0 ? null : new Piece("filler", new Vector3d(0, 0, fillerZ), new Quaterniond(), new Vector3d(hx, hy, fillerLength / 2), fillerMass, 0, 0));
  }
 
  private record PieceGeometry(Vector3d center, Quaterniond rotation, Vector3d half, double angle) {}
@@ -278,7 +321,9 @@ public final class ChassisEndTaper {
  }
 
  public static double assemblyMass(Plan plan) {
-  return plan.centralMassKg() + plan.front().massKg() + plan.rear().massKg();
+  double mass = plan.centralMassKg();
+  for (Piece p : plan.pieces()) mass += p.massKg();
+  return mass;
  }
 
  /** Solid-box inertia tensor about its own center, in its own frame. */
@@ -334,12 +379,12 @@ public final class ChassisEndTaper {
   Matrix3d original = solidBoxInertia(plan.targetMassKg(), plan.targetHalfExtents());
   Matrix3d tapered = assemblyInertiaAboutCom(plan);
   Vector3d com = assemblyCom(plan);
-  return "length=" + plan.config().length()
+  return "frontLength=" + plan.config().frontLength() + " rearLength=" + plan.config().rearLength()
     + " frontRise=" + plan.config().frontRise() + " frontAngleDeg=" + Math.toDegrees(plan.front().angleRadians())
     + " rearRise=" + plan.config().rearRise() + " rearAngleDeg=" + Math.toDegrees(-plan.rear().angleRadians())
     + " undersideRaise=" + plan.config().undersideRaise()
     + " centralHalfExtents=" + fmt(plan.centralHalfExtents()) + " centralMassKg=" + plan.centralMassKg()
-    + " frontMassKg=" + plan.front().massKg() + " rearMassKg=" + plan.rear().massKg()
+    + " frontMassKg=" + plan.front().massKg() + " rearMassKg=" + plan.rear().massKg() + (plan.filler() == null ? "" : " fillerMassKg=" + plan.filler().massKg())
     + " totalMassKg=" + assemblyMass(plan) + " (target " + plan.targetMassKg() + ")"
     + " comOffsetFromTargetCenter=" + fmt(com)
     + " inertiaDiag(pitch,yaw,roll) tapered=(" + tapered.m00() + "," + tapered.m11() + "," + tapered.m22() + ")"
