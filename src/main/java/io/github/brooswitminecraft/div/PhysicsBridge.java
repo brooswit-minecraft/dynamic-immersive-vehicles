@@ -1272,7 +1272,7 @@ public final class PhysicsBridge {
   for (TowingConnection connection : v.towingConnections)
    if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
     double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
-    pull += HillForce.unheld(towed.mass*gravity*grade, towed.brakesNow) + jointedUnheldPull(connection.towedVehicle, forward, grade, gravity);
+    pull += HillForce.unheld(towed.mass*gravity*grade, towed.brakesNow, forward) + jointedUnheldPull(connection.towedVehicle, forward, grade, gravity);
    }
   return pull;
  }
@@ -2649,8 +2649,9 @@ public final class PhysicsBridge {
     EXPERIMENTAL_THROTTLE_RAMP_TICKS>0 ? new io.github.brooswitminecraft.div.experimental.DriveRateLimiter.State() : null;
   /** The slope of the ground under this vehicle, from its wheels' contacts. */
   private final HillForce.Tracker hill = new HillForce.Tracker();
-  /** The force, in newtons, this vehicle's own brakes could put on the ground last tick. */
-  private double brakesNow;
+  /** The force, in newtons and along the world direction its wheels roll in, that this vehicle's
+   * own brakes could put on the ground the last time it was stepped, with the grip it had there. */
+  private final Vector3d brakesNow = new Vector3d();
   // Opt-in experimental higher-iteration friction-solve candidate (ticket comments 53127/53130) -
   // an accuracy comparison only, NOT an anti-roll fix or rollover cure. Bypassed
   // (EXPERIMENTAL_FRICTION_SOLVER_ITERATIONS==0) for every vehicle/session unless explicitly
@@ -3317,6 +3318,8 @@ public final class PhysicsBridge {
    }
    boolean skipNonGroundForTwoBody = twoBodyActive && plan.stepper()!=Stepper.GROUND;
    if (!skipNonGroundForTwoBody) { lastExecutedStepper = plan.stepper(); executedStepCount++; }
+   // Only a step on wheels can brake: whatever tows this must not count on last tick's.
+   brakesNow.zero();
    boolean primaryAwake = skipNonGroundForTwoBody ? false : switch (plan.stepper()) {
     case GROUND -> stepGround(v,pose,q,inverse,angular,velocity,up);
     case FLIGHT -> stepFlight(v,pose,q,inverse,velocity,up);
@@ -3908,7 +3911,6 @@ public final class PhysicsBridge {
     hits.addAll(kept);
    }
    hill.update(hits.stream().map(WheelHit::point).toList(),bodyForward);
-   brakesNow=wheels.isEmpty()?0:brakeMagnitude*groundBrakeForce*hits.size()/wheels.size();
    // MINECRAFT-532: opt-in contact-aware axle drive-force sharing - deliberately AFTER the
    // anti-roll pass above, so the per-wheel `load` this consults is the FINAL, already-
    // redistributed contact load, not Phase 1's pre-anti-roll value. Builds grounded/load arrays
@@ -4120,6 +4122,8 @@ public final class PhysicsBridge {
    var results=io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.solveFriction(contacts,mass,aggregateInertiaBody,q,inverse,workingVelocity,workingAngular,
      wheels.isEmpty()?0:groundBrakeForce/wheels.size(),wheels.isEmpty()?0:drive/wheels.size(),tuning.friction,tuning.lateralGripMultiplier,DT,
      effectiveFrictionSolverIterations());
+   if (!wheels.isEmpty()) brakesNow.set(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.brakeCapacity(
+     contacts,results,groundBrakeForce/wheels.size(),tuning.friction,tuning.lateralGripMultiplier));
    // Phase 3 below returns to the OWNER-HALF basis (owner.ownerVelocity()/ownerAngular()/
    // leverArmCorrection()/handle()) deliberately - pure kinematics (contactVelocity) is
    // mathematically equivalent either way (same real shared angular velocity), and the actual

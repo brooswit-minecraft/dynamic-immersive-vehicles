@@ -47,6 +47,11 @@ final class HillForce {
  static double unheld(double pull, double brakes) {
   return Math.copySign(Math.max(0, Math.abs(pull) - Math.max(0, brakes)), pull);
  }
+ /** The same for {@code brakes} that act along the way the trailer's own wheels roll, in the world:
+  * only the part of them along the truck's {@code forward} takes any of that pull. */
+ static double unheld(double pull, Vector3d brakes, Vector3d forward) {
+  return unheld(pull, Math.abs(brakes.dot(forward)));
+ }
  /** What one tick's contacts tell about the ground: how much it rises per block to the world's east
   * ({@code x}) and south ({@code z}). A bike's wheels tell that only along the bike, and then
   * {@code whole} is false and this is that part of it. */
