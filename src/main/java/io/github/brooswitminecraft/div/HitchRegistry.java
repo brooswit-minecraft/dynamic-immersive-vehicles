@@ -105,7 +105,7 @@ final class HitchRegistry<K> {
   removeFilters(key, firstFailure);
   PhysicsConstraintHandle own = joints.remove(key);
   if (own != null) {
-   try { own.remove(); } catch (RuntimeException ex) { firstFailure[0] = ex; }
+   try { own.remove(); } catch (RuntimeException ex) { if (firstFailure[0] == null) firstFailure[0] = ex; }
   }
   partners.remove(key);
   partners.entrySet().removeIf(e -> {
