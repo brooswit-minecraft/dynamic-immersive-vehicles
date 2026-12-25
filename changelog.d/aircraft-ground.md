@@ -8,4 +8,5 @@ gameplay: untested
 - A plane's thrust comes from its own propellers and jets, as strong as in Immersive Vehicles alone, instead of one fixed push that ignored them. If you set `driveForce` for a plane yourself, your value still counts, in place of this.
 - Thrust, lift and steering now point the right way whichever way the aircraft faces; before, they were only right for one facing south.
 - Elevator and rudder were reversed under DIV, in planes and helicopters, and now do what they do in Immersive Vehicles alone. A helicopter's cyclic was reversed with them.
+- A vehicle whose place the physics engine loses, as after a hard tumble, now goes on from its last known place instead of staying broken, and the log says what went wrong.
 - Known gap: the push of a helicopter's extra tail or pusher propellers is not modeled yet.

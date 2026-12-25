@@ -796,6 +796,11 @@ public final class PhysicsBridge {
    var replacementPose = box.getPose();
    var replacementOrientation = new Quaterniond(replacementPose.orientation());
    var replacementCenter = new Vector3d(replacementPose.position());
+   var replacementTurning = handle.getAngularVelocity(new Vector3d());
+   var replacementVelocity = handle.getLinearVelocity(new Vector3d());
+   // A body the engine has lost has nothing to pass on: the vehicle stays where it last was, at rest.
+   if (!FinitePose.ok(replacementCenter, replacementOrientation, replacementVelocity, replacementTurning))
+    return new InheritedRigidBodyVelocity(new Vector3d(), new Vector3d(), new Vector3d(v.position.x, v.position.y, v.position.z));
    if (twoBodyActive)
     replacementCenter.set(io.github.brooswitminecraft.div.experimental.TwoBodyChassis.vehicleWorldPositionFromLowerBody(
       replacementCenter, replacementOrientation, halfHeight));
@@ -808,8 +813,8 @@ public final class PhysicsBridge {
    orientation.m20=replacementMatrix.m02(); orientation.m21=replacementMatrix.m12(); orientation.m22=replacementMatrix.m22();
    orientation.convertToAngles();
    return new InheritedRigidBodyVelocity(
-     handle.getAngularVelocity(new Vector3d()),
-     handle.getLinearVelocity(new Vector3d()),
+     replacementTurning,
+     replacementVelocity,
      new Vector3d(box.getPose().position()));
  }
  /**
@@ -3073,7 +3078,8 @@ public final class PhysicsBridge {
    halfExtents=new Vector3d(half);
    inertiaBody=new Vector3d(mass/3*(half.y*half.y+half.z*half.z),mass/3*(half.x*half.x+half.z*half.z),mass/3*(half.x*half.x+half.y*half.y));
    var r=v.orientation;
-   Quaterniond q=new Quaterniond().setFromNormalized(new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22));
+   // Never start from a turn or a speed that isn't a number: the engine drops such a body at once.
+   Quaterniond q=FinitePose.orLevel(new Quaterniond().setFromNormalized(new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22)));
    Vector3d position=q.transform(new Vector3d(center)).add(v.position.x,v.position.y,v.position.z);
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisReceipt entity="+v.uniqueUUID+" key="+v.definition.packID+":"+v.definition.systemName
      +" mass="+mass+" center="+vfull(center)+" halfExtents="+vfull(halfExtents)+" hullVolume="+hullVolume
@@ -3125,7 +3131,7 @@ public final class PhysicsBridge {
    contactTraceWindow=ChassisContactTrace.windowFor(ChassisContactTrace.CONFIG,vehicleKey,String.valueOf(v.uniqueUUID));
    if (contactTraceWindow!=null) LOGGER.info("[DIV debugChassisContact] chassisContactTraceArmed entity="+v.uniqueUUID
      +" key="+vehicleKey+" ticks="+ChassisContactTrace.CONFIG.ticks()+" (starts on first throttle)");
-   Vector3d initialVelocity=new Vector3d(v.motion.x,v.motion.y,v.motion.z).mul(v.speedFactor*20);
+   Vector3d initialVelocity=FinitePose.orZero(new Vector3d(v.motion.x,v.motion.y,v.motion.z).mul(v.speedFactor*20));
    // Review 53385: consumed (removed) at most once per construction - a genuinely fresh spawn
    // (no entry) keeps today's exact prior behavior (initialVelocity from v.motion, zero angular)
    // unchanged; a chassisBoundsChanged-triggered rebuild (an entry was staged in `active()`
@@ -3358,6 +3364,15 @@ public final class PhysicsBridge {
    }
    Quaterniond q=new Quaterniond(pose.orientation()), inverse=new Quaterniond(q).invert();
    Vector3d velocity=handle.getLinearVelocity(new Vector3d()), angular=handle.getAngularVelocity(new Vector3d());
+   if (!FinitePose.ok(pose.position(),q,velocity,angular)) {
+    // Nothing can be worked out from here. The vehicle keeps the place it had last tick, at rest,
+    // and gets a new body there on the next one.
+    LOGGER.error("[DIV] "+v.definition.packID+":"+v.definition.systemName+" entity="+v.uniqueUUID+" lost its place in the physics engine after "+debugStepInvocationCount
+      +" ticks: position="+pose.position()+" rotation="+q+" velocity="+velocity+" turning="+angular+". It goes on from its last known place, "+v.position+".");
+    v.motion.set(0,0,0);
+    remove();
+    return;
+   }
    Vector3d up=q.transform(new Vector3d(0,1,0));
    // Re-derived from the vehicle's current parts every tick, not cached from construction: a
    // rotor propeller installed, removed, or replaced after this body is already active must
@@ -3421,6 +3436,15 @@ public final class PhysicsBridge {
   }
   public InheritedRigidBodyVelocity captureReplacementState(EntityVehicleF_Physics v) {
    return PhysicsBridge.captureReplacementState(v, box, handle, center, twoBodyActive, halfExtents.y);
+  }
+  private boolean loggedUnusable;
+  /** Whether a force may go to the physics engine, which never recovers from one that isn't a
+   * number. Says so once for each body. */
+  private boolean usable(Vector3d impulse, String what) {
+   if (impulse.isFinite()) return true;
+   if (!loggedUnusable) LOGGER.error("[DIV] left out a "+what+" that is not a number, at tick "+debugStepInvocationCount+": "+impulse);
+   loggedUnusable=true;
+   return false;
   }
   /** {@link TipSafeForce#limit} for this body's wheels as installed right now. A trailer has none:
    * its hitch holds it level, which that calculation doesn't know about. */
@@ -4286,6 +4310,7 @@ public final class PhysicsBridge {
     Vector3d appliedPointLocal=inverse.transform(point), appliedImpulseLocal=inverse.transform(force.mul(DT));
     if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
       +" appliedPointLocal="+vfull(appliedPointLocal)+" appliedImpulseLocal="+vfull(appliedImpulseLocal));
+    if (!usable(appliedPointLocal,"wheel contact") || !usable(appliedImpulseLocal,"wheel force")) continue;
     owner.handle().applyImpulseAtPoint(appliedPointLocal,appliedImpulseLocal);
     if (RECORD_WHEEL_LOADS) lastWheelLoads.put(wheel,h.normal());
     wheel.contactThisTick=true;
@@ -4631,7 +4656,8 @@ public final class PhysicsBridge {
       loggedTwoBodyTowingWarning=true;
      }
     } else {
-     handle.applyImpulseAtPoint(new Vector3d(), new Vector3d(0,0,TowingForces.impulse(towThrust,v.speedFactor,mass,v.currentMass)));
+     var tow=new Vector3d(0,0,TowingForces.impulse(towThrust,v.speedFactor,mass,v.currentMass));
+     if (usable(tow,"towing push")) handle.applyImpulseAtPoint(new Vector3d(), tow);
     }
    }
    return towThrust;
@@ -4742,7 +4768,7 @@ public final class PhysicsBridge {
    Vector3d force=new Vector3d(up).mul(lift).fma(buoyant,WORLD_UP).add(q.transform(thrustForce)).fma(-drag,dragDirection);
    Vector3d linearImpulse=force.mul(DT);
    // The native calls take the body's own axes, like every call in stepGround and BuoyantForces.
-   handle.applyLinearImpulse(inverse.transform(new Vector3d(linearImpulse)));
+   if (usable(linearImpulse,"push")) handle.applyLinearImpulse(inverse.transform(new Vector3d(linearImpulse)));
    double wingArm=motorized.wingSpan>0 ? motorized.wingSpan/2 : 1;
    double tailArm=motorized.tailDistance>0 ? motorized.tailDistance : 1;
    double aileronDeflection=Math.toRadians(v.aileronInputVar.currentValue);
@@ -4798,7 +4824,7 @@ public final class PhysicsBridge {
    Vector3d angularVelocity=handle.getAngularVelocity(new Vector3d());
    torque.add(rotorAngularDampingTorque(angularVelocity,forward,right,up,inertiaBody,effectivePitchDampingCoefficient,effectiveRollDampingCoefficient,effectiveYawDampingCoefficient,DT));
    Vector3d torqueImpulse=torque.mul(DT);
-   handle.applyTorqueImpulse(inverse.transform(new Vector3d(torqueImpulse)));
+   if (usable(torqueImpulse,"turn")) handle.applyTorqueImpulse(inverse.transform(new Vector3d(torqueImpulse)));
    applyTowingCompensation(v);
    return new AircraftImpulse(linearImpulse,torqueImpulse);
   }
@@ -4934,7 +4960,7 @@ public final class PhysicsBridge {
    double referenceArea=motorized.wingArea>0 ? motorized.wingArea : motorized.crossSectionalArea;
    force.add(RotorForces.translationalDragForce(linearVelocity,mass,AIR_DENSITY,motorized.dragCoefficient,referenceArea,tuning.rotorAirDragCoefficient,DT));
    Vector3d linearImpulse=force.mul(DT);
-   handle.applyLinearImpulse(inverse.transform(new Vector3d(linearImpulse)));
+   if (usable(linearImpulse,"push")) handle.applyLinearImpulse(inverse.transform(new Vector3d(linearImpulse)));
    double tailArm=motorized.tailDistance>0 ? motorized.tailDistance : 1;
    double rotorRadiusMeters=RotorForces.rotorRadiusMeters(installedPropellers.stream()
      .filter(Classification::isRotor).mapToDouble(p -> p.diameter).max().orElse(0));
@@ -4964,7 +4990,7 @@ public final class PhysicsBridge {
    double yawDampingCoefficient=tuning.rotorAngularDampingCoefficientYaw!=null?tuning.rotorAngularDampingCoefficientYaw:tuning.rotorAngularDampingCoefficient;
    torque.add(rotorAngularDampingTorque(angularVelocity,forward,right,up,inertiaBody,pitchDampingCoefficient,rollDampingCoefficient,yawDampingCoefficient,DT));
    Vector3d torqueImpulse=torque.mul(DT);
-   handle.applyTorqueImpulse(inverse.transform(new Vector3d(torqueImpulse)));
+   if (usable(torqueImpulse,"turn")) handle.applyTorqueImpulse(inverse.transform(new Vector3d(torqueImpulse)));
    applyTowingCompensation(v);
    return new AircraftImpulse(linearImpulse,torqueImpulse);
   }
