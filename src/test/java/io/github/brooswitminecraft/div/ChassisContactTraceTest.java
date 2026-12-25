@@ -199,6 +199,97 @@ class ChassisContactTraceTest {
   for (int i = 0; i < 4; i++) assertTrue(line.contains("wheel" + i + " "));
  }
 
+ // --- resident-only terrain -------------------------------------------------------------------
+
+ /** A box straddling the x=16 chunk border with chunk column x=1 not resident. */
+ private static Box boundaryBox() {
+  return new Box(new double[]{16.0, GROUND_Y + CLEARANCE + HALF[1], 8.0}, identity(), HALF);
+ }
+
+ /** Terrain whose chunk columns with chunkX in {@code residentChunkX} are resident; floor tops at GROUND_Y. */
+ private static final class CountingTerrain implements ChassisContactTrace.TerrainView {
+  final java.util.Set<Integer> residentChunkX;
+  final List<String> residentQueries = new ArrayList<>();
+  int shapeCalls;
+  final java.util.Set<Integer> riserZ = new java.util.HashSet<>();
+  CountingTerrain(Integer... residentChunkX) { this.residentChunkX = java.util.Set.of(residentChunkX); }
+  @Override public boolean resident(int chunkX, int chunkZ) {
+   residentQueries.add(chunkX + "," + chunkZ);
+   return residentChunkX.contains(chunkX);
+  }
+  @Override public List<double[]> shape(int x, int y, int z) {
+   if (!residentChunkX.contains(x >> 4)) throw new AssertionError("read block " + x + "," + y + "," + z + " in a chunk that isn't resident (would load it)");
+   shapeCalls++;
+   boolean solid = y == (int) GROUND_Y - 1 || (y == (int) GROUND_Y && riserZ.contains(z));
+   return solid ? List.of(new double[]{0, 0, 0, 1, 1, 1}) : List.of();
+  }
+ }
+
+ @Test
+ void boxAcrossAChunkBorderReadsOnlyTheResidentChunkAndIsIncompleteNotNone() {
+  CountingTerrain terrain = new CountingTerrain(0);
+  var scan = ChassisContactTrace.scanTerrain(boundaryBox(), terrain);
+  assertFalse(scan.complete());
+  assertEquals(1, scan.unloadedChunks(), "chunk column (1,0) under the box's +x half isn't resident");
+  assertEquals(List.of("0,0", "1,0"), terrain.residentQueries, "each chunk column is asked once, nothing else");
+  assertTrue(terrain.shapeCalls > 0);
+  for (BlockBox b : scan.blocks()) assertTrue(b.bx() < 16, "only blocks from the resident chunk");
+  var contacts = ChassisContactTrace.contacts(boundaryBox(), scan.blocks());
+  assertTrue(contacts.isEmpty(), "resting box: nothing within the contact gap in the resident half");
+  assertEquals(Verdict.INCOMPLETE, ChassisContactTrace.verdict(contacts, allGrounded(), scan.complete()));
+  List<WheelState> frontLeftMiss = new ArrayList<>(allGrounded());
+  frontLeftMiss.set(2, WheelState.notGrounded(-0.90625, 0, 3.1875, 0.33));
+  assertEquals(Verdict.INCOMPLETE_AND_WHEEL_NOT_GROUNDED, ChassisContactTrace.verdict(contacts, frontLeftMiss, scan.complete()));
+  String line = ChassisContactTrace.line(UUID, KEY, 0, "single", 0.1, new double[]{0, 0, 0.5}, contacts, allGrounded(), scan.unloadedChunks());
+  assertTrue(line.contains("verdict=INCOMPLETE "), line);
+  assertTrue(line.contains("terrain=incomplete(unloadedChunks=1)"), line);
+ }
+
+ @Test
+ void aTouchSeenInTheResidentPartIsStillReportedWithTerrainIncomplete() {
+  CountingTerrain terrain = new CountingTerrain(0);
+  // A one-block riser just ahead of the box's front face (front at z = 8 + 2.8125 = 10.8125).
+  terrain.riserZ.add(10);
+  var scan = ChassisContactTrace.scanTerrain(boundaryBox(), terrain);
+  var contacts = ChassisContactTrace.contacts(boundaryBox(), scan.blocks());
+  assertFalse(contacts.isEmpty());
+  assertEquals(Verdict.BOX_HORIZONTAL_TOUCH, ChassisContactTrace.verdict(contacts, allGrounded(), scan.complete()));
+  assertTrue(ChassisContactTrace.line(UUID, KEY, 0, "single", 0.1, new double[]{0, 0, 0.5}, contacts, allGrounded(), scan.unloadedChunks())
+    .contains("terrain=incomplete(unloadedChunks=1)"));
+ }
+
+ @Test
+ void allResidentTerrainIsCompleteAndKeepsTheOldNoneVerdict() {
+  CountingTerrain terrain = new CountingTerrain(0, 1);
+  var scan = ChassisContactTrace.scanTerrain(boundaryBox(), terrain);
+  assertTrue(scan.complete());
+  var contacts = ChassisContactTrace.contacts(boundaryBox(), scan.blocks());
+  assertEquals(Verdict.NONE, ChassisContactTrace.verdict(contacts, allGrounded(), scan.complete()));
+  assertTrue(ChassisContactTrace.line(UUID, KEY, 0, "single", 0.1, new double[]{0, 0, 0.5}, contacts, allGrounded(), 0).contains("terrain=complete"));
+ }
+
+ @Test
+ void shapeLookupsAreBoundedToOneBlockAroundTheScannedBounds() {
+  int[] scan = ChassisContactTrace.scanBounds(boundaryBox());
+  int[] halo = ChassisContactTrace.haloBounds(boundaryBox());
+  for (int i = 0; i < 3; i++) {
+   assertEquals(scan[i] - ChassisContactTrace.SHAPE_HALO, halo[i]);
+   assertEquals(scan[i + 3] + ChassisContactTrace.SHAPE_HALO, halo[i + 3]);
+  }
+  assertEquals(1, ChassisContactTrace.SHAPE_HALO);
+ }
+
+ @Test
+ void disabledTraceNeverAsksForTerrain() {
+  CountingTerrain terrain = new CountingTerrain(0, 1);
+  var window = ChassisContactTrace.windowFor(Config.from(Map.<String, String>of()::get), KEY, UUID);
+  // PhysicsBridge only scans when the body has a window (stepGround: contactTraceWindow != null).
+  if (window != null) ChassisContactTrace.scanTerrain(boundaryBox(), terrain);
+  assertNull(window);
+  assertTrue(terrain.residentQueries.isEmpty());
+  assertEquals(0, terrain.shapeCalls);
+ }
+
  // --- fixtures ------------------------------------------------------------------------------
 
  /** Level merc230-sized box resting on its wheels: bottom CLEARANCE above the floor. */

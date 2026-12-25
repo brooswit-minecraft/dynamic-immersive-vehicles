@@ -4048,7 +4048,7 @@ public final class PhysicsBridge {
    * traced tick - the chassis box's geometric proximity to terrain (block, face, normal, point,
    * gap) next to every wheel's ray result from this same tick, so the box touching terrain
    * horizontally and a wheel that is not grounded read differently. Observed geometry only: not
-   * solver contacts and not a cause. Read-only: block states/shapes and the box's own live pose are only
+   * solver contacts and not a cause. Read-only: block states/shapes (resident chunks only, never a load) and the box's own live pose are only
    * read; nothing here applies a force or changes a body. Only reached when
    * {@link #contactTraceWindow} is non-null (explicitly enabled for this vehicle).
    */
@@ -4064,8 +4064,9 @@ public final class PhysicsBridge {
     boxes.add(new TracedBox(piece.piece().label().equals("front") ? "taperFront" : "taperRear", piece.box()));
    for (var traced : boxes) {
     var traceBox=contactTraceBox(traced.box());
-    var contacts=ChassisContactTrace.contacts(traceBox,nearbyBlockBoxes(traceBox));
-    LOGGER.info("[DIV debugChassisContact] "+ChassisContactTrace.line(String.valueOf(v.uniqueUUID),key,tick,traced.label(),throttle,localVelocity,contacts,wheelStates));
+    var terrain=scanResidentTerrain(traceBox);
+    var contacts=ChassisContactTrace.contacts(traceBox,terrain.blocks());
+    LOGGER.info("[DIV debugChassisContact] "+ChassisContactTrace.line(String.valueOf(v.uniqueUUID),key,tick,traced.label(),throttle,localVelocity,contacts,wheelStates,terrain.unloadedChunks()));
    }
    if (contactTraceWindow.finished()) LOGGER.info("[DIV debugChassisContact] chassisContactTraceEnd entity="+v.uniqueUUID+" key="+key+" ticks="+(tick+1));
   }
@@ -4080,28 +4081,49 @@ public final class PhysicsBridge {
    return new ChassisContactTrace.Box(new double[]{c.x,c.y,c.z},
      new double[][]{{ax.x,ax.y,ax.z},{ay.x,ay.y,ay.z},{az.x,az.y,az.z}}, new double[]{half.x,half.y,half.z});
   }
-  /** Collision-shape boxes of every block overlapping the box's world bounds grown by the contact gap. */
-  private List<ChassisContactTrace.BlockBox> nearbyBlockBoxes(ChassisContactTrace.Box b) {
-   double margin=ChassisContactTrace.CONTACT_GAP+0.01;
-   double[] min=new double[3], max=new double[3];
-   for (int i=0;i<3;i++) {
-    double extent=0;
-    for (int k=0;k<3;k++) extent+=b.half()[k]*Math.abs(b.axes()[k][i]);
-    min[i]=b.center()[i]-extent-margin; max[i]=b.center()[i]+extent+margin;
-   }
-   List<ChassisContactTrace.BlockBox> out=new java.util.ArrayList<>();
+  /**
+   * Collision boxes of blocks near the box, read from resident chunks only. A chunk column is
+   * checked with {@code ServerChunkCache.getChunkNow}, which never loads a chunk or adds a ticket;
+   * a column that isn't resident is skipped and counted, and the line then says
+   * {@code terrain=incomplete} (verdict INCOMPLETE instead of NONE). Each block's collision shape
+   * is asked against a view bounded to {@link ChassisContactTrace#haloBounds} and the same resident
+   * chunks, so a neighbor-aware shape can't reach past it either: anything outside reads as air.
+   */
+  private ChassisContactTrace.TerrainScan scanResidentTerrain(ChassisContactTrace.Box b) {
+   var chunks=level.getChunkSource();
+   int[] halo=ChassisContactTrace.haloBounds(b);
+   var air=net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+   var shapeView=new net.minecraft.world.level.BlockGetter() {
+    private net.minecraft.world.level.chunk.LevelChunk residentChunk(net.minecraft.core.BlockPos p) {
+     if (p.getX()<halo[0] || p.getX()>halo[3] || p.getY()<halo[1] || p.getY()>halo[4] || p.getZ()<halo[2] || p.getZ()>halo[5]) return null;
+     return chunks.getChunkNow(p.getX()>>4, p.getZ()>>4);
+    }
+    @Override public net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos p) {
+     var c=residentChunk(p); return c==null ? air : c.getBlockState(p);
+    }
+    @Override public net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos p) {
+     var c=residentChunk(p); return c==null ? net.minecraft.world.level.material.Fluids.EMPTY.defaultFluidState() : c.getFluidState(p);
+    }
+    @Override public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos p) {
+     var c=residentChunk(p); return c==null ? null : c.getBlockEntity(p, net.minecraft.world.level.chunk.LevelChunk.EntityCreationType.CHECK);
+    }
+    @Override public int getHeight() { return level.getHeight(); }
+    @Override public int getMinBuildHeight() { return level.getMinBuildHeight(); }
+   };
    var pos=new net.minecraft.core.BlockPos.MutableBlockPos();
-   for (int x=(int)Math.floor(min[0]);x<=(int)Math.floor(max[0]);x++)
-    for (int y=(int)Math.floor(min[1]);y<=(int)Math.floor(max[1]);y++)
-     for (int z=(int)Math.floor(min[2]);z<=(int)Math.floor(max[2]);z++) {
-      pos.set(x,y,z);
-      var state=level.getBlockState(pos);
-      if (state.isAir()) continue;
-      var shape=state.getCollisionShape(level,pos);
-      if (shape.isEmpty()) continue;
-      for (var a : shape.toAabbs()) out.add(new ChassisContactTrace.BlockBox(a.minX+x,a.minY+y,a.minZ+z,a.maxX+x,a.maxY+y,a.maxZ+z,x,y,z));
-     }
-   return out;
+   return ChassisContactTrace.scanTerrain(b, new ChassisContactTrace.TerrainView() {
+    @Override public boolean resident(int chunkX, int chunkZ) { return chunks.getChunkNow(chunkX, chunkZ)!=null; }
+    @Override public List<double[]> shape(int x, int y, int z) {
+     pos.set(x,y,z);
+     var state=shapeView.getBlockState(pos);
+     if (state.isAir()) return List.of();
+     var shape=state.getCollisionShape(shapeView,pos);
+     if (shape.isEmpty()) return List.of();
+     List<double[]> out=new java.util.ArrayList<>();
+     for (var a : shape.toAabbs()) out.add(new double[]{a.minX,a.minY,a.minZ,a.maxX,a.maxY,a.maxZ});
+     return out;
+    }
+   });
   }
   /**
    * Ticket comment 53369: "investigate whether the enclosing two-body chassis hits terrain and

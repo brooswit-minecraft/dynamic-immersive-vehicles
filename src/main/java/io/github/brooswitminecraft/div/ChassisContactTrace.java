@@ -125,7 +125,71 @@ public final class ChassisContactTrace {
   */
  public enum Verdict {
   NONE, BOX_HORIZONTAL_TOUCH, BOX_BOTTOM_TOUCH, BOX_OTHER_TOUCH, WHEEL_NOT_GROUNDED,
-  BOX_HORIZONTAL_TOUCH_AND_WHEEL_NOT_GROUNDED, BOX_BOTTOM_TOUCH_AND_WHEEL_NOT_GROUNDED, BOX_OTHER_TOUCH_AND_WHEEL_NOT_GROUNDED
+  BOX_HORIZONTAL_TOUCH_AND_WHEEL_NOT_GROUNDED, BOX_BOTTOM_TOUCH_AND_WHEEL_NOT_GROUNDED, BOX_OTHER_TOUCH_AND_WHEEL_NOT_GROUNDED,
+  /** No touch found, but part of the box's terrain was not resident, so "no touch" is not known. */
+  INCOMPLETE, INCOMPLETE_AND_WHEEL_NOT_GROUNDED
+ }
+
+ /** Extra blocks around the scanned bounds that a block's collision shape may look at (neighbor-aware shapes). */
+ public static final int SHAPE_HALO = 1;
+
+ /**
+  * Terrain as the trace is allowed to read it: chunks that are already resident, never a load or a
+  * ticket. {@link #resident} is asked once per chunk column; {@link #shape} only for blocks in a
+  * resident chunk.
+  */
+ public interface TerrainView {
+  /** Whether chunk column (chunkX, chunkZ) is already resident. Must not load it or add a ticket. */
+  boolean resident(int chunkX, int chunkZ);
+  /** Collision boxes of block (x, y, z), each {minX, minY, minZ, maxX, maxY, maxZ} relative to the block. */
+  List<double[]> shape(int x, int y, int z);
+ }
+
+ /** Block boxes found near a chassis box, and how many chunk columns under it were not resident. */
+ public record TerrainScan(List<BlockBox> blocks, int unloadedChunks) {
+  public boolean complete() { return unloadedChunks == 0; }
+ }
+
+ /** World-space block bounds {minX, minY, minZ, maxX, maxY, maxZ} the trace scans for one box (its AABB plus the contact gap). */
+ public static int[] scanBounds(Box b) {
+  double margin = CONTACT_GAP + 0.01;
+  int[] out = new int[6];
+  for (int i = 0; i < 3; i++) {
+   double extent = 0;
+   for (int k = 0; k < 3; k++) extent += b.half()[k] * Math.abs(b.axes()[k][i]);
+   out[i] = (int) Math.floor(b.center()[i] - extent - margin);
+   out[i + 3] = (int) Math.floor(b.center()[i] + extent + margin);
+  }
+  return out;
+ }
+
+ /** {@link #scanBounds} grown by {@link #SHAPE_HALO}: the only blocks a collision-shape lookup may read. */
+ public static int[] haloBounds(Box b) {
+  int[] s = scanBounds(b);
+  return new int[]{s[0] - SHAPE_HALO, s[1] - SHAPE_HALO, s[2] - SHAPE_HALO, s[3] + SHAPE_HALO, s[4] + SHAPE_HALO, s[5] + SHAPE_HALO};
+ }
+
+ /**
+  * Collision boxes of every block in {@link #scanBounds}, read through {@code view}. A chunk column
+  * that is not resident is skipped whole and counted, never read, so the trace cannot cause a
+  * chunk load; the caller reports such a scan as incomplete rather than as clear.
+  */
+ public static TerrainScan scanTerrain(Box b, TerrainView view) {
+  int[] s = scanBounds(b);
+  List<BlockBox> out = new ArrayList<>();
+  int unloaded = 0;
+  for (int cx = s[0] >> 4; cx <= s[3] >> 4; cx++)
+   for (int cz = s[2] >> 4; cz <= s[5] >> 4; cz++) {
+    if (!view.resident(cx, cz)) { unloaded++; continue; }
+    int x0 = Math.max(s[0], cx << 4), x1 = Math.min(s[3], (cx << 4) + 15);
+    int z0 = Math.max(s[2], cz << 4), z1 = Math.min(s[5], (cz << 4) + 15);
+    for (int x = x0; x <= x1; x++)
+     for (int y = s[1]; y <= s[4]; y++)
+      for (int z = z0; z <= z1; z++)
+       for (double[] a : view.shape(x, y, z))
+        out.add(new BlockBox(a[0] + x, a[1] + y, a[2] + z, a[3] + x, a[4] + y, a[5] + z, x, y, z));
+   }
+  return new TerrainScan(out, unloaded);
  }
 
  /** All box/block pairs touching within {@link #CONTACT_GAP}, against world up (0,1,0). */
@@ -205,6 +269,11 @@ public final class ChassisContactTrace {
  }
 
  public static Verdict verdict(List<Contact> contacts, List<WheelState> wheels) {
+  return verdict(contacts, wheels, true);
+ }
+
+ /** As {@link #verdict(List, List)}, but with no touch found on incomplete terrain the box part is INCOMPLETE, not NONE. */
+ public static Verdict verdict(List<Contact> contacts, List<WheelState> wheels, boolean terrainComplete) {
   boolean horizontal = false, bottom = false, other = false, notGrounded = false;
   for (Contact c : contacts) {
    if (c.horizontal) horizontal = true;
@@ -215,15 +284,23 @@ public final class ChassisContactTrace {
   if (horizontal) return notGrounded ? Verdict.BOX_HORIZONTAL_TOUCH_AND_WHEEL_NOT_GROUNDED : Verdict.BOX_HORIZONTAL_TOUCH;
   if (bottom) return notGrounded ? Verdict.BOX_BOTTOM_TOUCH_AND_WHEEL_NOT_GROUNDED : Verdict.BOX_BOTTOM_TOUCH;
   if (other) return notGrounded ? Verdict.BOX_OTHER_TOUCH_AND_WHEEL_NOT_GROUNDED : Verdict.BOX_OTHER_TOUCH;
+  if (!terrainComplete) return notGrounded ? Verdict.INCOMPLETE_AND_WHEEL_NOT_GROUNDED : Verdict.INCOMPLETE;
   return notGrounded ? Verdict.WHEEL_NOT_GROUNDED : Verdict.NONE;
  }
 
  /** The single log line for one traced tick (without the logger prefix). */
  public static String line(String entity, String key, int tick, String boxLabel, double throttle, double[] localVelocity,
    List<Contact> contacts, List<WheelState> wheels) {
+  return line(entity, key, tick, boxLabel, throttle, localVelocity, contacts, wheels, 0);
+ }
+
+ /** As above, with {@code unloadedChunks} from {@link TerrainScan}: any non-zero count marks the line's terrain incomplete. */
+ public static String line(String entity, String key, int tick, String boxLabel, double throttle, double[] localVelocity,
+   List<Contact> contacts, List<WheelState> wheels, int unloadedChunks) {
   StringBuilder sb = new StringBuilder();
   sb.append("chassisContact tick=").append(tick).append(" entity=").append(entity).append(" key=").append(key)
-    .append(" box=").append(boxLabel).append(" verdict=").append(verdict(contacts, wheels))
+    .append(" box=").append(boxLabel).append(" verdict=").append(verdict(contacts, wheels, unloadedChunks == 0))
+    .append(" terrain=").append(unloadedChunks == 0 ? "complete" : "incomplete(unloadedChunks=" + unloadedChunks + ")")
     .append(" throttle=").append(f(throttle)).append(" localVelocity=").append(v(localVelocity))
     .append(" contactSource=geometry(boxToBlockWithin").append(CONTACT_GAP).append("m) impulse=unavailable contacts=").append(contacts.size()).append(" [");
   for (int i = 0; i < contacts.size(); i++) {
