@@ -6,8 +6,8 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 /**
- * Opt-in, per-vehicle tapered chassis ends ({@code chassisEndTaper*} tuning fields): the pure
- * geometry/mass math behind splitting ONE chassis box into a shortened central box plus one
+ * Tapered chassis ends, derived from a vehicle's own wheels and hull ({@link #derive}) unless its
+ * {@code chassisEndTaper*} tuning fields say otherwise: the pure geometry/mass math behind splitting ONE chassis box into a shortened central box plus one
  * TILTED end box at the front and one at the rear, so the underside of each end rises toward
  * the bumper instead of ending in a vertical corner.
  *
@@ -92,6 +92,67 @@ public final class ChassisEndTaper {
    if (!(Double.isFinite(rearRise) && rearRise >= 0)) throw new IllegalArgumentException("chassisEndTaperRearRise must be >= 0");
    if (frontRise == 0 && rearRise == 0) throw new IllegalArgumentException("at least one chassisEndTaper rise must be > 0");
   }
+ }
+
+ /** Riser the derived ends must get over, in blocks: a slab, the step an ordinary block ramp is
+  * made of. */
+ public static final double DERIVED_STEP = 0.5;
+ /** Slope the derived ends must clear past the wheel, rise over run: one slab per block. */
+ public static final double DERIVED_SLOPE = 0.5;
+ /** A derived rise uses at most this fraction of the target box's height. */
+ public static final double DERIVED_MAX_RISE_FRACTION = 0.6;
+ /** A derived taper is at most this fraction of the target box's half length. */
+ public static final double DERIVED_MAX_LENGTH_FRACTION = 0.8;
+ /** Less rise than this isn't worth two more bodies. */
+ public static final double DERIVED_MIN_RISE = 0.05;
+
+ /**
+  * The taper a vehicle needs so its wheels, not the square corner of its hull box, are what meets
+  * a ramp. A pack draws one box around the whole body, bumper to bumper and as low as its lowest
+  * point; the real car's nose curves up, the box's doesn't, so the box hits the first slab while
+  * the front axle is still behind it and the car stops dead.
+  *
+  * <p>All positions in one frame, in blocks: the hull box's ends along Z and its underside, each
+  * wheel's axle Z, lowest point and radius. At each end where the hull reaches past the last axle,
+  * the underside at the very end has to clear a {@link #DERIVED_STEP} riser plus whatever a
+  * {@link #DERIVED_SLOPE} slope climbs between the tire's own leading edge and the hull's end;
+  * the rise is what the ground clearance leaves of that, bounded by the box. An end that clears it
+  * already stays square.
+  *
+  * @return {@code null} when nothing is needed, or when the wheels don't carry both ends (one
+  *         axle only, like many trailers, whose nose may be what it rests on)
+  */
+ public static Config derive(double hullRear, double hullFront, double hullBottom, double targetHeight,
+   double[] axleZ, double[] wheelBottom, double[] radius) {
+  double half = (hullFront - hullRear) / 2;
+  if (axleZ.length < 2 || !(half > 0 && targetHeight > 0)) return null;
+  int front = 0, rear = 0;
+  for (int i = 1; i < axleZ.length; i++) { if (axleZ[i] > axleZ[front]) front = i; if (axleZ[i] < axleZ[rear]) rear = i; }
+  if (axleZ[front] - axleZ[rear] < half / 2) return null;
+  double frontOver = hullFront - axleZ[front], rearOver = axleZ[rear] - hullRear, max = DERIVED_MAX_RISE_FRACTION * targetHeight;
+  double frontRise = derivedRise(frontOver, hullBottom - wheelBottom[front], radius[front], max);
+  double rearRise = derivedRise(rearOver, hullBottom - wheelBottom[rear], radius[rear], max);
+  // A short, tall box may have no room for two ends that steep: less rise is still better than none.
+  for (int tries = 0; tries < 5 && (frontRise > 0 || rearRise > 0); tries++) {
+   // Starts at the axle; never steeper than 45 degrees, never eats the central box.
+   double length = Math.max(Math.max(frontRise > 0 ? frontOver : 0, rearRise > 0 ? rearOver : 0), Math.max(frontRise, rearRise));
+   var config = new Config(Math.min(length, DERIVED_MAX_LENGTH_FRACTION * half), frontRise, rearRise);
+   try { plan(new Vector3d(1, targetHeight / 2, half), 1e6, config); return config; }
+   catch (IllegalArgumentException noRoom) { frontRise *= .7; rearRise *= .7; }
+  }
+  return null;
+ }
+ private static double derivedRise(double overhang, double clearance, double radius, double max) {
+  if (!(overhang > 0)) return 0;
+  double rise = Math.min(max, DERIVED_STEP + Math.max(0, overhang - radius) * DERIVED_SLOPE - clearance);
+  return rise >= DERIVED_MIN_RISE ? rise : 0;
+ }
+ /** Whether two requests (either may be {@code null}) differ enough to rebuild a body for. */
+ static boolean differs(Config a, Config b) {
+  if (a == null || b == null) return a != b;
+  double tolerance = DERIVED_MIN_RISE;
+  return Math.abs(a.length - b.length) > tolerance || Math.abs(a.frontRise - b.frontRise) > tolerance
+    || Math.abs(a.rearRise - b.rearRise) > tolerance || Math.abs(a.undersideRaise - b.undersideRaise) > tolerance;
  }
 
  /** One end box. {@code localCenter}/{@code localRotation} are relative to the target box;

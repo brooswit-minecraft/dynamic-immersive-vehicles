@@ -115,8 +115,9 @@ public final class Overrides {
   // real total mass (not just f in isolation - see TwoBodyChassis.Config.validateAgainstTotalMass's
   // own doc for why that distinction matters).
   public Double upperMassFraction;
-  // Tapered chassis ends (opt-in, per vehicle; null/absent = off, NO FALLBACK so no vehicle
-  // changes by default). Slants the front and rear UNDERSIDE of the main chassis collider upward
+  // Tapered chassis ends. All null/absent = ChassisEndTaper.derive works them out from the
+  // vehicle's own hull and wheels; any of them set = exactly what is set, and a length with no
+  // rise = square ends. Slants the front and rear UNDERSIDE of the main chassis collider upward
   // so a ramp riser meets an inclined face instead of a vertical corner. Sable 2.0.5 only builds
   // plain cuboid bodies, so the slope is made of tilted end boxes fixed-jointed to a shortened
   // central box - see ChassisEndTaper's own doc for the geometry, the exact mass/COM
@@ -1460,7 +1461,7 @@ public final class Overrides {
   return config;
  }
  /**
-  * The resolved tapered-chassis-ends request, or {@code null} when it is off: off unless
+  * The tapered chassis ends an operator asked for, or {@code null} when square: square unless
   * {@code chassisEndTaperLength} is set and at least one rise is above zero (an unset rise means
   * that end stays square). Throws {@link IllegalArgumentException} for a half-set entry (a rise
   * or an underside raise with no taper) so the operator learns the entry did nothing.
