@@ -349,7 +349,7 @@ def drive(name, base, work, vehicle, neoforge, project):
         both = ["dynamicimmersivevehicles:narrow_track", "dynamicimmersivevehicles:single_track"]
         (files / "good.json").write_text(json.dumps({"format": 1, "vehicles": {f"{STATE['pack']}:{vehicle}": {"add": ["grouptest:unknown"], "remove": both}}}), encoding="utf-8")
         (files / "broken.json").write_text(json.dumps({"format": 7, "vehicles": {}}), encoding="utf-8")
-    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={os.environ.get('TRY_TRAILER') or STATE['pack'] + ':' + vehicle} -Ddiv.debugChassisContactTicks=1800" if scene else ""
+    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={(not os.environ.get('TRACE_TRUCK') and os.environ.get('TRY_TRAILER')) or STATE['pack'] + ':' + vehicle} -Ddiv.debugChassisContactTicks=1800" if scene else ""
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)

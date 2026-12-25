@@ -10,9 +10,9 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # NEW_REF: #77, #78, #79, #81 and four small fixes (slope creep, push out of the road, trailer tail, narrow springs); HOLD_REF is without the last three
-  NEW_REF: 5b58f2bc9af362091f03071d062f0184d2d526c8
-  HOLD_REF: c0c94eef11a9f512057fd18c0183996a5eace23c
+  # NEW_REF: every open branch with both restart fixes and the lifted-wheels fix; HOLD_REF: the same without the last two
+  NEW_REF: ae928fbb8ce69ee5402fce9a2605416e0ea6acb8
+  HOLD_REF: 5b58f2bc9af362091f03071d062f0184d2d526c8
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -42,9 +42,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', runs: 'new-1@hill'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', runs: 'new-1@hill,new-2@hill'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', runs: 'hold-1,new-1,hold-2,new-2'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', runs: 'new-1@hill,new-2@hill'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', runs: 'hold-1,new-1,new-2'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', runs: 'new-1@ramp,new-1@rampsteer'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', truck: '', runs: 'new-1,new-1@ramp'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '1', runs: 'new-1@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -78,6 +80,7 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
+          TRACE_TRUCK: '${{ matrix.truck }}'
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
         run: |
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
