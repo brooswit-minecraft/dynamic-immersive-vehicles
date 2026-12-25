@@ -81,6 +81,12 @@ def key(kind, name):
     subprocess.run(["xdotool", kind, name], check=True, timeout=20)
 
 
+def finished():
+    """The whole script is driven: only now may the client leave."""
+    (STATE["game"] / "qa-done").write_text("done", encoding="utf-8")
+    client.DROVE.append(1)
+
+
 def drive_step(server, words):
     if words[0] != "READY":
         return ORIGINAL(server, words)
@@ -113,13 +119,13 @@ def drive_step(server, words):
             time.sleep(.2)
         time.sleep(.5)
         STATE["marks"] = [(line.split()[0], int(line.split()[1])) for line in (root / "air-phases.txt").read_text(encoding="utf-8").splitlines()]
-        client.DROVE.append(1)
+        finished()
         return None
     STATE["marks"] = [("start", int(rows()[-1]["tick"]))]
     if STATE["scene"]:
         ramp_script(said)
         print("      keys:", ", ".join(said), flush=True)
-        client.DROVE.append(1)
+        finished()
         return None
     hold([], 2)  # engine on, no key: does it stay where it is?
     hold(["w"], 9, lambda now: now >= TARGET)
@@ -136,7 +142,7 @@ def drive_step(server, words):
         apart(server, hold)
     time.sleep(2)
     print("      keys:", ", ".join(said), flush=True)
-    client.DROVE.append(1)
+    finished()
 
 
 def apart(server, hold):
@@ -338,12 +344,14 @@ def drive(name, base, work, vehicle, neoforge, project):
         both = ["dynamicimmersivevehicles:narrow_track", "dynamicimmersivevehicles:single_track"]
         (files / "good.json").write_text(json.dumps({"format": 1, "vehicles": {f"{STATE['pack']}:{vehicle}": {"add": ["grouptest:unknown"], "remove": both}}}), encoding="utf-8")
         (files / "broken.json").write_text(json.dumps({"format": 7, "vehicles": {}}), encoding="utf-8")
-    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={STATE['pack']}:{vehicle} -Ddiv.debugChassisContactTicks=900" if scene else ""
+    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={os.environ.get('TRY_TRAILER') or STATE['pack'] + ':' + vehicle} -Ddiv.debugChassisContactTicks=1800" if scene else ""
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
     for made in ("air-go", "air-phases.txt", "qa-uncouple"):
         (root / made).unlink(missing_ok=True)
+    STATE["game"] = game
+    (game / "qa-done").unlink(missing_ok=True)
     client.DROVE.clear()
     slow = None
     try:
@@ -367,6 +375,10 @@ def drive(name, base, work, vehicle, neoforge, project):
                 print(f"HILLS {name} mass={mass} " + " ".join(f"{m[1]}:{float(m[3]):.3f}/{float(m[4]):.0f}/{float(m[5]):.0f}" for m in mine[::15]))
         for line in [line for line in text if "tipSafeLimit=" in line][-1:]:
             print(f"LIMIT {name} mass=" + line.split("mass=", 1)[-1][:40] + " ... " + line[line.index("tipSafeLimit="):])
+        for line in {re.search(r" key=(\S+)", line)[1]: line for line in reversed(text) if "chassisReceipt" in line and " key=" in line}.values():
+            print(f"HULL {name} " + line.split("chassisReceipt", 1)[1][:900])
+        for line in list(dict.fromkeys(re.sub(r"^\[[^\]]*\] ", "", line)[:200] for line in text if re.search(r"/(WARN|ERROR)\]", line) and "brooswit" in line))[:12]:
+            print(f"WARNED {name} " + line)
         for line in [line for line in text if "driveForce=" in line and "tipSafeLimit" not in line][:1]:
             print(f"BODY {name} " + line[-900:])
         for line in [line for line in text if "[DIV physics groups]" in line][:12]:

@@ -45,11 +45,12 @@ final class DriveProbe {
         LocalPlayer player = game.player;
         ClientLevel level = game.level;
         age++;
-        if (age == 900) {
+        int longest = stage > 4 ? 3000 : 900;
+        if (age == longest) {
             Screenshot.grab(game.gameDirectory, "sickos-drive.png", game.getMainRenderTarget(), message -> { });
         }
-        if (age >= 1000) {
-            return age > 1040 && end("gave up in stage " + stage);
+        if (age >= longest + 100) {
+            return age > longest + 140 && end("gave up in stage " + stage);
         }
         switch (stage) {
             case 0 -> {
@@ -135,7 +136,7 @@ final class DriveProbe {
                 if (age == 250) {
                     Screenshot.grab(game.gameDirectory, "sickos-drive.png", game.getMainRenderTarget(), message -> { });
                 }
-                if (age == 860) {
+                if (age == longest - 40 || age > 300 && new java.io.File(game.gameDirectory, "qa-done").exists()) {
                     seen.put("moved", away);
                     seen.put("topSpeedBlocksPerTick", top);
                     seen.put("atRest", Math.abs(vehicle.axialVelocity) < 0.02);

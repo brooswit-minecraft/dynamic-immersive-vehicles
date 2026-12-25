@@ -3,15 +3,15 @@ name: Bike and ATV drive (throwaway)
 # Every game it starts runs and ends inside its job.
 on:
   push:
-    branches: [claude/stack-drive]
+    branches: [claude/all-drive]
 permissions:
   contents: read
 concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # #80, #77, #78, #79 and #81 together; HOLD_REF adds only the slope creep fix
-  NEW_REF: 6f117bbba63c245f37df26c7de73e956cfd5fdbe
+  # NEW_REF: #77, #78, #79, #81 and the three small fixes (slope creep, trailer tail, narrow springs); HOLD_REF is without the last two
+  NEW_REF: 56a8f3d6d965cd9510c5884249457e48b5709280
   HOLD_REF: c0c94eef11a9f512057fd18c0183996a5eace23c
 jobs:
   build:
@@ -40,13 +40,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', runs: 'new-1,new-1@hill,new-1@ramp,hold-1@hill'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', runs: 'new-1,new-1@hill,hold-1@hill'}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', air: '', runs: 'new-1,new-1@hill,hold-1@hill'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', air: '', runs: 'new-1,new-1@ramp,new-1@hill'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', air: '', runs: 'new-1,new-1@ramp,new-1@hill'}
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', runs: 'new-1,new-1@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', runs: 'new-1,new-1@hill'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', runs: 'hold-1,new-1,new-1@ramp'}
+          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@hill'}
+          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
+          - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
