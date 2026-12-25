@@ -268,6 +268,12 @@ class ClassificationTest {
   assertFalse(Classification.eligible(null, List.of(wheel()), NO_PROPELLERS, false));
  }
 
+ @Test void aSwitchedOffWheelIsLeftOutButTheLastWheelsAreNot() {
+  assertEquals(List.of("front", "rear"), Classification.operational(List.of("front", "folded", "rear"), w -> !w.equals("folded")));
+  assertEquals(List.of("front", "rear"), Classification.operational(List.of("front", "rear"), w -> true));
+  assertEquals(List.of("front", "rear"), Classification.operational(List.of("front", "rear"), w -> false));
+  assertEquals(List.of(), Classification.operational(List.of(), w -> true));
+ }
  @Test void nullGroundEntryAmongPartsIsIgnoredNotACrash() {
   assertFalse(Classification.isDrivableGroundDevice(null));
   assertTrue(Classification.eligible(motorized(), Arrays.<JSONPart.JSONPartGroundDevice>asList(null, wheel()), NO_PROPELLERS, false));

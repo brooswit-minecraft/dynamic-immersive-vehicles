@@ -32,10 +32,11 @@ package io.github.brooswitminecraft.div;
  * load, the corner farther away carries less).
  *
  * <p><b>Bounded validation (no NaN/negative/zero/divide-by-zero on degenerate geometry).</b> Zero
- * wheels returns an empty array; one wheel always returns {@code [1.0]}; a singular system (e.g.
- * every wheel collinear in a way that leaves the 3x3 matrix non-invertible, or all wheels at the
- * same point) falls back to the even {@code 1/n} split for every wheel, rather than dividing by a
- * near-zero determinant. A solved share that comes out non-positive (zero OR negative) or non-
+ * wheels returns an empty array; one wheel always returns {@code [1.0]}; all wheels at the same
+ * point fall back to the even {@code 1/n} split. Wheels that all stand on ONE line (a bike, or any
+ * two wheels) leave the 3x3 matrix singular, but only its cross-line half: along the line the same
+ * statics still has one answer, so {@link #lineShares} solves that instead of falling back. A bike
+ * with wheels 1.4 ahead of and 0.6 behind the COM therefore carries 30/70, not 50/50. A solved share that comes out non-positive (zero OR negative) or non-
  * finite also falls back to the even split for EVERY wheel, not a per-wheel clamp - the same "cap
  * the TRANSFER, never independently clamp one wheel's result" lesson this ticket's own DV-
  * reference triage names for anti-roll: clamping one wheel's share without rebalancing the rest
@@ -53,6 +54,10 @@ package io.github.brooswitminecraft.div;
  */
 public final class WheelLoadDistribution {
  private WheelLoadDistribution() {}
+ /** Wheels count as standing on one line when their spread across it is under this fraction of
+  * their spread along it (squared: 1% of the length, e.g. 2 cm on a 2 m wheelbase). Solving for a
+  * side-to-side balance on such a sliver would turn a rounding-sized offset into a huge transfer. */
+ private static final double LINE_RATIO_SQUARED = 1e-4;
  /** {@code x[i]}/{@code z[i]}: wheel {@code i}'s horizontal anchor position relative to the
   * chassis center/COM reference (same frame as {@code PhysicsBridge}'s own per-wheel anchor
   * {@code x}/{@code z}). Returns one share per wheel, always finite, non-negative, and summing to
@@ -65,6 +70,8 @@ public final class WheelLoadDistribution {
   double[] evenShares = new double[n];
   java.util.Arrays.fill(evenShares, even);
   if (n == 1) return new double[]{1.0};
+  double[] line = lineShares(x, z, evenShares);
+  if (line != null) return line;
   double sumX = 0, sumZ = 0, sumXX = 0, sumZZ = 0, sumXZ = 0;
   for (int i = 0; i < n; i++) {
    sumX += x[i]; sumZ += z[i];
@@ -89,6 +96,39 @@ public final class WheelLoadDistribution {
    sum += s;
   }
   if (!Double.isFinite(sum) || sum <= 0) return evenShares;
+  for (int i = 0; i < n; i++) result[i] /= sum;
+  return result;
+ }
+ /** Shares for wheels that all stand on one horizontal line, or {@code null} when they don't.
+  * Only the balance ALONG the line is solved ({@code F_i = 1/n + b*t_i}, {@code t} measured along
+  * the line from the wheels' own middle, moment about the COM's projection onto the line = 0). A
+  * COM beside the line has no static balance at all there; that part is what holds a bike up, not
+  * how its two wheels share the weight. */
+ private static double[] lineShares(double[] x, double[] z, double[] evenShares) {
+  int n = x.length;
+  double middleX = 0, middleZ = 0;
+  for (int i = 0; i < n; i++) { middleX += x[i] / n; middleZ += z[i] / n; }
+  double xx = 0, zz = 0, xz = 0;
+  for (int i = 0; i < n; i++) {
+   double dx = x[i] - middleX, dz = z[i] - middleZ;
+   xx += dx * dx; zz += dz * dz; xz += dx * dz;
+  }
+  double half = (xx + zz) / 2, spread = Math.hypot((xx - zz) / 2, xz);
+  double along = half + spread, across = half - spread;
+  if (!Double.isFinite(along) || along < 1e-9) return evenShares;
+  if (across > along * LINE_RATIO_SQUARED) return null;
+  double angle = Math.atan2(2 * xz, xx - zz) / 2;
+  double lineX = Math.cos(angle), lineZ = Math.sin(angle);
+  double com = -(middleX * lineX + middleZ * lineZ);
+  double[] result = new double[n];
+  double sum = 0;
+  for (int i = 0; i < n; i++) {
+   double t = (x[i] - middleX) * lineX + (z[i] - middleZ) * lineZ;
+   double s = 1.0 / n + com * t / along;
+   if (!Double.isFinite(s) || s <= 0) return evenShares;
+   result[i] = s;
+   sum += s;
+  }
   for (int i = 0; i < n; i++) result[i] /= sum;
   return result;
  }
