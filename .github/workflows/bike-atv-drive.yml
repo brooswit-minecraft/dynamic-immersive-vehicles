@@ -55,6 +55,16 @@ jobs:
                +" was="+endTaperConfigAtBuild+" now="+derivedEndTaper(v,center,halfExtents,twoBodyActive)+" wheels="+taperWheels(v).size());
             }
           '''+a)
+          # What the wheels are asked for and what they really give, every fifth tick.
+          a='   if (!wheels.isEmpty()) brakesNow.set('
+          assert s.count(a)==1
+          s=s.replace(a,'''   if (level.getServer().getTickCount()%5==0) {
+              var line=new StringBuilder("DIVT F "+level.getServer().getTickCount()+" "+v.definition.systemName+String.format(java.util.Locale.ROOT," v=%.3f grade=%.4f pull=%.0f mass=%.0f drive=%.0f brake=%.0f/%.2f tip=%.0f dl=%.0f bl=%.0f hd=%.0f hb=%.0f nose=%.3f stands=%b/%b hitch=%.0f mu=%.2f |",
+                velocity.dot(bodyForward),grade,hillPull,mass,drive,groundBrakeForce,brakeMagnitude,tipSafeLimit,driveLimit,brakeLimit,hillDriveForce,hillBrakeForce,noseUp,frontStands,rearStands,onHitch,tuning.friction));
+              for (int i=0;i<hits.size();i++) line.append(String.format(java.util.Locale.ROOT," %.1f:%.0f:%.0f:%.0f",wheelZ[hits.get(i).wheelIndex()],hits.get(i).normal(),results[i].longitudinal(),results[i].lateral()));
+              System.out.println(line);
+             }
+          '''+a)
           open(p,'w').write(s)
           PY
       - run: gradle --no-daemon jar -x test && ls -l build/libs
@@ -72,8 +82,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '1', half: '', runs: 'new-1@hill,new-2@hill'}
           - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
     steps:
       - uses: actions/checkout@v4
@@ -122,7 +130,7 @@ jobs:
           for f in $(find build/drive -name '*.log'); do echo "BODIES $f $(grep -c 'DIVT B' "$f")"; grep -hoE 'DIVT B .*' "$f" | head -25; done
       - name: Show the movement stream
         if: always()
-        run: find build/drive -name '*.log' -print0 | xargs -0 grep -hoE 'DIVT [ATS] .*' | awk '{split($0,f," "); if (f[4]>.02||f[4]<-.02||z<40) print; z=(f[4]>.02||f[4]<-.02)?0:z+1}' | head -60000
+        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT F .*' $r/server.log | head -4000; done
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"
