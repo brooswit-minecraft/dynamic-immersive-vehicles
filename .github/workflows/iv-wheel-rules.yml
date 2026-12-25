@@ -20,9 +20,8 @@ jobs:
           M=minecrafttransportsimulator
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
           M2=$M.entities.instances
-          show $M2.EntityVehicleF_Physics getForcesAndMotions 520
-          show $M2.EntityVehicleF_Physics update 400 | grep -B12 -A60 rotorRotation
-          show $M2.PartPropeller addToForceOutput 300
-          show $M.entities.instances.AEntityVehicleD_Moving getTurningForce 300
-          show $M.entities.instances.AEntityVehicleD_Moving moveVehicle 10
-          for f in build/packs/*.jar; do for n in $(unzip -Z1 "$f" | grep -iE "aurornis.*json$"); do echo "== $n"; unzip -p "$f" "$n" | tr -d ' \t\r\n' | grep -oE '.{160}"turnsWithSteer":[a-z]+.{60}' ; unzip -p "$f" "$n" | tr -d ' \t\r\n' | grep -oE '"(rudderArea|elevatorArea|aileronArea|tailDistance|wingSpan|wingArea|emptyMass|crossSectionalArea|dragCoefficient)":[0-9.]+'; done; done
+          set +e +o pipefail
+          javap -p -cp "$J" $M2.PartPropeller | grep "(" | sed 's/^/METH /'
+          for m in $(javap -p -cp "$J" $M2.PartPropeller | grep -oE "[a-zA-Z]*[Ff]orce[a-zA-Z]*\(" | tr -d '(' | sort -u); do show $M2.PartPropeller $m 320; done
+          for f in build/packs/*.jar; do for n in $(unzip -Z1 "$f" | grep -iE "aurornis.*json$"); do echo "== $n"; unzip -p "$f" "$n" | tr -d ' \t\r\n' | grep -oE '"(rudderArea|elevatorArea|aileronArea|tailDistance|wingSpan|wingArea|emptyMass|crossSectionalArea|dragCoefficient)":[0-9.]+'; done; done
+          true
