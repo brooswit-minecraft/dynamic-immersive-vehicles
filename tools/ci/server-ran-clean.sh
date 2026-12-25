@@ -38,6 +38,8 @@ if [ "$gradle_exit" -ne 0 ]; then
 fi
 if ! grep -qE 'ThreadedAnvilChunkStorage: All dimensions are saved' "$log"; then
   problem "the server never saved its world and closed"
+  echo "=== the last lines it logged ==="
+  tail -n 30 "$log" | cut -c1-300
 fi
 
 if [ "$fail" -eq 0 ]; then echo "confirmed: the server started, kept running and closed cleanly"; fi

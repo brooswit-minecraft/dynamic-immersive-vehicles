@@ -404,6 +404,10 @@ dependencies {
  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// Gradle gives a program it starts an empty input unless told otherwise, so a "stop" typed (or sent by
+// a CI job) to `gradle runServer` never reached the server: it only ended when the job's time ran out.
+tasks.withType(JavaExec).matching { it.name == 'runServer' }.configureEach { standardInput = System.in }
+
 test { useJUnitPlatform() }
 
 jar {
