@@ -710,14 +710,13 @@ public final class PhysicsBridge {
   return v.allParts.stream().filter(p -> p instanceof PartGroundDevice g && !g.isSpare && g.definition != null)
     .map(p -> (PartGroundDevice)p).toList();
  }
- /** Any ground-contact device (wheel or track) the generalized suspension/friction solver can
-  * drive this tick: installed, not a spare, and not switched off by its own pack (IV's own
-  * {@code isActiveVar}, false for e.g. a wheel that belongs to the vehicle's other mode). A flat
-  * wheel is still a wheel. When every one of them is switched off at once they all stay in, on
-  * purpose: see {@link Classification#operational}. Public for the wheel-switch probe. */
+ /** Any ground-contact device (wheel or track) the generalized suspension/friction solver works
+  * with: installed and not a spare, the same ones IV itself lets hold a vehicle up. A part's
+  * {@code isActiveVar} doesn't count here: for a wheel it only says whether the engine drives it
+  * ({@code PartEngine.drivenWheels}), and packs switch it off on the free-rolling wheels of a
+  * two-wheel-drive car. A flat wheel is still a wheel. Public for the wheel-switch probe. */
  public static List<PartGroundDevice> groundContacts(EntityVehicleF_Physics v) {
-  return Classification.operational(installedGroundParts(v).stream()
-    .filter(g -> Classification.isDrivableGroundDevice(g.definition.ground)).toList(), g -> g.isActiveVar.isActive);
+  return installedGroundParts(v).stream().filter(g -> Classification.isDrivableGroundDevice(g.definition.ground)).toList();
  }
  /** The JSON definition of every {@link #installedGroundParts} entry, recomputed fresh from the
   * vehicle's current parts each time it is called. */

@@ -703,17 +703,16 @@ public final class GroundSupportFixtureProbe {
  private static final List<String> WHEEL_SWITCHES = List.of("divtest_wheel_fl", "divtest_wheel_fr", "divtest_wheel_rl", "divtest_wheel_rr");
  private static final int WHEEL_STEP_TICKS = 40;
  private static final double WHEEL_CHECK_MAX_HEIGHT_CHANGE = 0.1; // blocks
- /** One wheel-switch step: which wheels the pack has on (FL, FR, RL, RR), how many must then hold
-  * the vehicle up, and whether it must stand as high as it did at rest. */
- private record WheelStep(String label, boolean[] on, int contacts, boolean atRestHeight) {
+ /** One wheel-switch step: which wheels the pack has on (FL, FR, RL, RR). All four must hold the
+  * vehicle up in each: "front off" is how packs mark the undriven wheels of a rear-drive car. */
+ private record WheelStep(String label, boolean[] on) {
   int active() { int n = 0; for (boolean b : on) if (b) n++; return n; }
  }
  private static final List<WheelStep> WHEEL_STEPS = List.of(
-  new WheelStep("all on", new boolean[]{true, true, true, true}, 4, true),
-  new WheelStep("one off", new boolean[]{false, true, true, true}, 3, false),
-  new WheelStep("all off", new boolean[]{false, false, false, false}, 4, true),
-  new WheelStep("only one on", new boolean[]{false, false, true, false}, 1, false),
-  new WheelStep("all on again", new boolean[]{true, true, true, true}, 4, true));
+  new WheelStep("all on", new boolean[]{true, true, true, true}),
+  new WheelStep("front off", new boolean[]{false, false, true, true}),
+  new WheelStep("rear off", new boolean[]{true, true, false, false}),
+  new WheelStep("all off", new boolean[]{false, false, false, false}));
 
  /** The switch a content pack itself would use: the wheel slot is active while this vehicle
   * variable is 1. IV works {@code isActiveVar} out from it on each of the part's own ticks. */
@@ -727,7 +726,7 @@ public final class GroundSupportFixtureProbe {
  }
 
  /** Switches the wheels off and on through their pack switches while the vehicle stands, and checks
-  * which ones DIV then uses: only those switched on, or all four when none is. */
+  * that it goes on standing on all four, as high as before: the switch is only about drive. */
  private static void wheels(Scenario s) {
   var step = WHEEL_STEPS.get(s.wheelStep);
   if (s.ticksInPhase++ == 0) {
@@ -736,16 +735,16 @@ public final class GroundSupportFixtureProbe {
   if (!checkFiniteOrFail(s)) return;
   if (s.vehicle.position.y < s.spawnSurfaceY - 0.6) { fail(s, "sank into the ground with " + step.label() + ": y=" + s.vehicle.position.y); return; }
   if (s.ticksInPhase < WHEEL_STEP_TICKS) return;
-  if (!checkWheels(s, step.label(), step.active(), step.contacts())) return;
+  if (!checkWheels(s, step.label(), step.active(), 4)) return;
   double heightChange = s.vehicle.position.y - s.heightAtRest;
-  if (step.atRestHeight() && Math.abs(heightChange) > WHEEL_CHECK_MAX_HEIGHT_CHANGE) {
+  if (Math.abs(heightChange) > WHEEL_CHECK_MAX_HEIGHT_CHANGE) {
    fail(s, step.label() + ": stands " + heightChange + " blocks off its height at rest");
    return;
   }
   s.ticksInPhase = 0;
   if (++s.wheelStep == WHEEL_STEPS.size()) {
    s.phase = Phase.DONE;
-   LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " COMPLETE - every wheel switch step used the expected wheels");
+   LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " COMPLETE - every wheel switch step stood on all four wheels");
   }
  }
 
