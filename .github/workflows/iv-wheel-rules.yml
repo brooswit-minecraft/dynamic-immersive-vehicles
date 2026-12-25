@@ -1,0 +1,24 @@
+name: Which wheels Immersive Vehicles counts (throwaway)
+on:
+  push:
+    branches: [claude/iv-wheel-rules]
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/sickos, ref: 227ae99c126b740064c814f7795d934d61fe51f9, path: sickos, persist-credentials: false}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - run: |
+          python3 qa/tmp/fetch_pins.py sickos/mods build/packs immersive-vehicles.pw
+          J=$(ls build/packs/Immersive*.jar)
+          for c in $(unzip -Z1 "$J" | grep -E 'GroundDevice|entities/instances/(APart|EntityVehicleF_Physics|AEntityVehicleD_Moving|PartSeat)\.class|AEntityVehicle[CDE]' | sed 's/.class$//;s#/#.#g'); do
+            echo "CLASS $c"
+            javap -p -c -cp "$J" "$c" | awk '/^  [a-z].*[(;]/{m=$0} /isSpare|isActiveVar|isActive:|ComputedVariable.isActive/{print "USE " m " :: " $0}' | sed 's/minecrafttransportsimulator.//g' | cut -c1-230 | sort -u
+          done
+          javap -p -cp "$J" minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics | grep -iE 'rudder|steer' | sed 's/^/VAR /'
