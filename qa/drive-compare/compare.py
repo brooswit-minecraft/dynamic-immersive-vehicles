@@ -106,6 +106,12 @@ def drive_step(server, words):
         STATE["marks"].append(("+".join(names) or "none", int(rows()[-1]["tick"])))
     if STATE["air"]:
         root = STATE["csv"].parent
+        if (root / "air-roll").exists():  # let it roll until it has stopped somewhere, or for two minutes
+            began = time.monotonic()
+            while time.monotonic() - began < 120:
+                time.sleep(5)
+                row = rows()[-1]
+                print("      rolling: " + " ".join(f"{k}={row[k]}" for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "speed", "grounded")), flush=True)
         (root / "air-go").write_text("go", encoding="utf-8")
         until = time.monotonic() + 60
         while "end " not in (root / "air-phases.txt").read_text(encoding="utf-8"):
@@ -313,8 +319,10 @@ def drive(name, base, work, vehicle, neoforge, project):
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
-    for made in ("air-go", "air-phases.txt"):
+    for made in ("air-go", "air-phases.txt", "air-roll"):
         (root / made).unlink(missing_ok=True)
+    if STATE["air"] and name == "new-2":
+        (root / "air-roll").write_text("roll", encoding="utf-8")
     client.DROVE.clear()
     slow = None
     try:
@@ -326,6 +334,10 @@ def drive(name, base, work, vehicle, neoforge, project):
             if path.is_file():
                 shutil.copy(path, logs)
         text = (logs / "server.log").read_text(encoding="utf-8").splitlines() if (logs / "server.log").is_file() else []
+        broken = [line for line in text if "that is not a number" in line or "lost its place in the physics engine" in line]
+        print(f"BROKEN {name} {len(broken)} lines")
+        for line in broken[:12]:
+            print(f"BROKEN {name} " + line[:700])
         for line in text:
             if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name in ("base-1", "iv-1", "base-1-ramp", "new-1")):
                 print(f"DUMP {name} " + line.split("QUAD ", 1)[1][:600])

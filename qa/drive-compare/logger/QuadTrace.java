@@ -60,6 +60,9 @@ public final class QuadTrace {
             craft.brakeVar.setTo(0, false);
             craft.parkingBrakeVar.setTo(since < 280 ? 0 : 1, false);
         }
+        // Waiting for the client to draw: the brake stays on, or the idling propeller pulls the plane away.
+        // The roll-away run lets it go on purpose, into the ramp, as the first Cessna run did by accident.
+        if (since >= 380 && flying < 0) craft.parkingBrakeVar.setTo(new java.io.File("air-roll").exists() ? 0 : 1, false);
         if (since == 120) phase("start", tick);
         if (since == 279) phase("rest", tick);
         if (since == 379) phase("parked", tick);
