@@ -32,7 +32,8 @@ FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length 
 
 def make_ramp(server, x, layers):
     """Real layered sandstone as in the pack's own slopes, up to a flat top and down again."""
-    west, east = x - 6, x + 6
+    half = int(os.environ.get("RAMP_HALF") or 6)  # wide enough that a steered vehicle doesn't drive off its side
+    west, east = x - half, x + half
 
     def put(z, high, layer):
         for y in range(160, 160 + high):
