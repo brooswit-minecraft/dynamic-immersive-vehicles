@@ -192,6 +192,15 @@ def main():
     parser.add_argument("--installer", required=True, type=Path)
     args = parser.parse_args()
     require(os.environ.get("DISPLAY"), "a client needs a screen; run this under xvfb-run")
+    if args.item == "auto":  # the first colour the pack lists
+        import re, zipfile
+        for jar in args.extra.glob("*.jar"):
+            with zipfile.ZipFile(jar) as pack:
+                for entry in pack.namelist():
+                    if "/vehicles/" in entry and entry.endswith(f"/{args.vehicle}.json"):
+                        found = re.search(r'"subName"\s*:\s*"([^"]*)"', pack.read(entry).decode("utf-8-sig"))
+                        args.item = args.vehicle + (found.group(1) if found else "")
+        print("item", args.item, flush=True)
     os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:{args.pack}.{args.item}", TRY_NAME=args.vehicle,
                       QUAD_ROUTE="171 160 985 0 1")
     STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve()}

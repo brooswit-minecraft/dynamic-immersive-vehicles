@@ -20,8 +20,8 @@ jobs:
           - {pack: belroftmotors, vehicle: silver, item: silver_red, runs: 'base-1,iv-1'}
           - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, runs: 'base-1,base-bare,iv-1'}
           - {pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, runs: 'base-1'}
-          - {pack: belroftmotors, vehicle: nugget, item: nugget, runs: 'base-1'}
-          - {pack: belroftmotors, vehicle: keeper, item: keeper, runs: 'base-1'}
+          - {pack: belroftmotors, vehicle: nugget, item: auto, runs: 'base-1'}
+          - {pack: belroftmotors, vehicle: keeper, item: auto, runs: 'base-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
