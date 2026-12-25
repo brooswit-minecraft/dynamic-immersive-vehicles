@@ -3,7 +3,7 @@ name: Gentle slope drive (throwaway)
 # Every game it starts runs and ends inside its job.
 on:
   push:
-    branches: [claude/gentle-slope-drive]
+    branches: [claude/slope-final]
 permissions:
   contents: read
   actions: read
@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: {ref: db1aa898d1f6973ef1b113f41f7704af011ce9c2, persist-credentials: false}
+        with: {ref: 2917768e540b57977b214478aad1b0f8f28c9fa6, persist-credentials: false}
       - run: git rev-parse HEAD
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
@@ -52,9 +52,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {div: hill, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1,base-2,new-2'}
           - {div: hill, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1,base-2,new-2'}
-          - {div: hill, pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, runs: 'base-1,new-1,base-2,new-2'}
-          - {div: taper, pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, runs: 'base-1,new-1,base-2,new-2'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -80,8 +79,6 @@ jobs:
           python3 qa/drive-compare/fetch_pins.py trial/mods build/packs ${{ matrix.mods }}
           python3 qa/drive-compare/fetch_pins.py newest/mods build/packs layered-blocks.pw layered-block-vanilla-immersion.pw layered-blocks-flowing-fluids-immersion.pw
           ls -l build/packs
-      - uses: actions/download-artifact@v4
-        with: {path: build/jars, pattern: 'div-*', merge-multiple: true, run-id: 51816421144, github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
         with: {path: build/jars, name: div-hill}
       - uses: actions/download-artifact@v4
