@@ -1,11 +1,13 @@
 package io.github.brooswitminecraft.div.mixin;
 import io.github.brooswitminecraft.div.BodyTiltSuppression;
 import io.github.brooswitminecraft.div.PhysicsBridge;
+import io.github.brooswitminecraft.div.StreamedMotion;
 import io.github.brooswitminecraft.div.VehicleMotionDiagnostics;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,6 +19,7 @@ public abstract class VehicleMovementMixin {
  @Shadow @Final private Point3D serverDeltaR;
  @Shadow @Final private Point3D clientDeltaM;
  @Shadow @Final private Point3D clientDeltaR;
+ @Unique private final StreamedMotion div$streamed = new StreamedMotion();
  @Inject(method="performGroundOperations", at=@At("HEAD"), cancellable=true)
  private void div$ground(CallbackInfo ci) {
   if (PhysicsBridge.active((EntityVehicleF_Physics)(Object)this)) ci.cancel();
@@ -28,14 +31,19 @@ public abstract class VehicleMovementMixin {
   // Client only: lets the renderer skip IV's motion-derived body tilt while DIV drives this
   // vehicle's orientation (BodyTiltSuppression). Records the same decision this hook acts on.
   if (vehicle.world.isClient()) BodyTiltSuppression.recordClientOwnership(vehicle, divActive);
-  if (!divActive) return;
+  if (!divActive) {
+   div$streamed.forget();
+   return;
+  }
   if (vehicle.world.isClient()) {
    Point3D clientDeltaMBefore = VehicleMotionDiagnostics.ENABLED ? clientDeltaM.copy() : null;
    Point3D clientDeltaRBefore = VehicleMotionDiagnostics.ENABLED ? clientDeltaR.copy() : null;
    // Consume the existing IV movement stream instead of running a second physics solver.
    motionApplied.set(serverDeltaM).subtract(clientDeltaM);
    vehicle.position.add(motionApplied);
-   vehicle.motion.set(motionApplied).scale(1 / vehicle.speedFactor);
+   // The speed Immersive Vehicles reads for its keys and gauges, steady over uneven packet arrivals.
+   div$streamed.tick(motionApplied.x, motionApplied.y, motionApplied.z);
+   vehicle.motion.set(div$streamed.x, div$streamed.y, div$streamed.z).scale(1 / vehicle.speedFactor);
    Point3D rotationApplied = serverDeltaR.copy().subtract(clientDeltaR);
    vehicle.orientation.angles.add(rotationApplied);
    vehicle.orientation.updateToAngles();
@@ -68,8 +76,10 @@ public abstract class VehicleMovementMixin {
  // read as zero even though two packets really landed).
  @Inject(method="addToServerDeltas", at=@At("HEAD"))
  private void div$recordServerDelta(Point3D motion, Point3D rotation, double parentDelta, CallbackInfo ci) {
-  if (!VehicleMotionDiagnostics.ENABLED || motion == null) return;
+  if (motion == null) return;
   EntityVehicleF_Physics vehicle = (EntityVehicleF_Physics)(Object)this;
-  if (vehicle.world.isClient()) VehicleMotionDiagnostics.recordPacketArrival(vehicle.uniqueUUID);
+  if (!vehicle.world.isClient()) return;
+  div$streamed.arrived();
+  if (VehicleMotionDiagnostics.ENABLED) VehicleMotionDiagnostics.recordPacketArrival(vehicle.uniqueUUID);
  }
 }
