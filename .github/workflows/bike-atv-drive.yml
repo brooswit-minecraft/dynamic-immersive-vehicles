@@ -10,7 +10,7 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  NEW_REF: claude/coupled-bodies
+  NEW_REF: db1aa898d1f6973ef1b113f41f7704af011ce9c2
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -55,9 +55,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', runs: 'new-1,iv-1'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', runs: 'new-1,iv-1'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', runs: 'base-1,iv-1,new-1'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', runs: 'new-1,new-1@ramp,base-1'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', runs: 'new-1,new-1@ramp,base-1'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', runs: 'new-1,new-1@hill'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', runs: 'new-1,new-1@hill'}
+          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, trailer: '', runs: 'new-1,new-1@hill'}
+          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', runs: 'new-1,new-1@hill'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', runs: 'new-1,new-1@ramp'}
+          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, trailer: '', runs: 'new-1,new-1@ramp'}
+          - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, trailer: '', runs: 'new-1,new-1@ramp'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', runs: 'new-1,new-1@ramp'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', runs: 'new-1,new-1@ramp'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

@@ -18,14 +18,14 @@ import sickos_pack  # noqa: E402
 import quad_trace as old  # noqa: E402
 from active_suite import SuiteError, require  # noqa: E402
 
-DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=60"
+DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=1600"
 SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
 RUNS = {"iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
         "new-1": ("new", None), "new-2": ("new", None), "new-bare": ("new", "bare")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
-SCENES = {"ramp": (100, (4, 8, 12, 16), False), "rampsteer": (100, (4, 8, 12, 16), True),
+SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "rampsteer": (100, (4, 8, 12, 16), True),
           "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
 FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
 
@@ -131,7 +131,7 @@ def ramp_script(said):
     _, layers, steer = SCENES[STATE["scene"]]
     crest = FOOT + RISE * len(layers)
 
-    def cruise(name, turn, until, limit, top=0.2):
+    def cruise(name, turn, until, limit, top=0.2, go="w"):
         began, down = time.monotonic(), False
         if turn:
             key("keydown", turn)
@@ -143,19 +143,48 @@ def ramp_script(said):
                     break
                 want = speed(data, len(data) - 1) < top
                 if want != down:
-                    key("keydown" if want else "keyup", "w")
+                    key("keydown" if want else "keyup", go)
                     down = want
         finally:
             if down:
-                key("keyup", "w")
+                key("keyup", go)
             if turn:
                 key("keyup", turn)
         said.append(f"{name} {time.monotonic() - began:.1f}s")
+        STATE["marks"].append((name, int(rows()[-1]["tick"])))
+    def press(name, names, until, limit):
+        began = time.monotonic()
+        for each in names:
+            key("keydown", each)
+        try:
+            while time.monotonic() - began < limit:
+                time.sleep(0.02)
+                data = rows()
+                if time.monotonic() - began > .3 and until(data):
+                    break
+        finally:
+            for each in reversed(names):
+                key("keyup", each)
+        said.append(f"{name} {time.monotonic() - began:.1f}s parked={rows()[-1]['parked']}")
         STATE["marks"].append((name, int(rows()[-1]["tick"])))
     never = lambda z: False
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
     cruise("approach", None, lambda z: z > FOOT + 1, 12)
+    if steer == "hill":  # stop on the slope, stand there, start again, then back down it
+        cruise("up to the middle", None, lambda z: z > FOOT + 7, 12)
+        press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        press("park", ["Shift_R", "s"], lambda data: data[-1]["parked"] in ("1", "true"), 1.5)
+        press("stand", [], lambda data: False, 6)
+        press("unpark", ["Shift_R", "s"], lambda data: data[-1]["parked"] not in ("1", "true"), 1.5)
+        cruise("start again", None, lambda z: z > crest + 9, 15)
+        press("brake on top", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        cruise("back down", None, lambda z: False, 1, go="s")
+        cruise("back down", None, lambda z: z < FOOT + 5, 20, top=.15, go="s")
+        press("brake backing down", ["w"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        time.sleep(1.5)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        return
     if steer:
         cruise("left on ramp", "a", never, 0.8)
         cruise("right on ramp", "d", never, 1.2)
@@ -243,6 +272,13 @@ def drive(name, base, work, vehicle, neoforge, project):
         for line in text:
             if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name in ("base-1", "iv-1", "base-1-ramp", "new-1")):
                 print(f"DUMP {name} " + line.split("QUAD ", 1)[1][:600])
+        forces = [re.search(r"tick=(\d+) mass=(\S+).* grade=(\S+) groundDriveForce=(\S+) groundBrakeForce=(\S+)", line) for line in text if " grade=" in line]
+        for mass in sorted({m[2] for m in forces if m}):  # what the slope added, over the whole drive
+            mine = [m for m in forces if m and m[2] == mass]
+            print(f"HILL {name} mass={mass} ticks={len(mine)} " + " ".join(f"{what}={min(float(m[k]) for m in mine):.4f}..{max(float(m[k]) for m in mine):.4f}" for what, k in (("grade", 3), ("drive", 4), ("brake", 5)))
+                  + " other than default: " + str(sum(float(m[4]) != 8000 or float(m[5]) != 12000 for m in mine)))
+            if scene:
+                print(f"HILLS {name} mass={mass} " + " ".join(f"{m[1]}:{float(m[3]):.3f}/{float(m[4]):.0f}/{float(m[5]):.0f}" for m in mine[::15]))
         for line in [line for line in text if "tipSafeLimit=" in line][-1:]:
             print(f"LIMIT {name} mass=" + line.split("mass=", 1)[-1][:40] + " ... " + line[line.index("tipSafeLimit="):])
         for line in [line for line in text if "driveForce=" in line and "tipSafeLimit" not in line][:1]:
