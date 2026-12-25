@@ -136,12 +136,20 @@ final class DriveProbe {
                 top = Math.max(top, Math.abs(vehicle.axialVelocity));
                 // Over the last 10 ticks it covered 1 block or more, so it can't be standing now.
                 track.add(place());
+                double sent = sent();
+                stream.add(String.format(Locale.ROOT, "%d:%.3f:%.3f", System.currentTimeMillis() % 100000, sent - lastSent, vehicle.axialVelocity));
+                lastSent = sent;
+                if (stream.size() > 26) stream.poll();
                 if (track.size() > 10) {
                     double even = track.poll().distanceTo(place()) / 10 / vehicle.speedFactor;
                     if (even * vehicle.speedFactor > 0.1) {
                         rolling++;
                         if (vehicle.axialVelocity < 0.01) {
                             readAsStanding++;
+                            if (readAsStanding % 6 == 1 && falseZeros.size() < 12) { // time in ms : moved by packets : speed read
+                                falseZeros.add(age + " " + String.join(" ", stream));
+                                seen.put("clientFalseZeros", falseZeros);
+                            }
                         }
                         if (vehicle.axialVelocity > 1.7 * even) {
                             readAsDouble++;
@@ -223,6 +231,20 @@ final class DriveProbe {
 
     private final java.util.ArrayDeque<String> last = new java.util.ArrayDeque<>();
     private final java.util.List<String> shifts = new java.util.ArrayList<>();
+    private final java.util.ArrayDeque<String> stream = new java.util.ArrayDeque<>();
+    private final java.util.List<String> falseZeros = new java.util.ArrayList<>();
+    private double lastSent;
+
+    /** How far the server's packets have moved the vehicle along z so far. */
+    private double sent() {
+        try {
+            var field = minecrafttransportsimulator.entities.instances.AEntityVehicleD_Moving.class.getDeclaredField("serverDeltaM");
+            field.setAccessible(true);
+            return ((minecrafttransportsimulator.baseclasses.Point3D) field.get(vehicle)).z;
+        } catch (ReflectiveOperationException e) {
+            return Double.NaN;
+        }
+    }
     private double lastGear;
 
     private static void say(String text) {

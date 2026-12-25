@@ -42,8 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '1', half: '', runs: 'new-1@hill,new-2@hill'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
