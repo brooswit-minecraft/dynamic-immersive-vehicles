@@ -343,7 +343,7 @@ public final class GroundSupportFixtureProbe {
   var engineSlot = engineSlot();
   if (s.systemName.equals(WHEELS)) {
    var slots = List.of(wheelSlotFL, wheelSlotFR, wheelSlotRL, wheelSlotRR);
-   for (int i = 0; i < slots.size(); i++) slots.get(i).activeAnimations = List.of(switchedBy(WHEEL_SWITCH + i));
+   for (int i = 0; i < slots.size(); i++) slots.get(i).activeAnimations = List.of(switchedBy(WHEEL_SWITCHES.get(i)));
   }
 
   JSONVehicle definition = buildVehicleDefinition(s.systemName);
@@ -697,7 +697,10 @@ public final class GroundSupportFixtureProbe {
   }
  }
 
- private static final String WHEELS = "wheels", WHEEL_SWITCH = "divtest_wheel_";
+ private static final String WHEELS = "wheels";
+ /** Letters, not numbers: IV reads a variable name that ends in _1, _2, ... as "the part in that
+  * numbered slot". */
+ private static final List<String> WHEEL_SWITCHES = List.of("divtest_wheel_fl", "divtest_wheel_fr", "divtest_wheel_rl", "divtest_wheel_rr");
  private static final int WHEEL_STEP_TICKS = 40;
  private static final double WHEEL_CHECK_MAX_HEIGHT_CHANGE = 0.1; // blocks
  /** One wheel-switch step: which wheels the pack has on (FL, FR, RL, RR), how many must then hold
@@ -728,7 +731,7 @@ public final class GroundSupportFixtureProbe {
  private static void wheels(Scenario s) {
   var step = WHEEL_STEPS.get(s.wheelStep);
   if (s.ticksInPhase++ == 0) {
-   for (int i = 0; i < step.on().length; i++) s.vehicle.getOrCreateVariable(WHEEL_SWITCH + i).setTo(step.on()[i] ? 1 : 0, false);
+   for (int i = 0; i < step.on().length; i++) s.vehicle.getOrCreateVariable(WHEEL_SWITCHES.get(i)).setTo(step.on()[i] ? 1 : 0, false);
   }
   if (!checkFiniteOrFail(s)) return;
   if (s.vehicle.position.y < s.spawnSurfaceY - 0.6) { fail(s, "sank into the ground with " + step.label() + ": y=" + s.vehicle.position.y); return; }
