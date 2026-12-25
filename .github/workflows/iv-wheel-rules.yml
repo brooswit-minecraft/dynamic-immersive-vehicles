@@ -16,9 +16,14 @@ jobs:
         with: {distribution: temurin, java-version: '21'}
       - run: |
           python3 qa/tmp/fetch_pins.py sickos/mods build/packs immersive-vehicles.pw belroft trin unu
-          for j in build/packs/*.jar; do echo "JAR $j"; unzip -l "$j" | awk '{print $4}' | grep -E '^META-INF/|^pack.mcmeta|^data/|packdefinition|\.class$' | grep -v minecrafttransportsimulator | head -14 | sed 's/^/  IN /'; unzip -p "$j" META-INF/neoforge.mods.toml 2>/dev/null | grep -iE 'modloader|modId|type|versionRange' | head -12 | sed 's/^/  TOML /'; done
           J=$(ls build/packs/Immersive*.jar)
-          javap -p -cp "$J" minecrafttransportsimulator.packloading.PackParser minecrafttransportsimulator.packloading.PackResourceLoader minecrafttransportsimulator.mcinterface.IInterfaceCore | sed 's/^/API /'
-          unzip -l "$J" | awk '{print $4}' | grep -iE 'packload|InterfaceLoader|InterfaceCore' | sed 's/^/CLS /'
-          for c in PackParser; do javap -p -c -cp "$J" minecrafttransportsimulator.packloading.$c | sed 's/minecrafttransportsimulator.//g' | awk '/public static .*(parsePacks|checkJar|addDefault)|private static .*(parse|check)/{on=1} on{print "PP " $0} on&&/^$/{on=0}' | grep -E 'PP   [a-z]|invoke|String|ldc' | cut -c1-170 | head -170; done
-          javap -p -c -cp "$J" mcinterface1211.InterfaceCore | grep -A45 'getPackResource' | cut -c1-170 | sed 's/^/IC /' | head -60
+          M=minecrafttransportsimulator
+          show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | cut -c1-170 | head -${3:-60} | sed "s/^/${2} /"; }
+          javap -p -cp "$J" $M.items.instances.ItemVehicle $M.items.components.AItemSubTyped $M.items.components.AItemPack mcinterface1211.WrapperWorld mcinterface1211.WrapperEntity $M.baseclasses.ComputedVariable $M.entities.instances.PartEngine $M.entities.instances.PartSeat $M.packloading.PackParser $M.entities.instances.EntityFluidTank | sed "s/$M\.//g" | cut -c1-210 | sed 's/^/SIG /'
+          show $M.items.instances.ItemVehicle onBlockClicked 90
+          show $M.items.components.AItemEntityProvider onBlockClicked 90
+          show $M.entities.instances.PartEngine autoStartEngine 60
+          show $M.entities.instances.PartEngine startEngine 60
+          show $M.entities.instances.PartSeat setRider 70
+          javap -p -cp "$J" $M.entities.instances.EntityVehicleF_Physics $M.entities.components.AEntityF_Multipart | grep -E 'Var;|EntityVehicleF_Physics\(|addPart|removePart' | sed "s/$M\.//g" | cut -c1-210 | sed 's/^/SIG /'
+          javap -p -c -cp "$J" $M.entities.instances.EntityVehicleF_Physics | sed "s/$M\.//g" | grep -nE 'controllerCount|parkingBrakeVar|isPlayer|rudderInputVar' | head -40 | cut -c1-150 | sed 's/^/USE /'
