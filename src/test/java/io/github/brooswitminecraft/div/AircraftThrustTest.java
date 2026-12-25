@@ -33,4 +33,14 @@ class AircraftThrustTest {
   assertEquals(0, AircraftThrust.jet(10000, 0, 2, 1, 1, false, 0, AIR));
   assertEquals(0, AircraftThrust.jet(10000, 10000, 2, 1, 0, false, 0, AIR));
  }
+
+ @Test void airThinsWithHeightLikeInIv() {
+  assertEquals(AIR, AircraftThrust.airDensity(0, 384), 1e-12);
+  assertEquals(AIR / 2, AircraftThrust.airDensity(500.0 * 384 / 256, 384), 1e-12);
+  assertTrue(AircraftThrust.airDensity(-60, 384) > AIR);
+  assertEquals(AIR, AircraftThrust.airDensity(100, 0));
+  // A propeller only pulls because of it.
+  assertEquals(0, AircraftThrust.propeller(120, 210, 7, 0, 0));
+  assertTrue(AircraftThrust.propeller(120, 210, 7, 0, AircraftThrust.airDensity(97, 384)) > 500);
+ }
 }

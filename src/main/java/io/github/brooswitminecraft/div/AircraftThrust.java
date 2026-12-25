@@ -57,5 +57,19 @@ final class AircraftThrust {
   return finite((reversed ? -thrust : thrust) * NEWTONS_PER_IV_FORCE);
  }
 
+ /**
+  * IV's air density at a height, in kg/m3. IV works it out inside the force step that DIV replaces,
+  * so on a vehicle DIV drives its own field would stay at nothing, and with it every propeller's pull.
+  *
+  * @param aboveSea height over IV's configured sea level, in blocks
+  * @param worldHeight how high the world reaches, in blocks
+  */
+ static double airDensity(double aboveSea, double worldHeight) {
+  if (!(worldHeight > 0)) return SEA_LEVEL_DENSITY;
+  double density = SEA_LEVEL_DENSITY * Math.pow(2, -aboveSea / (500.0 * worldHeight / 256));
+  return Double.isFinite(density) ? density : SEA_LEVEL_DENSITY;
+ }
+ static final double SEA_LEVEL_DENSITY = 1.225;
+
  private static double finite(double value) { return Double.isFinite(value) ? value : 0; }
 }

@@ -4798,6 +4798,8 @@ public final class PhysicsBridge {
   private double installedThrust(EntityVehicleF_Physics v, Vector3d localVelocity, Vector3d force) {
    var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
    if (configured!=null && configured.driveForce!=null) return Double.NaN;
+   // IV only sets this in the force step DIV replaces; its own parts and readouts use it too.
+   v.airDensity=AircraftThrust.airDensity(v.position.y-v.seaLevel,v.world.getMaxHeight());
    boolean found=false;
    double yaw=0;
    for (var part : v.allParts) {
