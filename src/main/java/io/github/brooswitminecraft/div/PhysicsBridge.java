@@ -1260,8 +1260,19 @@ public final class PhysicsBridge {
   double pull = 0;
   for (TowingConnection connection : v.towingConnections)
    if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
-    double grade = towed.hill.measures() ? towed.hill.gradeAlong(forward) : towingGrade;
+    double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
     pull += towed.mass*grade + jointedTowedPull(connection.towedVehicle, forward, grade);
+   }
+  return pull;
+ }
+ /** The part of that pull, in newtons, that the trailers' own brakes don't take: a trailer that
+  * brakes along with its truck holds itself, and one that rolls free hangs on the truck's brakes. */
+ private static double jointedUnheldPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade, double gravity) {
+  double pull = 0;
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
+    double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
+    pull += HillForce.unheld(towed.mass*gravity*grade, towed.brakesNow) + jointedUnheldPull(connection.towedVehicle, forward, grade, gravity);
    }
   return pull;
  }
@@ -2626,6 +2637,8 @@ public final class PhysicsBridge {
     EXPERIMENTAL_THROTTLE_RAMP_TICKS>0 ? new io.github.brooswitminecraft.div.experimental.DriveRateLimiter.State() : null;
   /** The slope of the ground under this vehicle, from its wheels' contacts. */
   private final HillForce.Tracker hill = new HillForce.Tracker();
+  /** The force, in newtons, this vehicle's own brakes could put on the ground last tick. */
+  private double brakesNow;
   // Opt-in experimental higher-iteration friction-solve candidate (ticket comments 53127/53130) -
   // an accuracy comparison only, NOT an anti-roll fix or rollover cure. Bypassed
   // (EXPERIMENTAL_FRICTION_SOLVER_ITERATIONS==0) for every vehicle/session unless explicitly
@@ -3387,10 +3400,11 @@ public final class PhysicsBridge {
    // slope is the ground's, measured between last tick's wheel contacts: the body also points up
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
-   double grade=hill.grade();
+   double grade=hill.grade(bodyForward);
    double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,
      (mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v));
-   double hillBrakeForce=HillForce.brake(groundBrakeForce,mass*gravity,grade);
+   double hillBrakeForce=HillForce.brake(groundBrakeForce,
+     mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
    if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
     if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,tipSafeLimit);
@@ -3876,6 +3890,7 @@ public final class PhysicsBridge {
     hits.addAll(kept);
    }
    hill.update(hits.stream().map(WheelHit::point).toList(),bodyForward);
+   brakesNow=wheels.isEmpty()?0:brakeMagnitude*groundBrakeForce*hits.size()/wheels.size();
    // MINECRAFT-532: opt-in contact-aware axle drive-force sharing - deliberately AFTER the
    // anti-roll pass above, so the per-wheel `load` this consults is the FINAL, already-
    // redistributed contact load, not Phase 1's pre-anti-roll value. Builds grounded/load arrays

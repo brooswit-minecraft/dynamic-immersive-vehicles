@@ -13,14 +13,14 @@ class HillForceTest {
   for (double mass : new double[]{450, 1500, 8210, 40000}) {
    assertEquals(DRIVE, HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * 0));
    assertEquals(DRIVE, HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * -RAMP));
-   assertEquals(BRAKE, HillForce.brake(BRAKE, mass * GRAVITY, 0));
+   assertEquals(BRAKE, HillForce.brake(BRAKE, mass * GRAVITY * 0));
   }
  }
  @Test void anOrdinaryCarKeepsTheDefaultsOnARampToo() {
   for (double mass : new double[]{450, 1500, 2000}) {
    assertEquals(DRIVE, HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * RAMP));
    assertEquals(DRIVE, HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * SLABS));
-   assertEquals(BRAKE, HillForce.brake(BRAKE, mass * GRAVITY, RAMP));
+   assertEquals(BRAKE, HillForce.brake(BRAKE, mass * GRAVITY * RAMP));
   }
  }
  @Test void aHeavyTruckClimbsAndHoldsAnOrdinaryRamp() {
@@ -29,8 +29,8 @@ class HillForceTest {
    assertTrue(HillForce.drive(DRIVE, weight, weight * RAMP) > down, "climbs at " + mass);
    // With no more to spare than the same truck has on the flat.
    assertTrue(HillForce.drive(DRIVE, weight, weight * RAMP) - down <= DRIVE + 1e-9);
-   assertTrue(HillForce.brake(BRAKE, weight, RAMP) > 1.4 * down);
-   assertEquals(HillForce.brake(BRAKE, weight, RAMP), HillForce.brake(BRAKE, weight, -RAMP));
+   assertTrue(HillForce.brake(BRAKE, weight * RAMP) > 1.4 * down);
+   assertEquals(HillForce.brake(BRAKE, weight * RAMP), HillForce.brake(BRAKE, weight * -RAMP));
   }
  }
  @Test void aHeavyTruckDoesNotClimbAStaircaseOfSlabs() {
@@ -65,8 +65,8 @@ class HillForceTest {
    var tracker = new HillForce.Tracker();
    for (int i = 0; i < 100; i++) tracker.update(on(0, 0, 0, CAR), forward);
    double weight = 8300 * GRAVITY;
-   assertEquals(DRIVE, HillForce.drive(DRIVE, weight, weight * tracker.grade()));
-   assertEquals(BRAKE, HillForce.brake(BRAKE, weight, tracker.grade()));
+   assertEquals(DRIVE, HillForce.drive(DRIVE, weight, weight * tracker.grade(forward)));
+   assertEquals(BRAKE, HillForce.brake(BRAKE, weight * tracker.grade(forward)));
   }
  }
  @Test void theSlopeIsTheOneAlongTheVehicle() {
@@ -97,12 +97,12 @@ class HillForceTest {
   var tracker = new HillForce.Tracker();
   var ramp = on(Math.tan(Math.toRadians(14)), 0, 0, CAR);
   for (int i = 0; i < 60; i++) tracker.update(ramp, heading(0));
-  assertEquals(RAMP, tracker.grade(), 1e-4);
-  double held = tracker.grade();
-  for (int i = 0; i < HillForce.REMEMBER; i++) { tracker.update(List.of(), heading(0)); assertEquals(held, tracker.grade()); }
+  assertEquals(RAMP, tracker.grade(heading(0)), 1e-4);
+  double held = tracker.grade(heading(0));
+  for (int i = 0; i < HillForce.REMEMBER; i++) { tracker.update(List.of(), heading(0)); assertEquals(held, tracker.grade(heading(0))); }
   double before = held;
-  for (int i = 0; i < 40; i++) { tracker.update(List.of(), heading(0)); assertTrue(tracker.grade() <= before); before = tracker.grade(); }
-  assertEquals(0, tracker.grade());
+  for (int i = 0; i < 40; i++) { tracker.update(List.of(), heading(0)); assertTrue(tracker.grade(heading(0)) <= before); before = tracker.grade(heading(0)); }
+  assertEquals(0, tracker.grade(heading(0)));
  }
  @Test void aStaircaseOfQuarterBlocksReadsAsItsSlope() {
   // One riser of .25 for each block: the axles go up one at a time.
@@ -113,7 +113,7 @@ class HillForceTest {
    var contacts = new ArrayList<Vector3d>();
    for (var w : CAR) contacts.add(new Vector3d(w[0], .25 * Math.floor(z + w[1]), z + w[1]));
    tracker.update(contacts, heading(0));
-   if (i > 60) { lowest = Math.min(lowest, tracker.grade()); highest = Math.max(highest, tracker.grade()); }
+   if (i > 60) { lowest = Math.min(lowest, tracker.grade(heading(0))); highest = Math.max(highest, tracker.grade(heading(0))); }
   }
   assertTrue(lowest > .2 && highest < .28, lowest + " to " + highest);
  }
@@ -123,9 +123,128 @@ class HillForceTest {
   assertFalse(under.measures());
   for (int i = 0; i < 60; i++) under.update(on(Math.tan(Math.toRadians(14)), 0, 0, CAR), heading(0));
   assertTrue(under.measures());
-  assertEquals(0, under.gradeAlong(heading(Math.PI / 2)), 1e-9, "a truck pulling square across the slope");
-  double pull = truck * 0 + trailer * under.gradeAlong(heading(0));
+  assertEquals(0, under.grade(heading(Math.PI / 2)), 1e-9, "a truck pulling square across the slope");
+  double pull = truck * 0 + trailer * under.grade(heading(0));
   assertEquals(trailer * RAMP, pull, 20);
   assertEquals(DRIVE + pull, HillForce.drive(DRIVE, truck + trailer, pull), 1e-9);
+ }
+
+ // --- Two wheels corner to corner, and turning on a slope.
+
+ private static final double[][] CORNERS = {{.8, 1.5}, {-.8, -1.5}};
+ private static final double STEEP = Math.tan(Math.toRadians(14));
+ private static double sine(double slope) { return slope / Math.sqrt(1 + slope * slope); }
+
+ @Test void twoWheelsCornerToCornerOnARoadThatLeansSidewaysAreNoClimb() {
+  for (double yaw : new double[]{0, 1, -2.2})
+   for (double across : new double[]{-.2, .2}) {
+    var contacts = on(0, across, yaw, CORNERS);
+    assertTrue(Double.isNaN(HillForce.grade(contacts, heading(yaw))));
+    var tracker = new HillForce.Tracker();
+    for (int i = 0; i < 100; i++) tracker.update(contacts, heading(yaw));
+    assertFalse(tracker.measures());
+    double weight = 8210 * GRAVITY;
+    assertEquals(DRIVE, HillForce.drive(DRIVE, weight, weight * tracker.grade(heading(yaw))));
+    assertEquals(BRAKE, HillForce.brake(BRAKE, weight * tracker.grade(heading(yaw))));
+   }
+ }
+ @Test void aLineOfWheelsCountsOnlyAsFarAsItPointsWithTheVehicle() {
+  // One side of a car, or a bike with twin wheels at the back: nothing sideways gets in.
+  assertEquals(RAMP, HillForce.grade(on(STEEP, .2, 0, new double[]{.8, 1.5}, new double[]{.8, -1.5}), heading(0)), 1e-9);
+  assertEquals(RAMP, HillForce.grade(on(STEEP, .2, 0, new double[]{0, .7}, new double[]{-.05, -.7}, new double[]{.05, -.7}), heading(0)), 1e-9);
+  // However the line stands, a sideways lean gives at most a twentieth of itself.
+  for (double off = 0; off < 1; off += .01) {
+   double grade = HillForce.grade(on(0, .2, 0, new double[]{off, 1}, new double[]{-off, -1}), heading(0));
+   assertTrue(Double.isNaN(grade) ? off > .04 : Math.abs(grade) <= .2 * HillForce.IN_LINE + 1e-9, off + " gives " + grade);
+  }
+ }
+ @Test void everyHeadingOnADiagonalSlopeGetsItsOwnShare() {
+  // The ground rises to one side and ahead at once; the vehicle turns all the way around on it.
+  for (double[] slope : new double[][]{{.2, .2}, {STEEP, -.1}, {-.15, .25}})
+   for (double yaw = 0; yaw < 2 * Math.PI; yaw += Math.PI / 36) {
+    var h = heading(yaw);
+    double expected = sine(slope[0] * h.x + slope[1] * h.z);
+    var contacts = new ArrayList<Vector3d>();
+    for (var w : CAR) {
+     var at = new Vector3d(w[0], 0, w[1]).rotateY(yaw);
+     contacts.add(at.set(at.x, slope[0] * at.x + slope[1] * at.z, at.z));
+    }
+    assertEquals(expected, HillForce.grade(contacts, h), 1e-9);
+    for (int lifted = 0; lifted < 4; lifted++) {
+     var three = new ArrayList<>(contacts);
+     three.remove(lifted);
+     assertEquals(expected, HillForce.grade(three, h), 1e-9);
+    }
+    var bike = List.of(new Vector3d(h.x, slope[0] * h.x + slope[1] * h.z, h.z).mul(.7), new Vector3d(h.x, slope[0] * h.x + slope[1] * h.z, h.z).mul(-.7));
+    assertEquals(expected, HillForce.grade(bike, h), 1e-9);
+   }
+ }
+ /** A tracker that has stood on a slope that rises by {@code east} and {@code south}, facing {@code yaw}. */
+ private static HillForce.Tracker settled(double east, double south, double yaw) {
+  var tracker = new HillForce.Tracker();
+  for (int i = 0; i < 100; i++) tracker.update(ground(east, south, yaw, CAR), heading(yaw));
+  return tracker;
+ }
+ private static List<Vector3d> ground(double east, double south, double yaw, double[]... wheels) {
+  var out = new ArrayList<Vector3d>();
+  for (var w : wheels) { var at = new Vector3d(w[0], 0, w[1]).rotateY(yaw); out.add(at.set(at.x, east * at.x + south * at.z, at.z)); }
+  return out;
+ }
+ @Test void aTurnWithNoWheelDownDoesNotTurnTheSlope() {
+  var tracker = settled(0, STEEP, 0);
+  assertEquals(RAMP, tracker.grade(heading(0)), 1e-9);
+  tracker.update(List.of(), heading(Math.PI / 2));
+  // It climbs ahead of where it was, not of where it points now.
+  assertEquals(RAMP, tracker.grade(heading(0)), 1e-9);
+  assertEquals(0, tracker.grade(heading(Math.PI / 2)), 1e-9);
+  assertEquals(-RAMP, tracker.grade(heading(Math.PI)), 1e-9);
+ }
+ @Test void theSlopeFollowsAHeadingWithoutAJumpThroughEveryDropout() {
+  // Spinning on a diagonal slope with wheels touching only now and then.
+  for (int gap : new int[]{0, 1, 3, HillForce.REMEMBER}) {
+   var tracker = settled(.2, .15, 0);
+   double turn = Math.toRadians(6), before = tracker.grade(heading(0));
+   for (int i = 1; i <= 240; i++) {
+    double yaw = i * turn;
+    tracker.update(i % (gap + 1) == 0 ? ground(.2, .15, yaw, CAR) : List.of(), heading(yaw));
+    double now = tracker.grade(heading(yaw)), expected = sine(.2 * heading(yaw).x + .15 * heading(yaw).z);
+    assertEquals(expected, now, HillForce.FLAT + 1e-9, "gap " + gap + " tick " + i);
+    assertTrue(Math.abs(now - before) <= .25 * turn + 2 * HillForce.FLAT, "no jump at tick " + i);
+    before = now;
+   }
+  }
+ }
+ @Test void aBikeThatTurnsOnASlopeKeepsWhatItKnowsOfItAndForgetsTheRest() {
+  // Straight up, then across: the bike's own line measures nothing of the slope beside it now.
+  double[][] bike = {{0, .7}, {0, -.7}};
+  var tracker = new HillForce.Tracker();
+  for (int i = 0; i < 100; i++) tracker.update(ground(0, STEEP, 0, bike), heading(0));
+  assertEquals(RAMP, tracker.grade(heading(0)), 1e-9);
+  tracker.update(ground(0, STEEP, Math.PI / 2, bike), heading(Math.PI / 2));
+  assertEquals(0, tracker.grade(heading(Math.PI / 2)), 1e-9);
+  assertTrue(tracker.grade(heading(0)) > .85 * RAMP, "still there after one tick");
+  for (int i = 0; i < 80; i++) tracker.update(ground(0, STEEP, Math.PI / 2, bike), heading(Math.PI / 2));
+  assertEquals(0, tracker.grade(heading(0)), "not known any more, so nothing is added");
+ }
+ // --- Who holds a trailer on a slope.
+
+ @Test void aTrailerThatBrakesAlongHoldsItselfAndLeavesTheTruckItsOwnBrakes() {
+  double truck = 6160 * GRAVITY * RAMP, trailer = 12000 * GRAVITY * RAMP;
+  for (double side : new double[]{1, -1}) {
+   double its = HillForce.brake(BRAKE, side * trailer);
+   assertEquals(0, HillForce.unheld(side * trailer, its), 0);
+   assertEquals(HillForce.brake(BRAKE, side * truck), HillForce.brake(BRAKE, side * truck + HillForce.unheld(side * trailer, its)));
+  }
+ }
+ @Test void aTrailerThatRollsFreeIsHeldByItsTruckUphillAndDown() {
+  double truck = 6160 * GRAVITY * RAMP, trailer = 12000 * GRAVITY * RAMP;
+  for (double side : new double[]{1, -1}) {
+   double brakes = HillForce.brake(BRAKE, side * truck + HillForce.unheld(side * trailer, 0));
+   assertEquals(HillForce.HOLD * (truck + trailer), brakes, 1e-9);
+   assertTrue(HillForce.brake(BRAKE, side * truck) < truck + trailer, "its own weight alone was not enough");
+   // Brakes that hold part of it leave the rest, the same way along the slope.
+   assertEquals(side * (trailer - 5000), HillForce.unheld(side * trailer, 5000), 1e-9);
+  }
+  assertEquals(BRAKE, HillForce.brake(BRAKE, HillForce.unheld(0, 0)), "nothing on the flat");
  }
 }
