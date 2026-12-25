@@ -3286,6 +3286,24 @@ public final class PhysicsBridge {
    }
    return TipSafeForce.limit(mass,gravity,z,contactY);
   }
+  /** {@link RollStability#support} for the wheels this body stands on right now. {@code comShift}
+   * is what the two-body chassis adds to a height above {@link #center} to measure it from the
+   * assembly's real center of mass (0 for a single body). */
+  private RollStability.Support rollSupport(List<PartGroundDevice> wheels, double[] x, double[] z, double comShift) {
+   double[] contactY=new double[wheels.size()];
+   for (int i=0;i<contactY.length;i++) contactY[i]=wheels.get(i).localOffset.y-wheels.get(i).getHeight()/2-center.y+comShift;
+   var support=RollStability.support(x,contactY,z,halfExtents.x,comShift-halfExtents.y);
+   if (DEBUG_GROUND_CONTACT && !support.equals(loggedRollSupport)) {
+    loggedRollSupport=support;
+    LOGGER.info("[DIV debugGroundContact] rollSupport "+support+" ratio="+support.margin()/support.height());
+   }
+   return support;
+  }
+  private RollStability.Support loggedRollSupport;
+  private static boolean occupied(EntityVehicleF_Physics v) {
+   for (var part : v.allParts) if (part instanceof PartSeat seat && seat.rider != null) return true;
+   return false;
+  }
   private boolean stepGround(EntityVehicleF_Physics v, Pose3d pose, Quaterniond q, Quaterniond inverse, Vector3d angular, Vector3d velocity, Vector3d up) {
    var wheels=groundContacts(v);
    // Read fresh every tick (never cached - a datapack reload or per-dimension override must take
@@ -4005,6 +4023,14 @@ public final class PhysicsBridge {
    // mathematically equivalent either way (same real shared angular velocity), and the actual
    // native applyImpulseAtPoint call MUST target the real owning half's own local point
    // regardless of which basis sized the impulse above.
+   // What this tick's sideways tire forces do to the roll, for RollStability below.
+   Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
+   double sideTireMoment=0, totalNormalLoad=0;
+   for (int i=0;i<hits.size();i++) {
+    var h=hits.get(i);
+    sideTireMoment+=new Vector3d(h.point()).add(predictorLeverArmCorrection).cross(new Vector3d(h.right()).mul(results[i].lateral())).dot(bodyForward);
+    totalNormalLoad+=h.normal();
+   }
    // Phase 3: apply each wheel's final (vertical + solved tire) impulse exactly once, same
    // application/logging shape as before.
    for (int i=0;i<hits.size();i++) {
@@ -4108,11 +4134,8 @@ public final class PhysicsBridge {
    // against this ticket's own extracted MTS source (successful compilation), not a guess. No
    // vehicle-wide "all riders" collection exists; each seat tracks its own.
    if (selfRight.strength()>0 || selfRight.damping()>0) {
-    double totalNormalLoad=0; for (var h : hits) totalNormalLoad += h.normal();
     boolean hasPositiveSupport = totalNormalLoad > 0;
-    boolean occupied = false;
-    for (var part : v.allParts) if (part instanceof PartSeat seat && seat.rider != null) { occupied = true; break; }
-    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
+    boolean occupied = occupied(v);
     Vector3d bodyRight=new Vector3d(up).cross(bodyForward);
     Vector3d selfRightTorque = io.github.brooswitminecraft.div.experimental.SelfRightingAssist.torque(
       selfRight, bodyForward, up, bodyRight, angular, occupied, hasPositiveSupport);
@@ -4128,6 +4151,17 @@ public final class PhysicsBridge {
     // flagged, not fixed, since that is unrelated shipped code outside this ticket's immediate
     // change - worth its own fix, separately.
     if (selfRightTorque.lengthSquared() > 0) handle.applyTorqueImpulse(inverse.transform(new Vector3d(selfRightTorque).mul(DT)));
+   } else {
+    // Every other vehicle: what its own wheels and center of mass call for, which is nothing at
+    // all for an ordinary car. An entry's own selfRight* values replace this, never add to it.
+    var support=rollSupport(wheels,loadShareX,loadShareZ,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
+    if (support.help() > 0) {
+     double rollTorque=RollStability.torque(support,bodyForward,up,angular,comVelocity.dot(bodyForward),sideTireMoment,
+       mass,gravity,aggregateInertiaBody.z,occupied(v),totalNormalLoad);
+     if (debugThisTick) LOGGER.info("[DIV debugGroundContact] rollStability support="+support+" sideTireMoment="+sideTireMoment+" torque="+rollTorque);
+     // Same LOCAL frame as the call above.
+     if (rollTorque != 0) handle.applyTorqueImpulse(new Vector3d(0,0,rollTorque*DT));
+    }
    }
    double towThrust = applyTowingCompensation(v);
    return contact || drive!=0 || towThrust!=0;

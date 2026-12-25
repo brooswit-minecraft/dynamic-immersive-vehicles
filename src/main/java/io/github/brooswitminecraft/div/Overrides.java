@@ -6,6 +6,7 @@ import net.neoforged.fml.loading.FMLPaths;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -1538,7 +1539,27 @@ public final class Overrides {
    merged.validate();
    merged.validateSupportedForPart(); // review 53556: reject an inert (unsupported) part field loudly
   }
-  return new Config(templatesRead, vehiclesRead, partsRead);
+  return new Config(templatesRead, withoutOldQuadExample(vehiclesRead), partsRead);
+ }
+ private static final String OLD_QUAD_EXAMPLE = "mtsofficialpack:quad";
+ /**
+  * Up to experimental.10 a fresh config file came with a self-right entry for this one ATV, which
+  * nobody chose and which would now switch off the help every narrow vehicle gets
+  * ({@link RollStability}). It is left out while it still says exactly what was written then. With
+  * anything in it changed or added it is somebody's own setting and counts like any other.
+  */
+ private static Map<String, Tuning> withoutOldQuadExample(Map<String, Tuning> vehicles) {
+  Tuning entry = vehicles.get(OLD_QUAD_EXAMPLE);
+  if (entry == null || !gson().toJson(entry).equals(gson().toJson(oldQuadExample()))) return vehicles;
+  var kept = new HashMap<>(vehicles);
+  kept.remove(OLD_QUAD_EXAMPLE);
+  return kept;
+ }
+ static Tuning oldQuadExample() {
+  var t = new Tuning();
+  t.selfRightStrength=200.0; t.selfRightDamping=80.0; t.selfRightMaxTorque=600.0;
+  t.selfRightFadeStartDegrees=10.0; t.selfRightFadeEndDegrees=50.0;
+  return t;
  }
  /** Parses {@code path} then runs it through {@link #validateConfig} - the checked-exception path
   * {@link #load} uses directly (a broken fresh-install file must fail loudly at startup). */
@@ -1578,23 +1599,7 @@ public final class Overrides {
   Path path = configPath();
   try {
    if (!Files.exists(path)) {
-    // mtsofficialpack:quad gets a real, ACTIVE self-right entry on a fresh install (ticket
-    // comment 53182/53188's "explicit quad roll-assist" ask). This is a live, applied
-    // configuration the moment a fresh install's quad is driven, not a commented-out or inert
-    // example (comment 53189's correction: label it accurately as what it actually is) - an
-    // operator who doesn't want it must explicitly remove/zero it. selfRightingConfig stays OFF
-    // for every OTHER vehicle with no entry at all. Values are a deliberately gentle "cheat a
-    // little" assist for this specific ~350kg ATV, not a generic default: strength/damping/
-    // maxTorque chosen small relative to this vehicle's own inertiaBody.z (~44 kg*m^2, so even
-    // the 600N*m maxTorque caps angular acceleration well under 15rad/s^2), fadeStart/fadeEnd
-    // (10/50deg) keeps it acting only while basically upright. An existing installation's own
-    // config file is NOT touched by this - only a genuinely fresh (non-existent) file gets it;
-    // merging these same five fields into an existing operator config is a separate, manual
-    // (or future tooling) step, not something this loader does automatically.
-    var quadExample = new Tuning();
-    quadExample.selfRightStrength=200.0; quadExample.selfRightDamping=80.0; quadExample.selfRightMaxTorque=600.0;
-    quadExample.selfRightFadeStartDegrees=10.0; quadExample.selfRightFadeEndDegrees=50.0;
-    Files.writeString(path, gson().toJson(new Config(Map.of(), Map.of("packid:vehicle", new Tuning(), "mtsofficialpack:quad", quadExample), Map.of())));
+    Files.writeString(path, gson().toJson(new Config(Map.of(), Map.of("packid:vehicle", new Tuning()), Map.of())));
    }
    Config config = readAndValidate(path);
    templates = Map.copyOf(config.templates());
