@@ -1202,9 +1202,10 @@ public final class Overrides {
     resolved.selfRightStrength, resolved.selfRightDamping, resolved.selfRightMaxTorque,
     resolved.selfRightFadeStartDegrees, resolved.selfRightFadeEndDegrees);
  }
- /** Whether an entry gives all five selfRight* fields, and so decides about roll help itself. Zeros
-  * count: they are how to have none at all, which {@link #selfRightingConfig}'s values alone can't
-  * tell from an entry that says nothing. */
+ /** Whether an entry gives all five selfRight* fields, and so decides about roll help itself. To
+  * have none at all: strength, damping and torque 0, and still a valid fade range, for instance 0
+  * to 90 degrees (the end must be above the start, so not 0 too). {@link #selfRightingConfig}'s
+  * values alone can't tell that from an entry that says nothing. */
  static boolean selfRightingSet(Tuning resolved) {
   return resolved.selfRightStrength!=null && resolved.selfRightDamping!=null && resolved.selfRightMaxTorque!=null
     && resolved.selfRightFadeStartDegrees!=null && resolved.selfRightFadeEndDegrees!=null;
