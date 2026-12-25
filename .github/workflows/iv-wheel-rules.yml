@@ -21,24 +21,13 @@ jobs:
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
           M2=$M.entities.instances
           set +e +o pipefail
-          show $M2.APart update 700 | sed -n 150,520p
-          python3 - <<'PY'
-          import glob,zipfile,json,re
-          def walk(o,path=""):
-              if isinstance(o,dict):
-                  if "pos" in o and "types" in o: yield path,o
-                  for k,x in o.items(): yield from walk(x,path+"/"+k)
-              elif isinstance(o,list):
-                  for i,x in enumerate(o): yield from walk(x,path+"["+str(i)+"]")
-          for f in sorted(glob.glob("build/packs/*.jar")):
-              z=zipfile.ZipFile(f)
-              for n in z.namelist():
-                  if not n.endswith(".json") or "jsondefs" not in n: continue
-                  if not ("/vehicles/" in n or "/parts/" in n): continue
-                  try: d=json.loads(z.read(n).decode("utf-8-sig","replace"),strict=False)
-                  except Exception: continue
-                  slots=[(p,o) for p,o in walk(d) if any(str(t).startswith(("ground","chassis","axle","suspension","subframe","generic")) and ("wheel" in str(t) or "axle" in str(t) or "chassis" in str(t) or "frame" in str(t) or "susp" in str(t)) for t in o["types"])]
-                  if re.search(r"sedan|steed",n) or "/parts/" in n:
-                      for p,o in slots: print("SLOT",n.split("/")[-1][:60],p[:30],o.get("pos"),"rot",o.get("rot"),[str(t)[:34] for t in o["types"][:3]],"default",o.get("defaultPart"))
-          PY
+          show $M2.APart APart 200
+          show $M2.APart addedToParent 60
+          show $M.entities.components.AEntityF_Multipart update 120
+          show $M.entities.components.AEntityF_Multipart updatePartList 60
+          show $M.entities.components.AEntityF_Multipart addPart 120
+          show $M.entities.components.AEntityF_Multipart doPostUpdateLogic 80
+          show $M.entities.components.AEntityE_Interactable setHeadingAndMovement 5
+          show $M2.EntityVehicleF_Physics update 80
+          show $M.entities.components.AEntityB_Existing AEntityB_Existing 80
           true
