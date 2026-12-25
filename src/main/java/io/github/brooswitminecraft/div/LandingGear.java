@@ -57,6 +57,13 @@ final class LandingGear {
   return new double[] {wanted - half, wanted + half};
  }
 
+ /**
+  * Whether gear has folded up from where it is mounted by more than its own radius, which is more
+  * than suspension moves it. The collision box doesn't stand clear of such gear: the aircraft lies
+  * on its belly.
+  */
+ static boolean foldedAway(double y, double mountedY, double height) { return y - mountedY > height / 2; }
+
  /** The collision box always keeps at least this share of the hull's own height. */
  static final double MIN_HULL_SHARE = 0.25;
 

@@ -89,10 +89,10 @@ each vehicle from IV's own definition at the moment it is needed:
   for the thrust. No wheel or track device is required for this category to be
   eligible.
 - **Landing gear** (every fixed-wing aircraft, blimp and rotorcraft): installed
-  wheels, treads and skids that are switched on carry the aircraft through the
-  same suspension, tire grip and brakes a ground vehicle has, whether or not
-  its engines run. They never drive it, and gear that is folded away carries
-  nothing. A steered wheel at the tail turns against the rudder, so the
+  wheels, treads and skids carry the aircraft through the same suspension, tire
+  grip and brakes a ground vehicle has, whether or not its engines run. They
+  never drive it. Gear that is folded up counts where it is then, so the
+  aircraft comes down on its belly. A steered wheel at the tail turns against the rudder, so the
   aircraft still turns the way the pilot asks. Floats stay with the water
   model. The collision box is raised just clear of the gear
   ([`LandingGear`](src/main/java/io/github/brooswitminecraft/div/LandingGear.java)),

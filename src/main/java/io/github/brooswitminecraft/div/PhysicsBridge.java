@@ -721,11 +721,13 @@ public final class PhysicsBridge {
   return installedGroundParts(v).stream().filter(g -> Classification.isDrivableGroundDevice(g.definition.ground)).toList();
  }
  /** What an aircraft or helicopter stands on right now: every installed wheel, tread or skid that
-  * isn't a float and isn't switched off. Unlike {@link #groundContacts} nothing stands in for gear
-  * that is switched off, because retracted gear must not hold the aircraft up. */
+  * isn't a float. Gear that folds away does so by moving, so where each one is now
+  * ({@link PartPlace#onVehicle}) already says whether it reaches the ground. As for
+  * {@link #groundContacts}, {@code isActiveVar} doesn't count: IV holds the aircraft up on
+  * switched-off wheels too. */
  public static List<PartGroundDevice> landingGear(EntityVehicleF_Physics v) {
   return installedGroundParts(v).stream()
-    .filter(g -> !Classification.isFloatDevice(g.definition.ground) && g.isActiveVar.isActive).toList();
+    .filter(g -> !Classification.isFloatDevice(g.definition.ground)).toList();
  }
  /** The JSON definition of every {@link #installedGroundParts} entry, recomputed fresh from the
   * vehicle's current parts each time it is called. */
@@ -3297,7 +3299,8 @@ public final class PhysicsBridge {
    min.z=ends[0]; max.z=ends[1];
   }
   private double hullUnderside(EntityVehicleF_Physics v, Vector3d min, Vector3d max) {
-   var gear=landingGear(v);
+   var gear=landingGear(v).stream()
+     .filter(g -> !LandingGear.foldedAway(PartPlace.onVehicle(g).y,PartPlace.atRest(g).y,g.getHeight())).toList();
    double[] z=new double[gear.size()], contactY=new double[z.length];
    for (int i=0;i<z.length;i++) {
     var place=PartPlace.onVehicle(gear.get(i));

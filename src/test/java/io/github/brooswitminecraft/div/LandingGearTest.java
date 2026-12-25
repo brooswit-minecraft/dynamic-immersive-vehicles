@@ -36,6 +36,13 @@ class LandingGearTest {
   assertEquals(-2, LandingGear.underside(new double[] {Double.NaN, 1}, new double[] {0, 0}, -5, 4, -2, 2, 0.2), 4.0);
  }
 
+ @Test void gearCountsAsFoldedOnlyOnceItHasLeftItsPlaceByItsOwnRadius() {
+  assertFalse(LandingGear.foldedAway(-1, -1, 0.8), "down");
+  assertFalse(LandingGear.foldedAway(-0.8, -1, 0.8), "pushed up by the suspension");
+  assertFalse(LandingGear.foldedAway(-1.5, -1, 0.8), "let down from a folded mount");
+  assertTrue(LandingGear.foldedAway(0, -1, 0.8), "folded up");
+ }
+
  @Test void noseWheelTurnsWithTheRudderAndTailWheelAgainstIt() {
   assertArrayEquals(new double[] {1, 1, 1}, LandingGear.steerSigns(new double[] {3, -1, -1}, new boolean[] {true, false, false}), EPS);
   assertArrayEquals(new double[] {1, 1, -1}, LandingGear.steerSigns(new double[] {1, 1, -6}, new boolean[] {false, false, true}), EPS);
