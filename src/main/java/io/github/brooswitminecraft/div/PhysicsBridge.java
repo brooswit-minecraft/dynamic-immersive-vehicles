@@ -1127,9 +1127,9 @@ public final class PhysicsBridge {
   */
  private static PhysicsConstraintHandle createHitch(HitchAnchor towing, HitchAnchor trailer, TowingConnection connection) {
   var hitchOffset = HitchJoint.anchorLocalOffset(towing.center(),
-    connectionOffsetVehicleLocal(connection.towingVehicle.orientation, connection.towingEntity, connection.hitchConnection.pos), new Vector3d());
+    connectionOffsetVehicleLocal(connection.towingEntity, connection.hitchConnection.pos), new Vector3d());
   var hookupOffset = HitchJoint.anchorLocalOffset(trailer.center(),
-    connectionOffsetVehicleLocal(connection.towedVehicle.orientation, connection.towedEntity, connection.hookupConnection.pos), new Vector3d());
+    connectionOffsetVehicleLocal(connection.towedEntity, connection.hookupConnection.pos), new Vector3d());
   // MINECRAFT-545/547 diagnostic logging only (John's own directive, comment 54230) - NOT a
   // behavior change. Logs each side's real Sable-level linear/angular velocity (not MTS's own
   // v.motion, which has no angular component) and the computed local anchor offsets right
@@ -1186,8 +1186,8 @@ public final class PhysicsBridge {
      + " angularVelocity=" + (trailerHandle != null ? trailerHandle.getAngularVelocity(new Vector3d()) : "n/a"));
   }
   var config = new GenericConstraintConfiguration(hitchOffset, hookupOffset,
-    connectionRotationVehicleLocal(connection.towingVehicle.orientation, connection.towingEntity, connection.hitchConnection.rot),
-    connectionRotationVehicleLocal(connection.towedVehicle.orientation, connection.towedEntity, connection.hookupConnection.rot).invert(),
+    connectionRotationVehicleLocal(connection.towingEntity, connection.hitchConnection.rot),
+    connectionRotationVehicleLocal(connection.towedEntity, connection.hookupConnection.rot).invert(),
     HitchJoint.lockedAxes(connection.hitchConnection.mounted, connection.hitchConnection.restricted));
   return SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline().addConstraint(towing.box(), trailer.box(), config);
  }
@@ -1196,32 +1196,27 @@ public final class PhysicsBridge {
   * {@code owner} is the vehicle itself (the connection was already authored in that exact
   * frame), or composed through the installed part's own fields via
   * {@code HitchJoint.partConnectionOffset} when {@code owner} is an {@code APart} - the
-  * MINECRAFT-530 gap {@code createHitch}'s own doc comment names. {@code vehicleOrientation} is
-  * the OWNING SIDE's own vehicle ({@code connection.towingVehicle}/{@code towedVehicle} -
-  * {@code towingEntity}/{@code towedEntity} unwrapped to the vehicle, per
-  * {@code TowingConnection}'s own real source), needed to correct an installed part's
-  * orientation for any nesting depth - see {@link HitchJoint#vehicleRootLocalOrientation}'s doc
-  * comment for why the raw part orientation alone (review kickback, comment 53994) is not
-  * enough.
+  * MINECRAFT-530 gap {@code createHitch}'s own doc comment names. Both the part's place and its
+  * turn come from {@link PartPlace}, which takes the vehicle's rotation of the moment the parts
+  * last moved. The vehicle's own current one is a tick ahead of them, so dividing by that would
+  * tilt the coupling by however far the vehicle turned in that tick.
   */
- private static Vector3d connectionOffsetVehicleLocal(RotationMatrix vehicleOrientation, AEntityE_Interactable<?> owner, Point3D connectionPos) {
+ private static Vector3d connectionOffsetVehicleLocal(AEntityE_Interactable<?> owner, Point3D connectionPos) {
   var local = new Vector3d(connectionPos.x, connectionPos.y, connectionPos.z);
   if (!(owner instanceof APart part)) return local;
-  var partOrientation = HitchJoint.vehicleRootLocalOrientation(vehicleOrientation, part.orientation);
   return HitchJoint.partConnectionOffset(PartPlace.onVehicle(part),
-    partOrientation, new Vector3d(part.scale.x, part.scale.y, part.scale.z), local, new Vector3d());
+    PartPlace.turnOnVehicle(part), new Vector3d(part.scale.x, part.scale.y, part.scale.z), local, new Vector3d());
  }
  /**
   * A hitch/hookup connection's own {@code rot}, converted to vehicle-root-local: {@code
   * HitchJoint.localJointFrame}'s own plain conversion when {@code owner} is the vehicle itself,
   * or composed with the installed part's own vehicle-root-local orientation via
   * {@code HitchJoint.partConnectionRotation} when {@code owner} is an {@code APart} - the same
-  * MINECRAFT-530 gap {@link #connectionOffsetVehicleLocal} closes for position, and the same
-  * {@code vehicleOrientation} correction it needs (see its own doc comment).
+  * MINECRAFT-530 gap {@link #connectionOffsetVehicleLocal} closes for position.
   */
- private static Quaterniond connectionRotationVehicleLocal(RotationMatrix vehicleOrientation, AEntityE_Interactable<?> owner, RotationMatrix connectionRot) {
+ private static Quaterniond connectionRotationVehicleLocal(AEntityE_Interactable<?> owner, RotationMatrix connectionRot) {
   if (!(owner instanceof APart part)) return HitchJoint.localJointFrame(connectionRot);
-  return HitchJoint.partConnectionRotation(HitchJoint.vehicleRootLocalOrientation(vehicleOrientation, part.orientation), connectionRot);
+  return HitchJoint.partConnectionRotation(PartPlace.turnOnVehicle(part), connectionRot);
  }
  /**
   * The portion of IV's own getRecursiveTowingThrust() a towing Sable body must still replicate
@@ -4143,7 +4138,7 @@ public final class PhysicsBridge {
    } else {
     // Every other vehicle: what its own wheels and center of mass call for, which is nothing
     // unless its tires are about to tip it over. An entry's own selfRight* values replace this,
-    // never add to it, and all of them at 0 turn it off.
+    // never add to it, and all five given with a strength, damping and torque of 0 turn it off.
     var support=rollSupport(wheels,wheelPlaces,loadShareX,loadShareZ,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
     if (support.narrow()) {
      double rollTorque=RollStability.torque(support,bodyForward,up,angular,comVelocity.dot(bodyForward),tireRollMoment,
