@@ -3006,7 +3006,9 @@ public final class PhysicsBridge {
    try { bounds = computeChassisBounds(v); } catch (RuntimeException ignored) { return false; }
    Vector3d min=bounds[0], max=bounds[1];
    if (!Double.isFinite(min.x) || max.x<=min.x || max.y<=min.y || max.z<=min.z) return false;
-   // Compare with the hull this body really has, which stands clear of its landing gear.
+   // Compare with the hull this body really has, which balances on its landing gear and stands
+   // clear of it.
+   if (standsOnGear) balanceOnGear(v,min,max);
    if (min.y<hullUnderside && hullUnderside<max.y) min.y=hullUnderside;
    Vector3d freshCenter=new Vector3d(min).add(max).mul(.5);
    Vector3d freshHalf=new Vector3d(max).sub(min).mul(.5);
@@ -3060,6 +3062,7 @@ public final class PhysicsBridge {
    // The water sees the whole hull; only the collision box stands clear of the landing gear.
    this.hullVolume = (max.x-min.x)*(max.y-min.y)*(max.z-min.z)*tuning.hullFillFactor;
    standsOnGear=planTick(flight, hasFloatDevice(v), installedPropellers(v)).stepper()!=Stepper.GROUND;
+   if (standsOnGear) balanceOnGear(v,min,max);
    hullUnderside=standsOnGear ? hullUnderside(v,min,max) : Double.NEGATIVE_INFINITY;
    lastSeenUnderside=hullUnderside;
    if (min.y<hullUnderside) min.y=hullUnderside;
@@ -3284,6 +3287,15 @@ public final class PhysicsBridge {
   private final boolean standsOnGear;
   private final double hullUnderside;
   private double lastSeenUnderside;
+  /** Draws an end of the box in where the airframe's middle isn't over its landing gear
+   * ({@link LandingGear#balanced}). Goes by where the gear is mounted, whether it is folded away or
+   * not, so the weight doesn't move when the gear does. */
+  private static void balanceOnGear(EntityVehicleF_Physics v, Vector3d min, Vector3d max) {
+   double[] z=installedGroundParts(v).stream().filter(g -> !Classification.isFloatDevice(g.definition.ground))
+     .mapToDouble(g -> PartPlace.atRest(g).z).toArray();
+   double[] ends=LandingGear.balanced(z,min.z,max.z);
+   min.z=ends[0]; max.z=ends[1];
+  }
   private double hullUnderside(EntityVehicleF_Physics v, Vector3d min, Vector3d max) {
    var gear=landingGear(v);
    double[] z=new double[gear.size()], contactY=new double[z.length];
@@ -3303,6 +3315,7 @@ public final class PhysicsBridge {
    try {
     var bounds=computeChassisBounds(v);
     if (!Double.isFinite(bounds[0].y) || bounds[1].y<=bounds[0].y) return false;
+    balanceOnGear(v,bounds[0],bounds[1]);
     fresh=hullUnderside(v,bounds[0],bounds[1]);
    } catch (RuntimeException ignored) { return false; }
    boolean settled=Math.abs(fresh-lastSeenUnderside)<1e-4;

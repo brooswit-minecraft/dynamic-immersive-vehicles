@@ -98,6 +98,9 @@ each vehicle from IV's own definition at the moment it is needed:
   ([`LandingGear`](src/main/java/io/github/brooswitminecraft/div/LandingGear.java)),
   because an airframe that rises toward its tail would otherwise rest on the
   box and not on its wheels.
+  Where the middle of that box, which is where the physics engine puts the
+  weight, isn't over the gear, as on a helicopter with a long tail boom, the far
+  end of the box is drawn in until it is; that end then no longer collides.
 - **Rotorcraft** (any vehicle with an installed `isRotor` propeller, e.g. a
   helicopter - checked directly against the installed part, independent of
   the `motorized.isAircraft`/`isBlimp` flag, so a rotor-carrying vehicle with

@@ -67,4 +67,36 @@ class LandingGearTest {
   assertEquals(0, push(bank, new Vector3d(0, 1, 0)).distance(bank.transform(new Vector3d(0, 1, 0))), 1e-9);
   assertTrue(push(new Quaterniond().rotateX(Math.PI * .9), new Vector3d(0, 1, 0)).y < 0);
  }
+
+ @Test void aLongTailDoesNotPullAHelicopterOffItsSkids() {
+  double[] skids = {-1, -1, 2.5, 2.5}; // the box of a real one: its middle is 1.28 behind the rear skids
+  double[] ends = LandingGear.balanced(skids, -8.19, 3.63);
+  assertEquals(3.63, ends[1], EPS, "the nose keeps its place");
+  assertEquals(-1 + LandingGear.BALANCE_MARGIN * 3.5, (ends[0] + ends[1]) / 2, EPS);
+  assertTrue(ends[0] > -8.19);
+ }
+
+ @Test void theSameHoldsForALongNose() {
+  double[] tail = LandingGear.balanced(new double[] {-1, 2.5}, -8.19, 3.63), nose = LandingGear.balanced(new double[] {1, -2.5}, -3.63, 8.19);
+  assertEquals(-tail[1], nose[0], EPS);
+  assertEquals(-tail[0], nose[1], EPS);
+ }
+
+ @Test void anAircraftOverItsGearKeepsItsWholeHull() {
+  assertArrayEquals(new double[] {-6.69, 2.69}, LandingGear.balanced(TAIL_Z, -6.69, 2.69), EPS, "taildragger");
+  assertArrayEquals(new double[] {-5, 5}, LandingGear.balanced(new double[] {4, -1, -1}, -5, 5), EPS, "nose wheel");
+ }
+
+ @Test void withoutGearToBalanceOnTheHullStaysWhole() {
+  double[] whole = {-8, 3};
+  assertArrayEquals(whole, LandingGear.balanced(new double[0], -8, 3), EPS);
+  assertArrayEquals(whole, LandingGear.balanced(new double[] {1, 1.1}, -8, 3), EPS, "gear in one place");
+  assertArrayEquals(whole, LandingGear.balanced(new double[] {Double.NaN, 1}, -8, 3), EPS);
+  assertArrayEquals(whole, LandingGear.balanced(new double[] {2.9, 9}, -8, 3), EPS, "gear beyond the nose");
+ }
+
+ @Test void balancingAgainChangesNothing() {
+  double[] skids = {-1, 2.5}, once = LandingGear.balanced(skids, -8.19, 3.63);
+  assertArrayEquals(once, LandingGear.balanced(skids, once[0], once[1]), 1e-9);
+ }
 }

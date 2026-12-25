@@ -29,6 +29,34 @@ final class LandingGear {
   return Double.isFinite(lean) ? Math.max(-MAX_LEAN, Math.min(MAX_LEAN, lean)) : 0;
  }
 
+ /** How far inside the gear's own length an aircraft's weight has to sit, as a share of that length. */
+ static final double BALANCE_MARGIN = 0.15;
+
+ /**
+  * Where the collision box has to end, fore and aft, so that the aircraft balances on its gear.
+  *
+  * <p>The physics engine puts a body's weight in the middle of its box, and can't be told otherwise.
+  * An airframe with a long thin tail has its middle far behind its cabin, engine and rotor, and
+  * often behind its rear skids too, so it would sit back on its tail and wander off. IV's own
+  * vehicles stand level on the same gear. The far end of the box is drawn in just enough to bring its
+  * middle over the gear; a box whose middle is over the gear already keeps both its ends.
+  *
+  * @param z each installed gear's position along the vehicle, folded away or not
+  * @return the rear and front end to build; the ones given without gear at two places along the hull
+  */
+ static double[] balanced(double[] z, double minZ, double maxZ) {
+  double front = Double.NEGATIVE_INFINITY, rear = Double.POSITIVE_INFINITY;
+  for (double place : z) { front = Math.max(front, place); rear = Math.min(rear, place); }
+  double span = front - rear;
+  if (!(span > 0.25) || !Double.isFinite(span)) return new double[] {minZ, maxZ};
+  double middle = (minZ + maxZ) / 2;
+  double wanted = Math.max(rear + BALANCE_MARGIN * span, Math.min(front - BALANCE_MARGIN * span, middle));
+  double half = Math.min(maxZ - wanted, wanted - minZ);
+  // Gear out beyond an end of the hull can't be balanced on by drawing the other end in.
+  if (wanted == middle || half < span / 4) return new double[] {minZ, maxZ};
+  return new double[] {wanted - half, wanted + half};
+ }
+
  /** The collision box always keeps at least this share of the hull's own height. */
  static final double MIN_HULL_SHARE = 0.25;
 
