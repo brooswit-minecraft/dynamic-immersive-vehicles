@@ -1,0 +1,105 @@
+package io.github.brooswitminecraft.div;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+class RollStabilityTest {
+ private static final double MASS = 450, GRAVITY = 11, HEIGHT = 1.1, INERTIA = 48;
+ private static final Vector3d FORWARD = new Vector3d(0, 0, 1), STILL = new Vector3d();
+ private static double[] all(int n, double value) { double[] out = new double[n]; java.util.Arrays.fill(out, value); return out; }
+ private static RollStability.Support bike() { return bike(.425, -.37); }
+ private static RollStability.Support bike(double halfWidth, double bottom) {
+  return RollStability.support(new double[]{0, 0}, all(2, -HEIGHT), new double[]{-.7, 1.4}, halfWidth, bottom);
+ }
+ private static RollStability.Support fourWheels(double halfTrack, double height) {
+  return RollStability.support(new double[]{-halfTrack, halfTrack, -halfTrack, halfTrack}, all(4, -height), new double[]{-.7, -.7, .6, .6}, halfTrack, -height / 2);
+ }
+ /** Positive leans the top toward -x. */
+ private static Vector3d up(double leanDegrees) { return new Quaterniond().rotateZ(Math.toRadians(leanDegrees)).transform(new Vector3d(0, 1, 0)); }
+ private static double torque(RollStability.Support s, double lean, Vector3d angular, double speed, double sideMoment) {
+  return RollStability.torque(s, FORWARD, up(lean), angular, speed, sideMoment, MASS, GRAVITY, INERTIA, true, MASS * GRAVITY);
+ }
+
+ @Test void anOrdinaryCarGetsNothingAtAll() {
+  var car = fourWheels(.9, .9);
+  assertEquals(0, car.help());
+  assertEquals(0, torque(car, 8, new Vector3d(0, 1, 2), 15, 4000));
+ }
+ @Test void aNarrowerTrackGetsMoreHelpWithoutAJump() {
+  double before = 0;
+  for (double track = 1.2; track > .1; track -= .01) {
+   double help = fourWheels(track, 1).help();
+   assertTrue(help >= before && help - before < .03, "track " + track + ": " + before + " to " + help);
+   before = help;
+  }
+  assertEquals(1, before);
+ }
+ @Test void aTrikesMarginIsWhereItsEdgePassesTheCenterOfMass() {
+  // One wheel ahead at 1.5, two behind at -.5 and .8 to each side: a quarter of the way back.
+  var trike = RollStability.support(new double[]{0, -.8, .8}, all(3, -1), new double[]{1.5, -.5, -.5}, .8, -.5);
+  assertEquals(.6, trike.margin(), 1e-9);
+  assertFalse(trike.inline());
+  assertTrue(trike.help() > 0 && trike.help() < 1);
+ }
+ @Test void aCarMissingOneWheelIsNotANarrowVehicle() {
+  var broken = RollStability.support(new double[]{-.9, .9, -.9}, all(3, -.9), new double[]{-.7, -.7, .6}, .9, -.4);
+  assertEquals(.9, broken.margin(), .05);
+  assertEquals(0, broken.help());
+ }
+ @Test void wheelsThatCannotHoldTheVehicleUpGiveNothing() {
+  assertSame(RollStability.Support.NONE, RollStability.support(new double[]{0}, all(1, -1), new double[]{0}, .4, -.5));
+  assertSame(RollStability.Support.NONE, RollStability.support(new double[]{0, 0}, all(2, -1), new double[]{1, 2}, .4, -.5), "both ahead of the center of mass");
+  assertSame(RollStability.Support.NONE, RollStability.support(new double[]{0, 0}, all(2, .1), new double[]{-1, 1}, .4, -.5), "hanging below its wheels");
+ }
+ @Test void helpForANarrowVehicleIsNeutral() {
+  var quad = fourWheels(.375, .9);
+  assertTrue(quad.help() > .7 && !quad.inline());
+  assertEquals(0, torque(quad, 20, STILL, 5, 0), 1e-9, "leaning on a side slope: nothing to take back, nothing to straighten");
+  assertEquals(-1000 * quad.help(), torque(quad, 0, STILL, 5, 1000), 1e-6);
+  assertTrue(torque(quad, 0, new Vector3d(0, 0, 1), 5, 0) < 0, "damps the roll");
+ }
+ @Test void nothingWithoutARiderOrWheelLoadOrOnceItIsFalling() {
+  var s = bike();
+  assertEquals(0, RollStability.torque(s, FORWARD, up(5), STILL, 5, 500, MASS, GRAVITY, INERTIA, false, 100));
+  assertEquals(0, RollStability.torque(s, FORWARD, up(5), STILL, 5, 500, MASS, GRAVITY, INERTIA, true, 0));
+  assertEquals(0, torque(s, 71, STILL, 5, 500));
+  assertEquals(0, torque(s, -71, STILL, 5, 500));
+ }
+ @Test void neverMoreThanTheVehiclesOwnWeightCouldDo() {
+  assertEquals(-MASS * GRAVITY * HEIGHT, torque(bike(), 0, STILL, 5, 1e9), 1e-6);
+  assertEquals(0, torque(bike(), 0, STILL, 5, Double.NaN));
+ }
+ @Test void aBikeStaysUprightStraightOnAndBanksIntoATurn() {
+  assertEquals(0, torque(bike(), 0, STILL, 5, 0), 1e-9);
+  assertTrue(torque(bike(), 5, STILL, 5, 0) < 0, "back up");
+  // Turning toward +x while driving to +z: the top goes to +x, a negative turn around +z.
+  Vector3d right = new Vector3d(0, 1, 0);
+  assertTrue(torque(bike(), 0, right, 5, 0) < 0);
+  assertTrue(torque(bike(), 0, right, -5, 0) > 0, "in reverse the same turning rate curves the other way");
+ }
+ @Test void aBikesLeanSettlesAtTheBalanceOfGravityAndTheTurn() {
+  assertEquals(-Math.toDegrees(Math.atan(4 / GRAVITY)), settledLean(bike(), .8, 5), .2);
+  assertEquals(-RollStability.MAX_BANK_DEGREES, settledLean(bike(), 1, 10), .2, "no further than its limit");
+  assertEquals(0, settledLean(bike(), 0, 5), .01);
+ }
+ @Test void aBikeWithALowWideBodyLeansOnlyAsFarAsThatClearsTheGround() {
+  var low = bike(.425, -HEIGHT + .1);
+  double scrape = Math.toDegrees(Math.atan(.1 / .425));
+  assertEquals(-scrape * RollStability.BANK_CLEARANCE, settledLean(low, 1, 10), .2);
+  assertEquals(0, settledLean(bike(.425, -HEIGHT - .1), 1, 10), .01);
+ }
+ /** Two seconds of game ticks of the roll alone, with the tires' and gravity's share of it. */
+ private static double settledLean(RollStability.Support s, double yawRate, double speed) {
+  double lean = 2, rate = 0;
+  for (int tick = 0; tick < 40; tick++) {
+   Vector3d up = up(lean);
+   // Turning toward +x with side force m*v*w at the contact, weight straight up through it.
+   double side = MASS * speed * yawRate;
+   double moment = side * HEIGHT * up.y;
+   double torque = RollStability.torque(s, FORWARD, up, new Vector3d(0, yawRate, rate), speed, moment, MASS, GRAVITY, INERTIA, true, 1);
+   rate += (moment + torque) / INERTIA / 20;
+   lean += Math.toDegrees(rate / 20);
+  }
+  return lean;
+ }
+}
