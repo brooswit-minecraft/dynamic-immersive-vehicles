@@ -21,5 +21,14 @@ jobs:
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
           curl -sfLo g.jar https://repo1.maven.org/maven2/com/google/code/gson/gson/2.13.1/gson-2.13.1.jar
           java -cp g.jar qa/tmp/Air.java build/packs
-          javap -p -cp "$J" $M.entities.instances.PartEngine | grep "Var;" | sed "s/^/SIG4 /"
-          show $M.entities.instances.PartEngine update 3000 | grep -B25 "engineAxialVelocity" | head -60
+          ls -la build/packs | awk '{print "JAR",$5,$9,$10,$11}'
+          python3 - <<'PY'
+          import zipfile,glob,re,collections
+          for f in glob.glob('build/packs/*.jar'):
+            z=zipfile.ZipFile(f); c=collections.Counter(re.sub(r'.*jsondefs/','',n).rsplit('/',1)[0] for n in z.namelist() if n.endswith('.json') and 'jsondefs' in n and 'vehicles' in n)
+            print('DIRS',f[-40:],dict(c))
+          PY
+          java -cp g.jar qa/tmp/Air.java build/packs | grep -v "^KEYS"
+          show $M.entities.components.AEntityVehicleD_Moving getBrakingForce 400 | sed "s/^/BRAKE /" | cut -c1-150
+          show $M.entities.instances.PartGroundDevice getMotiveFriction 200 | sed "s/^/MOT /" | cut -c1-150
+          javap -p -c -cp "$J" $M.entities.instances.PartGroundDevice | grep -i -n "longPart\|Fake" | sed "s/^/LONG /" | cut -c1-170 | head -30
