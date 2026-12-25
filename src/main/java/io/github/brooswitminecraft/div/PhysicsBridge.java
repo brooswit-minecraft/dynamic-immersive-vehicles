@@ -790,6 +790,8 @@ public final class PhysicsBridge {
     replacementCenter.set(io.github.brooswitminecraft.div.experimental.TwoBodyChassis.vehicleWorldPositionFromLowerBody(
       replacementCenter, replacementOrientation, halfHeight));
    var replacementOrigin = replacementCenter.sub(replacementOrientation.transform(new Vector3d(center)));
+   if ((Object)v instanceof MovedByRebuild moved)
+    moved.div$movedByRebuild(replacementOrigin.x-v.position.x, replacementOrigin.y-v.position.y, replacementOrigin.z-v.position.z);
    v.position.set(replacementOrigin.x, replacementOrigin.y, replacementOrigin.z);
    Matrix3d replacementMatrix = new Matrix3d().set(replacementOrientation);
    var orientation = v.orientation;
@@ -3028,9 +3030,9 @@ public final class PhysicsBridge {
    * permanently locked in at whatever was active the moment construction first succeeded (the
    * confirmed-real lifecycle gap from review 53379). Compares a freshly recomputed
    * {@link #computeChassisBounds} against this Body's own already-committed {@link #center}/
-   * {@link #halfExtents} with a real tolerance (1mm) - never a bare {@code ==}/exact-equality
-   * comparison, so ordinary floating-point jitter between ticks (suspension settling, native
-   * physics noise) can never itself trigger a rebuild, per 53381's own explicit caution. Returns
+   * {@link #halfExtents} with a real tolerance ({@link HullChange#IGNORED}) - never a bare
+   * {@code ==}/exact-equality comparison, so neither floating-point jitter between ticks nor a
+   * collision box that a pack animates with the suspension can trigger a rebuild. Returns
    * false (never triggers) if the fresh computation would itself be invalid (no groups/all
    * hidden) - an already-active vehicle transiently losing every active group mid-tick should
    * keep its last-known-good envelope rather than force a doomed rebuild attempt.
@@ -3042,8 +3044,7 @@ public final class PhysicsBridge {
    if (!Double.isFinite(min.x) || max.x<=min.x || max.y<=min.y || max.z<=min.z) return false;
    Vector3d freshCenter=new Vector3d(min).add(max).mul(.5);
    Vector3d freshHalf=new Vector3d(max).sub(min).mul(.5);
-   double tolerance = 0.001;
-   return center.distance(freshCenter) > tolerance || halfExtents.distance(freshHalf) > tolerance;
+   return HullChange.needsNewBody(center, halfExtents, freshCenter, freshHalf);
   }
   Body(ServerLevel level, EntityVehicleF_Physics v, Overrides.Tuning tuning) {
    this.level=level; this.tuning=tuning;
