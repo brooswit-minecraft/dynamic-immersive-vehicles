@@ -145,7 +145,7 @@ public final class ChassisContactTrace {
   List<double[]> shape(int x, int y, int z);
  }
 
- /** Block boxes found near a chassis box, and how many chunk columns under it were not resident. */
+ /** Block boxes found near a chassis box, and how many chunk columns under it or its shape halo were not resident. */
  public record TerrainScan(List<BlockBox> blocks, int unloadedChunks) {
   public boolean complete() { return unloadedChunks == 0; }
  }
@@ -172,15 +172,19 @@ public final class ChassisContactTrace {
  /**
   * Collision boxes of every block in {@link #scanBounds}, read through {@code view}. A chunk column
   * that is not resident is skipped whole and counted, never read, so the trace cannot cause a
-  * chunk load; the caller reports such a scan as incomplete rather than as clear.
+  * chunk load; the caller reports such a scan as incomplete rather than as clear. Residency is
+  * checked for every column under {@link #haloBounds}, not just {@link #scanBounds}: a block's
+  * collision shape may look at a neighbour up to {@link #SHAPE_HALO} away, and a neighbour in a
+  * missing column reads as air, so a missing halo-only column also makes the scan incomplete.
   */
  public static TerrainScan scanTerrain(Box b, TerrainView view) {
-  int[] s = scanBounds(b);
+  int[] s = scanBounds(b), h = haloBounds(b);
   List<BlockBox> out = new ArrayList<>();
   int unloaded = 0;
-  for (int cx = s[0] >> 4; cx <= s[3] >> 4; cx++)
-   for (int cz = s[2] >> 4; cz <= s[5] >> 4; cz++) {
+  for (int cx = h[0] >> 4; cx <= h[3] >> 4; cx++)
+   for (int cz = h[2] >> 4; cz <= h[5] >> 4; cz++) {
     if (!view.resident(cx, cz)) { unloaded++; continue; }
+    if (cx < s[0] >> 4 || cx > s[3] >> 4 || cz < s[2] >> 4 || cz > s[5] >> 4) continue; // halo only: nothing to scan
     int x0 = Math.max(s[0], cx << 4), x1 = Math.min(s[3], (cx << 4) + 15);
     int z0 = Math.max(s[2], cz << 4), z1 = Math.min(s[5], (cz << 4) + 15);
     for (int x = x0; x <= x1; x++)

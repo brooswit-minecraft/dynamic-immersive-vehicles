@@ -225,6 +225,36 @@ class ChassisContactTraceTest {
   }
  }
 
+/** A box whose scanned blocks all sit in chunk column x=0 (they end at x=15) while its shape halo reaches x=16. */
+ private static Box haloOnlyBox() {
+  double margin = ChassisContactTrace.CONTACT_GAP + 0.01;
+  return new Box(new double[]{15.9 - HALF[0] - margin, GROUND_Y + CLEARANCE + HALF[1], 8.0}, identity(), HALF);
+ }
+
+ @Test
+ void aMissingColumnOnlyInTheShapeHaloStillMakesTheScanIncomplete() {
+  int[] s = ChassisContactTrace.scanBounds(haloOnlyBox()), h = ChassisContactTrace.haloBounds(haloOnlyBox());
+  assertEquals(15, s[3], "fixture: scanned blocks end at x=15, inside chunk 0");
+  assertEquals(0, s[0] >> 4, "fixture: scanned blocks start inside chunk 0");
+  assertEquals(16, h[3], "fixture: the shape halo reaches x=16, in chunk 1");
+  CountingTerrain terrain = new CountingTerrain(0);
+  var scan = ChassisContactTrace.scanTerrain(haloOnlyBox(), terrain);
+  assertEquals(1, scan.unloadedChunks(), "a neighbour in chunk 1 would read as air, so that column counts as missing");
+  assertFalse(scan.complete());
+  assertEquals(List.of("0,0", "1,0"), terrain.residentQueries, "each column under the halo is asked once");
+  var contacts = ChassisContactTrace.contacts(haloOnlyBox(), scan.blocks());
+  assertEquals(Verdict.INCOMPLETE, ChassisContactTrace.verdict(contacts, allGrounded(), scan.complete()), "not a confident NONE");
+ }
+
+ @Test
+ void aResidentHaloOnlyColumnIsCheckedButNotScanned() {
+  CountingTerrain terrain = new CountingTerrain(0, 1);
+  var scan = ChassisContactTrace.scanTerrain(haloOnlyBox(), terrain);
+  assertTrue(scan.complete());
+  assertEquals(List.of("0,0", "1,0"), terrain.residentQueries);
+  for (BlockBox b : scan.blocks()) assertTrue(b.bx() <= 15, "halo-only columns add no blocks of their own");
+ }
+
  @Test
  void boxAcrossAChunkBorderReadsOnlyTheResidentChunkAndIsIncompleteNotNone() {
   CountingTerrain terrain = new CountingTerrain(0);
