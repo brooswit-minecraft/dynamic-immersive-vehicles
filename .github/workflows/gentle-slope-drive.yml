@@ -11,7 +11,26 @@ concurrency:
   group: gentle-slope-drive-${{ github.sha }}
   cancel-in-progress: false
 jobs:
+  generation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - {name: base, ref: 8fc772825d5cfd0a440c2eb27ca6f83d6f03253a}
+          - {name: new, ref: claude/long-gentle-slopes}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/layered-block-generation, ref: '${{ matrix.ref }}', persist-credentials: false}
+      - run: git rev-parse HEAD
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - run: ./gradlew jar --no-daemon -Pmod_version=0.9.0 && ls -l build/libs
+      - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/generation-${{ matrix.name }}.jar && sha256sum out/*.jar
+      - uses: actions/upload-artifact@v4
+        with: {name: 'generation-${{ matrix.name }}', path: out, retention-days: 2}
   drive:
+    needs: [generation]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -19,6 +38,7 @@ jobs:
       matrix:
         include:
           - {div: taper, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1'}
+          - {div: taper, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -45,7 +65,9 @@ jobs:
           python3 qa/drive-compare/fetch_pins.py newest/mods build/packs layered-blocks.pw layered-block-vanilla-immersion.pw layered-blocks-flowing-fluids-immersion.pw
           ls -l build/packs
       - uses: actions/download-artifact@v4
-        with: {path: build/jars, merge-multiple: true, run-id: 51816421144, github-token: '${{ github.token }}'}
+        with: {path: build/jars, pattern: 'div-*', merge-multiple: true, run-id: 51816421144, github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {path: build/jars, pattern: 'generation-*', merge-multiple: true}
       - name: Install a virtual screen and software graphics
         run: |
           sudo apt-get update -qq
