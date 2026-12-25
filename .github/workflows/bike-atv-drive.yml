@@ -7,21 +7,44 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: bike-atv-drive
-  cancel-in-progress: true
+  group: bike-atv-drive-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  NEW_REF: claude/wheel-rule-load-shares
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.NEW_REF }}', persist-credentials: false}
+      - run: git rev-parse HEAD
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.8'}
+      - run: gradle --no-daemon jar -x test && ls -l build/libs
+      - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/new.jar && sha256sum out/new.jar
+      - uses: actions/upload-artifact@v4
+        with: {name: new-jar, path: out/new.jar, retention-days: 2}
   drive:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, runs: 'base-1,iv-1'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, runs: 'base-1,base-bare,iv-1'}
-          - {pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, runs: 'base-1'}
-          - {pack: belroftmotors, vehicle: nugget, item: auto, runs: 'base-1'}
-          - {pack: belroftmotors, vehicle: keeper, item: auto, runs: 'base-1'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, runs: 'base-1@ramp,base-1@rampsteer'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, runs: 'new-1,new-1@ramp'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, runs: 'base-1@ramp,base-1@rampsteer'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, runs: 'base-1@steep,base-1@steepsteer'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, runs: 'new-1'}
+          - {pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,base-1@ramp,base-1@steep'}
+          - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, runs: 'base-1,base-1@rampsteer'}
+          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, runs: 'base-1,base-1@ramp'}
+          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, runs: 'new-1'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, runs: 'base-1,base-1@ramp,base-1@steep'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -44,7 +67,9 @@ jobs:
           a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c  build/tools/bootstrap.jar
           c9f646908d340d84773948a9a7d98bc1dae250d35e1016dc6e2b8459760b5598  build/tools/installer.jar
           SUMS
-          if [ ${{ matrix.pack }} != mtsofficialpack ]; then python3 qa/drive-compare/fetch_pins.py trial/mods build/packs belroft; fi
+          python3 qa/drive-compare/fetch_pins.py trial/mods build/packs ${{ matrix.mods }}
+      - uses: actions/download-artifact@v4
+        with: {name: new-jar, path: build/new}
       - name: Install a virtual screen and software graphics
         run: |
           sudo apt-get update -qq
@@ -57,7 +82,7 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
             --work build/drive --pack ${{ matrix.pack }} --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
-            --runs "${{ matrix.runs }}" --base build/div/base.jar --extra build/packs \
+            --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --extra build/packs \
             --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
       - name: Say what is still running
         if: always()

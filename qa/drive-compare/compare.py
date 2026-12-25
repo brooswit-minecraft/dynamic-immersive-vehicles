@@ -7,7 +7,7 @@ then hold S until it stands still. Uses the drive test kept in the Sickos reposi
 """
 from __future__ import annotations
 
-import argparse, csv, json, os, shutil, subprocess, sys, time, traceback
+import argparse, csv, json, os, re, shutil, subprocess, sys, time, traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +24,27 @@ TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
 RUNS = {"iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
         "new-1": ("new", None), "new-2": ("new", None), "new-bare": ("new", "bare")}
+# A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
+SCENES = {"ramp": (100, (4, 8, 12, 16), False), "rampsteer": (100, (4, 8, 12, 16), True),
+          "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
+FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
+
+
+def make_ramp(server, x, layers):
+    """Real layered sandstone as in the pack's own slopes, up to a flat top and down again."""
+    west, east = x - 6, x + 6
+
+    def put(z, high, layer):
+        for y in range(160, 160 + high):
+            server.run(f"fill {west} {y} {z} {east} {y} {z} minecraft:stone_bricks", r"Successfully filled", 60)
+        if layer:
+            server.run(f"fill {west} {160 + high} {z} {east} {160 + high} {z} dynamicterrain:layered_sandstone[layers={layer}]", r"Successfully filled", 60)
+    steps = [(high, layer) for high in range(RISE) for layer in layers]
+    for k, (high, layer) in enumerate(steps):
+        put(FOOT + k, high, layer)
+        put(FOOT + 2 * len(steps) + TOP - 1 - k, high, layer)
+    for z in range(FOOT + len(steps), FOOT + len(steps) + TOP):
+        put(z, RISE, 0)
 STATE = {}
 
 
@@ -40,6 +61,8 @@ def make_ground(server):
             box = f"{x} {{}} {z} {min(x + 66, 275)} {{}} {min(z + 66, 1135)}"
             server.run("fill " + box.format(160, 166) + " minecraft:air", r"Successfully filled|No blocks were filled", 60)
             server.run("fill " + box.format(159, 159) + " minecraft:stone", r"Successfully filled", 60)
+    for x, layers in {(x, layers) for x, layers, _ in SCENES.values()}:
+        make_ramp(server, x, layers)
     server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
     server.run("save-all flush", r"Saved the game", 300)
 
@@ -82,6 +105,11 @@ def drive_step(server, words):
         said.append(f"{'+'.join(names) or 'none'} {time.monotonic() - began:.1f}s")
         STATE["marks"].append(("+".join(names) or "none", int(rows()[-1]["tick"])))
     STATE["marks"] = [("start", int(rows()[-1]["tick"]))]
+    if STATE["scene"]:
+        ramp_script(said)
+        print("      keys:", ", ".join(said), flush=True)
+        client.DROVE.append(1)
+        return None
     hold([], 2)  # engine on, no key: does it stay where it is?
     hold(["w"], 9, lambda now: now >= TARGET)
     hold([], 1.5)
@@ -96,6 +124,48 @@ def drive_step(server, words):
     time.sleep(2)
     print("      keys:", ", ".join(said), flush=True)
     client.DROVE.append(1)
+
+
+def ramp_script(said):
+    """Up a ramp at a walking pace (about 4 m/s), over its crest; on the steering run, turn a little while climbing."""
+    _, layers, steer = SCENES[STATE["scene"]]
+    crest = FOOT + RISE * len(layers)
+
+    def cruise(name, turn, until, limit, top=0.2):
+        began, down = time.monotonic(), False
+        if turn:
+            key("keydown", turn)
+        try:
+            while time.monotonic() - began < limit:
+                time.sleep(0.02)
+                data = rows()
+                if until(float(data[-1]["z"])):
+                    break
+                want = speed(data, len(data) - 1) < top
+                if want != down:
+                    key("keydown" if want else "keyup", "w")
+                    down = want
+        finally:
+            if down:
+                key("keyup", "w")
+            if turn:
+                key("keyup", turn)
+        said.append(f"{name} {time.monotonic() - began:.1f}s")
+        STATE["marks"].append((name, int(rows()[-1]["tick"])))
+    never = lambda z: False
+    time.sleep(1)
+    STATE["marks"].append(("still", int(rows()[-1]["tick"])))
+    cruise("approach", None, lambda z: z > FOOT + 1, 12)
+    if steer:
+        cruise("left on ramp", "a", never, 0.8)
+        cruise("right on ramp", "d", never, 1.2)
+        cruise("left on ramp", "a", never, 0.6)
+    cruise("up", None, lambda z: z > crest + 7, 12)
+    if steer:
+        cruise("left on top", "a", never, 1)
+    cruise("on", None, lambda z: z > crest + TOP + 14, 9)
+    time.sleep(1.5)
+    STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
 
 
 ORIGINAL, client.drive_step = client.drive_step, drive_step
@@ -123,12 +193,21 @@ def summarize(name, data):
                                    "throttle": round(max(f(i, "throttle") for i in span), 2), "grounded": [min(int(data[i]["grounded"]) for i in span), max(int(data[i]["grounded"]) for i in span)],
                                    "rpm": round(f(b, "rpm")), "gear": f(b, "gear")}
     gaps = [f(i, "gapMs") for i in range(first, end)]
+    if STATE["scene"]:
+        span = range(first, end + 1)
+        far = max(span, key=lambda i: f(i, "z"))
+        out["reach"] = {"z past ramp foot": round(f(far, "z") - FOOT, 2), "highest": round(max(f(i, "y") for i in span) - f(first, "y"), 2),
+                        "minUp": round(min(f(i, "upY") for i in span), 3)}
     out["gapMeanMs"] = round(sum(gaps) / len(gaps), 1)
     return out, first, end
 
 
 def drive(name, base, work, vehicle, neoforge, project):
-    jar, extra = RUNS[name]
+    build, _, scene = name.partition("@")
+    jar, extra = RUNS[build]
+    STATE["scene"] = scene
+    os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 985 0 1" if scene else "171 160 985 0 1"
+    name = name.replace("@", "-")
     logs, root, game = work / "logs" / name, base / "server", work / name
     logs.mkdir(parents=True)
     for folder in ("world", "config", "mods", "logs", "crash-reports"):
@@ -144,7 +223,8 @@ def drive(name, base, work, vehicle, neoforge, project):
             shutil.copy(STATE["jars"][jar], place / "mods")
         if extra == "bare":  # an existing settings file without the quad's own entry
             (place / "config" / SETTINGS).write_text(json.dumps({"templates": {}, "vehicles": {}, "parts": {}}), encoding="utf-8")
-    (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}\n".replace(" -D", "\n-D"), encoding="utf-8")
+    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={STATE['pack']}:{vehicle} -Ddiv.debugChassisContactTicks=900" if scene else ""
+    (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
     client.DROVE.clear()
@@ -156,12 +236,22 @@ def drive(name, base, work, vehicle, neoforge, project):
                 shutil.copy(path, logs)
         text = (logs / "server.log").read_text(encoding="utf-8").splitlines() if (logs / "server.log").is_file() else []
         for line in text:
-            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name.endswith("-1")):
+            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name in ("base-1", "iv-1", "base-1-ramp")):
                 print(f"DUMP {name} " + line.split("QUAD ", 1)[1][:600])
         for line in [line for line in text if "tipSafeLimit=" in line][-1:]:
             print(f"LIMIT {name} mass=" + line.split("mass=", 1)[-1][:40] + " ... " + line[line.index("tipSafeLimit="):])
         for line in [line for line in text if "driveForce=" in line and "tipSafeLimit" not in line][:1]:
             print(f"BODY {name} " + line[-900:])
+        shown = 0
+        for line in text:  # which part of the box touches which block, whenever that changes
+            if "chassisContact tick=" in line and "block=" in line.split("contacts=", 1)[1].split("] wheels=")[0]:
+                hits = re.findall(r"block=(\S+) face=(\S+) horizontal=(\S+) gap=(\S+) .*?pointLocal=(\([^)]*\)|\[[^\]]*\]|\S+)", line.split("] wheels=")[0])
+                side = [hit for hit in hits if hit[2] == "true"] or hits
+                now = str([(hit[0], hit[1]) for hit in side[:3]])
+                if now != STATE.get("touch") and shown < 60:
+                    shown += 1
+                    print(f"TOUCH {name} tick={re.search(r'tick=(\d+)', line)[1]} box={re.search(r' box=(\S+)', line)[1]} v={line.split('localVelocity=')[1][:32]} {side[:3]}"[:420])
+                STATE["touch"] = now
     loaded = world.loaded_mods(logs, "server")
     require(("dynamicimmersivevehicles" in loaded) == bool(jar), f"{name}: DIV loaded: {not jar}")
     require("mts" in loaded and "sable" in loaded, f"{name}: IV or Sable is missing")
@@ -201,8 +291,8 @@ def main():
                         found = re.search(r'"subName"\s*:\s*"([^"]*)"', pack.read(entry).decode("utf-8-sig"))
                         args.item = args.vehicle + (found.group(1) if found else "")
         print("item", args.item, flush=True)
-    os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:{args.pack}.{args.item}", TRY_NAME=args.vehicle,
-                      QUAD_ROUTE="171 160 985 0 1")
+    os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:{args.pack}.{args.item}", TRY_NAME=args.vehicle)
+    STATE["pack"] = args.pack
     STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve()}
     extras = sorted(args.extra.resolve().glob("*.jar")) if args.extra else []
     roster, work = sickos_pack.load_roster(), args.work.resolve()
@@ -241,7 +331,7 @@ def main():
         except (SuiteError, OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
             failed.append(name)
             traceback.print_exc()
-            log = work / "logs" / name / "client.log"
+            log = work / "logs" / name.replace("@", "-") / "client.log"
             if log.is_file():
                 lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
                 print("\n".join([line for line in lines if "SICKOS DRIVE" in line][-25:] + lines[-15:]))

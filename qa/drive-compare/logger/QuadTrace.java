@@ -3,6 +3,7 @@ package sickostest;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Locale;
 import mcinterface1211.WrapperPlayer;
 import mcinterface1211.WrapperWorld;
@@ -106,8 +107,21 @@ public final class QuadTrace {
                 continue;
             }
             String name = place.defaultPart;
-            if (name == null || !name.contains(":")) {
-                say("no default for slot " + slot + " " + place.types);
+            if (name == null || !name.contains(":")) { // a car sold without wheels or seats: the first medium wheel or seat of its own pack that fits
+                AItemPart best = null;
+                for (String pack : List.of(car.definition.packID, "mtsofficialpack")) {
+                    for (AItemPack<?> item : PackParser.getAllItemsForPack(pack, true)) {
+                        if (item instanceof AItemPart part && part.isPartValidForPackDef(place, car.subDefinition, true)
+                                && (best == null || part.definition.systemName.contains("wheelmedium") && !best.definition.systemName.contains("wheelmedium"))) {
+                            best = part;
+                        }
+                    }
+                    if (best != null) {
+                        break;
+                    }
+                }
+                boolean fits = best != null && car.addPartFromStack(best.getNewStack(null), null, slot, false, false) != null;
+                say("no default for slot " + slot + " " + place.types + ", chose " + (best == null ? "nothing" : best.definition.systemName) + ": " + fits);
                 continue;
             }
             boolean done = false;
