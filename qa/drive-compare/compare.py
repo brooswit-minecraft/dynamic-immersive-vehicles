@@ -210,7 +210,7 @@ def drive(name, base, work, vehicle, neoforge, project):
                 shutil.copy(path, logs)
         text = (logs / "server.log").read_text(encoding="utf-8").splitlines() if (logs / "server.log").is_file() else []
         for line in text:
-            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name == "base-1"):
+            if "QUAD " in line and "GROUND" not in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name == "base-1"):
                 print(f"DUMP {name} " + line.split("QUAD ", 1)[1][:1800])
     loaded = world.loaded_mods(logs, "server")
     require("dynamicimmersivevehicles" in loaded and "smoothslopes" in loaded, f"{name}: DIV or Generation is missing")
@@ -243,16 +243,6 @@ def main():
     parser.add_argument("--installer", required=True, type=Path)
     args = parser.parse_args()
     require(os.environ.get("DISPLAY"), "a client needs a screen; run this under xvfb-run")
-    if args.item == "auto":  # the first colour the pack lists
-        import re, zipfile
-        for jar in args.extra.glob("*.jar"):
-            with zipfile.ZipFile(jar) as pack:
-                for entry in pack.namelist():
-                    if "/vehicles/" in entry and entry.endswith(f"/{args.vehicle}.json"):
-                        found = re.search(r'"subName"\s*:\s*"([^"]*)"', pack.read(entry).decode("utf-8-sig"))
-                        args.item = args.vehicle + (found.group(1) if found else "")
-        print("item", args.item, flush=True)
-    os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:{args.pack}.{args.item}", TRY_NAME=args.vehicle)
     STATE["pack"] = args.pack
     STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve()}
     STATE["div"] = args.div.resolve()
@@ -267,6 +257,20 @@ def main():
     root = base / "server"
     world.install(root, args.bootstrap.resolve(), args.installer.resolve(), "server")
     world.check_install(roster, root, "server")
+    if args.item == "auto":  # the first colour the pack lists
+        import zipfile
+        close = []
+        for jar in [*extras, *sorted((root / "mods").glob("*.jar"))]:
+            with zipfile.ZipFile(jar) as pack:
+                for entry in pack.namelist():
+                    if args.vehicle.rstrip("s") in entry and len(close) < 20:
+                        close.append(f"{jar.name}: {entry}")
+                    if args.item == "auto" and "/vehicles/" in entry and entry.endswith(f"/{args.vehicle}.json"):
+                        found = re.search(r'"subName"\s*:\s*"([^"]*)"', pack.read(entry).decode("utf-8-sig"))
+                        args.item = args.vehicle + (found.group(1) if found else "")
+        require(args.item != "auto", f"no vehicle {args.vehicle} in the packs; near it: {close}")
+        print("item", args.item, flush=True)
+    os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:{args.pack}.{args.item}", TRY_NAME=args.vehicle)
     def swap(place):
         for pattern in LAYERS:
             for jar in (place / "mods").glob(pattern):
@@ -295,6 +299,9 @@ def main():
                         print("\n".join(line[:400] for line in lines[i:i + 6]))
                     print("\n".join(line[:400] for line in lines[-40:]), flush=True)
             raise
+        for line in (work / "logs" / f"make-ground-{kind}.log").read_text(encoding="utf-8", errors="replace").splitlines():
+            if "QUAD PROFILE" in line:
+                print(f"DUMP {kind} " + line.split("QUAD ", 1)[1], flush=True)
         for folder in ("world", "config", "mods"):
             shutil.copytree(root / folder, base / f"kept-{kind}" / folder)
     world.install(base / "client", args.bootstrap.resolve(), args.installer.resolve(), "client")

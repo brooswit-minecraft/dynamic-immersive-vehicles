@@ -37,8 +37,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {div: taper, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1'}
-          - {div: taper, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1'}
+          - {div: taper, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: taper, pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: taper, pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: taper, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: taper, pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: main, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1'}
+          - {div: main, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

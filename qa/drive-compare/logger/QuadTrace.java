@@ -60,6 +60,8 @@ public final class QuadTrace {
     private long before;
     private int tick;
     private int age;
+    private int same;
+    private String last;
 
     public QuadTrace(IEventBus bus) throws IOException {
         bus.addListener(RegisterEvent.class, event -> event.register(Registries.CHUNK_GENERATOR,
@@ -81,7 +83,7 @@ public final class QuadTrace {
         double gap = before == 0 ? 0 : (began - before) / 1e6;
         tick++;
         if (tick % 100 == 0) {
-            ground(server.overworld(), false);
+            ground(server.overworld());
         }
         int count = 0;
         EntityVehicleF_Physics car = null;
@@ -101,7 +103,6 @@ public final class QuadTrace {
         }
         if (age == 120) {
             describe(car);
-            ground(server.overworld(), true);
         }
         PartEngine engine = car.engines.isEmpty() ? null : car.engines.get(0);
         var o = car.orientation;
@@ -225,7 +226,7 @@ public final class QuadTrace {
     }
 
     /** The top of what a body can really stand on, along the middle of the lane and both sides of it. */
-    private static void ground(ServerLevel level, boolean print) {
+    private void ground(ServerLevel level) {
         StringBuilder all = new StringBuilder();
         for (int x : new int[] {168, 170, 172, 174}) {
             StringBuilder lane = new StringBuilder();
@@ -246,12 +247,15 @@ public final class QuadTrace {
                 }
                 lane.append(String.format(Locale.ROOT, "%.4f ", top - 160));
             }
-            all.append(lane);
-            if (print) {
-                say("PROFILE x=" + x + " " + lane);
-            }
+            all.append("PROFILE x=" + x + " " + lane + "\n");
         }
-        say("GROUND " + Integer.toHexString(all.toString().hashCode()));
+        String hash = Integer.toHexString(all.toString().hashCode());
+        same = hash.equals(last) ? same + 1 : 0;
+        last = hash;
+        if (same == 6) {
+            all.toString().lines().forEach(QuadTrace::say);
+        }
+        say("GROUND " + hash);
     }
 
     private static void say(String text) {
