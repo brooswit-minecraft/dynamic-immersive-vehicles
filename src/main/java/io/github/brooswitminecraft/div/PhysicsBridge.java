@@ -713,8 +713,9 @@ public final class PhysicsBridge {
  /** Any ground-contact device (wheel or track) the generalized suspension/friction solver can
   * drive this tick: installed, not a spare, and not switched off by its own pack (IV's own
   * {@code isActiveVar}, false for e.g. a wheel that belongs to the vehicle's other mode). A flat
-  * wheel is still a wheel. */
- private static List<PartGroundDevice> groundContacts(EntityVehicleF_Physics v) {
+  * wheel is still a wheel. When every one of them is switched off at once they all stay in, on
+  * purpose: see {@link Classification#operational}. Public for the wheel-switch probe. */
+ public static List<PartGroundDevice> groundContacts(EntityVehicleF_Physics v) {
   return Classification.operational(installedGroundParts(v).stream()
     .filter(g -> Classification.isDrivableGroundDevice(g.definition.ground)).toList(), g -> g.isActiveVar.isActive);
  }

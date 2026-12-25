@@ -9,6 +9,7 @@ import minecrafttransportsimulator.entities.instances.PartGroundDevice;
 import minecrafttransportsimulator.items.instances.ItemPartEngine;
 import minecrafttransportsimulator.items.instances.ItemPartGroundDevice;
 import minecrafttransportsimulator.items.instances.ItemVehicle;
+import minecrafttransportsimulator.jsondefs.JSONAnimationDefinition;
 import minecrafttransportsimulator.jsondefs.JSONCollisionBox;
 import minecrafttransportsimulator.jsondefs.JSONCollisionGroup;
 import minecrafttransportsimulator.jsondefs.JSONPart;
@@ -19,6 +20,7 @@ import minecrafttransportsimulator.systems.ConfigSystem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import org.slf4j.Logger;
+import io.github.brooswitminecraft.div.PhysicsBridge;
 import java.util.List;
 import java.util.Set;
 
@@ -210,7 +212,7 @@ public final class GroundSupportFixtureProbe {
  private static final double SUPPORT_CHECK_MAX_VERTICAL_SPEED = 2.0; // m/s
  private static final Logger LOGGER = LogUtils.getLogger();
 
- private enum Phase { WAIT_TERRAIN, SPAWNING, SETTLE, DRIVE, BRAKE, TURN, DONE, FAILED }
+ private enum Phase { WAIT_TERRAIN, SPAWNING, SETTLE, DRIVE, BRAKE, TURN, WHEELS, DONE, FAILED }
 
  private static final class Scenario {
   final String label, systemName;
@@ -224,12 +226,14 @@ public final class GroundSupportFixtureProbe {
   Point3D positionAtDriveStart, positionAtTurnStart;
   double yawAtTurnStart;
   double spawnX, spawnZ, spawnSurfaceY;
+  int wheelStep = 0;
+  double heightAtRest;
   Scenario(String label, String systemName, int chunkX, int chunkZ) {
    this.label = label; this.systemName = systemName; this.chunkX = chunkX; this.chunkZ = chunkZ;
   }
  }
 
- private static Scenario halfScenario, quarterScenario;
+ private static Scenario halfScenario, quarterScenario, wheelScenario;
  private static boolean configured = false;
 
  public static void maybeRun(ServerLevel level) {
@@ -240,6 +244,8 @@ public final class GroundSupportFixtureProbe {
    // other probes use for a void scene - here deliberately over REAL generated ground.
    halfScenario = new Scenario("f=0.5", "f0p5", 625, 625);
    quarterScenario = new Scenario("f=0.4", "f0p4", 625, 657); // +512 blocks = +32 chunks, chunk-aligned, far enough apart
+   wheelScenario = new Scenario("wheels", WHEELS, 625, 689);
+   requestChunkGrid(level, wheelScenario);
    requestChunkGrid(level, halfScenario);
    requestChunkGrid(level, quarterScenario);
    LOGGER.info("[DIV groundSupportFixture] requested " + (2 * CHUNK_RADIUS + 1) + "x" + (2 * CHUNK_RADIUS + 1) + " terrain chunk grids around (" + halfScenario.chunkX + "," + halfScenario.chunkZ + ") and (" + quarterScenario.chunkX + "," + quarterScenario.chunkZ + ")");
@@ -247,6 +253,7 @@ public final class GroundSupportFixtureProbe {
   }
   tick(level, halfScenario);
   tick(level, quarterScenario);
+  tick(level, wheelScenario);
  }
 
  private static void requestChunkGrid(ServerLevel level, Scenario s) {
@@ -276,6 +283,7 @@ public final class GroundSupportFixtureProbe {
     case DRIVE -> drive(s);
     case BRAKE -> brake(s);
     case TURN -> turn(s);
+    case WHEELS -> wheels(s);
     case DONE, FAILED -> {}
    }
   } catch (RuntimeException ex) {
@@ -333,6 +341,10 @@ public final class GroundSupportFixtureProbe {
   var wheelSlotRL = wheelSlot(WHEEL_RL, false);
   var wheelSlotRR = wheelSlot(WHEEL_RR, false);
   var engineSlot = engineSlot();
+  if (s.systemName.equals(WHEELS)) {
+   var slots = List.of(wheelSlotFL, wheelSlotFR, wheelSlotRL, wheelSlotRR);
+   for (int i = 0; i < slots.size(); i++) slots.get(i).activeAnimations = List.of(switchedBy(WHEEL_SWITCH + i));
+  }
 
   JSONVehicle definition = buildVehicleDefinition(s.systemName);
   definition.parts = List.of(wheelSlotFL, wheelSlotFR, wheelSlotRL, wheelSlotRR, engineSlot);
@@ -566,6 +578,15 @@ public final class GroundSupportFixtureProbe {
    LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " SETTLE_CHECK verticalSpeed=" + verticalSpeed
      + " threshold=" + SETTLE_CHECK_MAX_VERTICAL_SPEED + " result=" + (pass ? "PASS" : "FAIL"));
    if (!pass) { fail(s, "SETTLE_CHECK: still falling (verticalSpeed=" + verticalSpeed + " > " + SETTLE_CHECK_MAX_VERTICAL_SPEED + ") - never came to rest on the ground"); return; }
+   if (s.systemName.equals(WHEELS)) {
+    // Nothing has switched the wheels on yet: this is the state a vehicle is in before its pack
+    // has worked its switches out once, and it must already have come to rest on all four.
+    if (!checkWheels(s, "never switched on", 0, 4)) return;
+    s.heightAtRest = s.vehicle.position.y;
+    s.phase = Phase.WHEELS;
+    s.ticksInPhase = 0;
+    return;
+   }
    s.positionAtDriveStart = s.vehicle.position.copy();
    s.phase = Phase.DRIVE;
    s.ticksInPhase = 0;
@@ -674,5 +695,65 @@ public final class GroundSupportFixtureProbe {
    s.phase = Phase.DONE;
    LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " COMPLETE - SETTLE/DRIVE/BRAKE/TURN all passed their explicit thresholds");
   }
+ }
+
+ private static final String WHEELS = "wheels", WHEEL_SWITCH = "divtest_wheel_";
+ private static final int WHEEL_STEP_TICKS = 40;
+ private static final double WHEEL_CHECK_MAX_HEIGHT_CHANGE = 0.1; // blocks
+ /** One wheel-switch step: which wheels the pack has on (FL, FR, RL, RR), how many must then hold
+  * the vehicle up, and whether it must stand as high as it did at rest. */
+ private record WheelStep(String label, boolean[] on, int contacts, boolean atRestHeight) {
+  int active() { int n = 0; for (boolean b : on) if (b) n++; return n; }
+ }
+ private static final List<WheelStep> WHEEL_STEPS = List.of(
+  new WheelStep("all on", new boolean[]{true, true, true, true}, 4, true),
+  new WheelStep("one off", new boolean[]{false, true, true, true}, 3, false),
+  new WheelStep("all off", new boolean[]{false, false, false, false}, 4, true),
+  new WheelStep("only one on", new boolean[]{false, false, true, false}, 1, false),
+  new WheelStep("all on again", new boolean[]{true, true, true, true}, 4, true));
+
+ /** The switch a content pack itself would use: the wheel slot is active while this vehicle
+  * variable is 1. IV works {@code isActiveVar} out from it on each of the part's own ticks. */
+ private static JSONAnimationDefinition switchedBy(String variable) {
+  var animation = new JSONAnimationDefinition();
+  animation.animationType = JSONAnimationDefinition.AnimationComponentType.VISIBILITY;
+  animation.variable = variable;
+  animation.clampMin = 1;
+  animation.clampMax = 1;
+  return animation;
+ }
+
+ /** Switches the wheels off and on through their pack switches while the vehicle stands, and checks
+  * which ones DIV then uses: only those switched on, or all four when none is. */
+ private static void wheels(Scenario s) {
+  var step = WHEEL_STEPS.get(s.wheelStep);
+  if (s.ticksInPhase++ == 0) {
+   for (int i = 0; i < step.on().length; i++) s.vehicle.getOrCreateVariable(WHEEL_SWITCH + i).setTo(step.on()[i] ? 1 : 0, false);
+  }
+  if (!checkFiniteOrFail(s)) return;
+  if (s.vehicle.position.y < s.spawnSurfaceY - 0.6) { fail(s, "sank into the ground with " + step.label() + ": y=" + s.vehicle.position.y); return; }
+  if (s.ticksInPhase < WHEEL_STEP_TICKS) return;
+  if (!checkWheels(s, step.label(), step.active(), step.contacts())) return;
+  double heightChange = s.vehicle.position.y - s.heightAtRest;
+  if (step.atRestHeight() && Math.abs(heightChange) > WHEEL_CHECK_MAX_HEIGHT_CHANGE) {
+   fail(s, step.label() + ": stands " + heightChange + " blocks off its height at rest");
+   return;
+  }
+  s.ticksInPhase = 0;
+  if (++s.wheelStep == WHEEL_STEPS.size()) {
+   s.phase = Phase.DONE;
+   LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " COMPLETE - every wheel switch step used the expected wheels");
+  }
+ }
+
+ private static boolean checkWheels(Scenario s, String label, int expectedActive, int expectedContacts) {
+  int active = 0;
+  for (var part : s.vehicle.allParts) if (part instanceof PartGroundDevice && part.isActiveVar.isActive) active++;
+  int contacts = PhysicsBridge.groundContacts(s.vehicle).size();
+  boolean pass = active == expectedActive && contacts == expectedContacts;
+  LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " WHEEL_CHECK " + label + ": switchedOn=" + active + " (expected " + expectedActive + ")"
+    + " used=" + contacts + " (expected " + expectedContacts + ") y=" + s.vehicle.position.y + " upVectorY=" + s.vehicle.orientation.m11 + " result=" + (pass ? "PASS" : "FAIL"));
+  if (!pass) fail(s, "WHEEL_CHECK " + label + ": switchedOn=" + active + " used=" + contacts);
+  return pass;
  }
 }

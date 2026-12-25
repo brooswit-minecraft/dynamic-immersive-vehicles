@@ -218,7 +218,8 @@ jobs:
           {
             "vehicles": {
               "divtest:f0p5": {"massKg": 350.0, "upperMassFraction": 0.5},
-              "divtest:f0p4": {"massKg": 350.0, "upperMassFraction": 0.4}
+              "divtest:f0p4": {"massKg": 350.0, "upperMassFraction": 0.4},
+              "divtest:wheels": {"massKg": 350.0, "upperMassFraction": 0.5}
             }
           }
           EOF
@@ -236,7 +237,8 @@ jobs:
           status=TIMEOUT
           while kill -0 "$gradle_pid" 2>/dev/null; do
             if grep -qE '\[DIV groundSupportFixture\] scenario=f=0\.4 COMPLETE' server.log 2>/dev/null \
-              && grep -qE '\[DIV groundSupportFixture\] scenario=f=0\.5 COMPLETE' server.log 2>/dev/null; then
+              && grep -qE '\[DIV groundSupportFixture\] scenario=f=0\.5 COMPLETE' server.log 2>/dev/null \
+              && grep -qE '\[DIV groundSupportFixture\] scenario=wheels COMPLETE' server.log 2>/dev/null; then
               status=PROBE_COMPLETE; break
             fi
             if grep -qE 'Mixin[A-Za-z]*(Error|Exception)|FAILED TO APPLY MIXIN|Exception in thread "main"|\[.*\] \[.*/FATAL\]|groundSupportFixture\].*FAILED' server.log 2>/dev/null; then
@@ -266,7 +268,7 @@ jobs:
           # constructed the real two-body-capable Body class AND resolved the correct
           # upperMassFraction for that scenario.
           activation_ok=true
-          for key_frac in "divtest:f0p5:0.5" "divtest:f0p4:0.4"; do
+          for key_frac in "divtest:f0p5:0.5" "divtest:f0p4:0.4" "divtest:wheels:0.5"; do
             key="${key_frac%:*}"; frac="${key_frac##*:}"
             if ! grep -qE "DIV debugGroundContact\] classify entity=\S+ side=server key=${key} ground=true" server.log; then
               echo "ACTIVATION_CHECK FAILED: no server-side ground=true classification found for key=${key}" >&2
