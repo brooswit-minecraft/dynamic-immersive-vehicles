@@ -18,7 +18,34 @@ import minecrafttransportsimulator.items.components.AItemPack;
 import minecrafttransportsimulator.items.components.AItemPart;
 import minecrafttransportsimulator.jsondefs.JSONPartDefinition;
 import minecrafttransportsimulator.packloading.PackParser;
+import java.util.concurrent.CompletableFuture;
+import com.mojang.serialization.MapCodec;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.NoiseColumn;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
@@ -34,7 +61,9 @@ public final class QuadTrace {
     private int tick;
     private int age;
 
-    public QuadTrace() throws IOException {
+    public QuadTrace(IEventBus bus) throws IOException {
+        bus.addListener(RegisterEvent.class, event -> event.register(Registries.CHUNK_GENERATOR,
+                ResourceLocation.fromNamespaceAndPath("sickostest", "grades"), () -> Grades.CODEC));
         out = new PrintWriter("quad-trace.csv", "UTF-8");
         out.println("tick,ms,gapMs,workMs,vehicles,x,y,z,noseUp,rollDeg,upY,yaw,speed,throttle,brake,parked,gear,rpm,target,force,grounded,mass,steer");
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::before);
@@ -51,6 +80,9 @@ public final class QuadTrace {
         double work = (System.nanoTime() - began) / 1e6;
         double gap = before == 0 ? 0 : (began - before) / 1e6;
         tick++;
+        if (tick % 100 == 0) {
+            ground(server.overworld(), false);
+        }
         int count = 0;
         EntityVehicleF_Physics car = null;
         for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(server.overworld()).getEntitiesOfType(EntityVehicleF_Physics.class)) {
@@ -69,6 +101,7 @@ public final class QuadTrace {
         }
         if (age == 120) {
             describe(car);
+            ground(server.overworld(), true);
         }
         PartEngine engine = car.engines.isEmpty() ? null : car.engines.get(0);
         var o = car.orientation;
@@ -191,7 +224,130 @@ public final class QuadTrace {
         return text.toString();
     }
 
+    /** The top of what a body can really stand on, along the middle of the lane and both sides of it. */
+    private static void ground(ServerLevel level, boolean print) {
+        StringBuilder all = new StringBuilder();
+        for (int x : new int[] {168, 170, 172, 174}) {
+            StringBuilder lane = new StringBuilder();
+            for (int z = 992; z < 1152; z++) {
+                BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(x, 0, z);
+                if (!level.isLoaded(at)) {
+                    say("GROUND unloaded " + z);
+                    return;
+                }
+                double top = Double.NaN;
+                for (int y = 185; y > 150; y--) {
+                    BlockState state = level.getBlockState(at.setY(y));
+                    VoxelShape shape = state.getCollisionShape(level, at);
+                    if (!shape.isEmpty()) {
+                        top = y + shape.max(net.minecraft.core.Direction.Axis.Y);
+                        break;
+                    }
+                }
+                lane.append(String.format(Locale.ROOT, "%.4f ", top - 160));
+            }
+            all.append(lane);
+            if (print) {
+                say("PROFILE x=" + x + " " + lane);
+            }
+        }
+        say("GROUND " + Integer.toHexString(all.toString().hashCode()));
+    }
+
     private static void say(String text) {
         System.out.println("QUAD " + text);
+    }
+
+    /** Land as a generator makes it, whole blocks only: flat, 1 up in 10 for 60 blocks, flat, 1 up in 5 for 40 blocks, flat. */
+    static final class Grades extends ChunkGenerator {
+        static final MapCodec<Grades> CODEC = BiomeSource.CODEC.fieldOf("biome_source").xmap(Grades::new, land -> land.biomeSource);
+
+        Grades(BiomeSource biomes) {
+            super(biomes);
+        }
+
+        /** The first free y of the column. */
+        static int height(int z) {
+            int tenth = Math.clamp(Math.floorDiv(z - 1000, 10) + (z >= 1000 ? 1 : 0), 0, 6);
+            int fifth = Math.clamp(Math.floorDiv(z - 1080, 5) + (z >= 1080 ? 1 : 0), 0, 8);
+            return 160 + tenth + fifth;
+        }
+
+        private static BlockState block(int y, int height) {
+            return (y == height - 1 ? Blocks.GRASS_BLOCK : y >= height - 4 ? Blocks.DIRT : Blocks.STONE).defaultBlockState();
+        }
+
+        @Override
+        protected MapCodec<? extends ChunkGenerator> codec() {
+            return CODEC;
+        }
+
+        @Override
+        public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState random, StructureManager structures, ChunkAccess chunk) {
+            BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+            for (int z = chunk.getPos().getMinBlockZ(); z <= chunk.getPos().getMaxBlockZ(); z++) {
+                int height = height(z);
+                for (int x = chunk.getPos().getMinBlockX(); x <= chunk.getPos().getMaxBlockX(); x++) {
+                    for (int y = chunk.getMinBuildHeight(); y < height; y++) {
+                        chunk.setBlockState(at.set(x, y, z), block(y, height), false);
+                    }
+                }
+            }
+            return CompletableFuture.completedFuture(chunk);
+        }
+
+        @Override
+        public void applyCarvers(WorldGenRegion level, long seed, RandomState random, BiomeManager biomes, StructureManager structures, ChunkAccess chunk, GenerationStep.Carving step) {
+        }
+
+        @Override
+        public void buildSurface(WorldGenRegion level, StructureManager structures, RandomState random, ChunkAccess chunk) {
+        }
+
+        @Override
+        public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structures) {
+        }
+
+        @Override
+        public void createStructures(RegistryAccess registries, ChunkGeneratorStructureState state, StructureManager structures, ChunkAccess chunk, StructureTemplateManager templates) {
+        }
+
+        @Override
+        public void spawnOriginalMobs(WorldGenRegion level) {
+        }
+
+        @Override
+        public int getGenDepth() {
+            return 384;
+        }
+
+        @Override
+        public int getSeaLevel() {
+            return 63;
+        }
+
+        @Override
+        public int getMinY() {
+            return -64;
+        }
+
+        @Override
+        public int getBaseHeight(int x, int z, Heightmap.Types type, LevelHeightAccessor level, RandomState random) {
+            return height(z);
+        }
+
+        @Override
+        public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor level, RandomState random) {
+            int height = height(z);
+            BlockState[] column = new BlockState[height - level.getMinBuildHeight()];
+            for (int i = 0; i < column.length; i++) {
+                column[i] = block(level.getMinBuildHeight() + i, height);
+            }
+            return new NoiseColumn(level.getMinBuildHeight(), column);
+        }
+
+        @Override
+        public void addDebugScreenInfo(List<String> lines, RandomState random, BlockPos at) {
+        }
     }
 }

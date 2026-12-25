@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""THROWAWAY, branch claude/quad-drive-compare only: never merge.
+"""THROWAWAY, branch claude/gentle-slope-drive only: never merge.
 
-Drives one vehicle over the same flat ground with Immersive Vehicles alone, with the current
-Dynamic Immersive Vehicles release and with the pull request's build: hold W up to a set speed,
-then hold S until it stands still. Uses the drive test kept in the Sickos repository, read only.
+Drives one vehicle, with one Dynamic Immersive Vehicles build, up the same newly generated 1:10 and
+1:5 land, smoothed for real by two builds of Layered Block Generation: main (base) and the candidate
+(new). Uses the drive test kept in the Sickos repository, read only.
 """
 from __future__ import annotations
 
@@ -21,50 +21,36 @@ from active_suite import SuiteError, require  # noqa: E402
 DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=60"
 SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
-# name: (which DIV jar, extra settings for the vehicle)
-RUNS = {"iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
-        "new-1": ("new", None), "new-2": ("new", None), "new-bare": ("new", "bare")}
-# A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
-SCENES = {"ramp": (100, (4, 8, 12, 16), False), "rampsteer": (100, (4, 8, 12, 16), True),
-          "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
-FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
-
-
-def make_ramp(server, x, layers):
-    """Real layered sandstone as in the pack's own slopes, up to a flat top and down again."""
-    west, east = x - 6, x + 6
-
-    def put(z, high, layer):
-        for y in range(160, 160 + high):
-            server.run(f"fill {west} {y} {z} {east} {y} {z} minecraft:stone_bricks", r"Successfully filled", 60)
-        if layer:
-            server.run(f"fill {west} {160 + high} {z} {east} {160 + high} {z} dynamicterrain:layered_sandstone[layers={layer}]", r"Successfully filled", 60)
-    steps = [(high, layer) for high in range(RISE) for layer in layers]
-    for k, (high, layer) in enumerate(steps):
-        put(FOOT + k, high, layer)
-        put(FOOT + 2 * len(steps) + TOP - 1 - k, high, layer)
-    for z in range(FOOT + len(steps), FOOT + len(steps) + TOP):
-        put(z, RISE, 0)
+# name: which Layered Block Generation build made the land and is installed
+RUNS = {f"{kind}-{n}": kind for kind in ("base", "new") for n in (1, 2, 3)}
+LAYERS = ("layeredslopes-*.jar", "smoothslopes-*.jar", "layeredslopegrading-*.jar", "layeredslopesflowingfluids-*.jar")  # swapped for the pack's newest
+END = 1136  # where the drive stops: past the last step of the 1:5 part
+ZONES = {"1:10": (998, 1054, 0.1), "between": (1060, 1074, 0), "1:5": (1078, 1119, 0.2), "after": (1124, 1135, 0)}
 STATE = {}
 
 
 def make_ground(server):
-    """A level stone field, 201 by 201, so a vehicle can turn both ways on it."""
-    server.run("forceload add 70 930 280 1140", r"chunks? in minecraft:overworld|Marked", 300)
-    for corner in ("70 100 930", "280 100 1140", "70 100 1140", "280 100 930", "170 100 1030"):
-        deadline = time.monotonic() + 400
-        while server.run(f"execute if loaded {corner}", r"Test (passed|failed)").group(1) != "passed":
-            require(time.monotonic() < deadline, f"never generated {corner}")
-            time.sleep(2)
-    for x in range(75, 276, 67):
-        for z in range(935, 1136, 67):
-            box = f"{x} {{}} {z} {min(x + 66, 275)} {{}} {min(z + 66, 1135)}"
-            server.run("fill " + box.format(160, 166) + " minecraft:air", r"Successfully filled|No blocks were filled", 60)
-            server.run("fill " + box.format(159, 159) + " minecraft:stone", r"Successfully filled", 60)
-    for x, layers in {(x, layers) for x, layers, _ in SCENES.values()}:
-        make_ramp(server, x, layers)
+    """Generate the lane and wait until the mod has nothing left to change on it."""
+    began = time.monotonic()
+    server.run("forceload add 160 960 191 1167", r"chunks? in minecraft:overworld|Marked", 300)
+    last, same = None, 0
+    while same < 6 or time.monotonic() - began < 60:
+        require(time.monotonic() - began < 900, "the land never came to rest")
+        now = server.expect(r"QUAD GROUND ([0-9a-f]+)\s*$", 400, "the lane's heights").group(1)
+        same = same + 1 if now == last else 0
+        last = now
+    print(f"      land at rest after {time.monotonic() - began:.0f}s: {last}", flush=True)
     server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
     server.run("save-all flush", r"Saved the game", 300)
+
+
+def make_datapack(root):
+    """The Overworld made of the logger's own 1:10 and 1:5 land."""
+    pack = root / "world" / "datapacks" / "grades"
+    (pack / "data/minecraft/dimension").mkdir(parents=True)
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"pack_format": 48, "description": "test land"}}))
+    (pack / "data/minecraft/dimension/overworld.json").write_text(json.dumps({"type": "minecraft:overworld", "generator": {
+        "type": "sickostest:grades", "biome_source": {"type": "minecraft:fixed", "biome": "minecraft:plains"}}}))
 
 
 def rows():
@@ -105,33 +91,15 @@ def drive_step(server, words):
         said.append(f"{'+'.join(names) or 'none'} {time.monotonic() - began:.1f}s")
         STATE["marks"].append(("+".join(names) or "none", int(rows()[-1]["tick"])))
     STATE["marks"] = [("start", int(rows()[-1]["tick"]))]
-    if STATE["scene"]:
-        ramp_script(said)
-        print("      keys:", ", ".join(said), flush=True)
-        client.DROVE.append(1)
-        return None
-    hold([], 2)  # engine on, no key: does it stay where it is?
-    hold(["w"], 9, lambda now: now >= TARGET)
-    hold([], 1.5)
-    hold(["w"], 4, lambda now: now >= TARGET)
-    hold(["w", "a"], 2.5)
-    hold(["w"], 1.5)
-    hold(["w", "d"], 2.5)
-    hold(["w"], 1)
-    hold(["s"], 9, lambda now: now <= STOPPED)
-    hold(["s"], 3)  # keeps holding: Immersive Vehicles may go into reverse
-    hold(["s", "a"], 2)
-    time.sleep(2)
+    ramp_script(said)
     print("      keys:", ", ".join(said), flush=True)
     client.DROVE.append(1)
 
 
 def ramp_script(said):
-    """Up a ramp at a walking pace (about 4 m/s), over its crest; on the steering run, turn a little while climbing."""
-    _, layers, steer = SCENES[STATE["scene"]]
-    crest = FOOT + RISE * len(layers)
+    """Straight up both grades with W, let go whenever it is faster than 6 m/s."""
 
-    def cruise(name, turn, until, limit, top=0.2):
+    def cruise(name, turn, until, limit, top=0.3):
         began, down = time.monotonic(), False
         if turn:
             key("keydown", turn)
@@ -155,15 +123,7 @@ def ramp_script(said):
     never = lambda z: False
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
-    cruise("approach", None, lambda z: z > FOOT + 1, 12)
-    if steer:
-        cruise("left on ramp", "a", never, 0.8)
-        cruise("right on ramp", "d", never, 1.2)
-        cruise("left on ramp", "a", never, 0.6)
-    cruise("up", None, lambda z: z > crest + 7, 12)
-    if steer:
-        cruise("left on top", "a", never, 1)
-    cruise("on", None, lambda z: z > crest + TOP + 14, 9)
+    cruise("up", None, lambda z: z > END, 60)
     time.sleep(1.5)
     STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
 
@@ -193,38 +153,52 @@ def summarize(name, data):
                                    "throttle": round(max(f(i, "throttle") for i in span), 2), "grounded": [min(int(data[i]["grounded"]) for i in span), max(int(data[i]["grounded"]) for i in span)],
                                    "rpm": round(f(b, "rpm")), "gear": f(b, "gear")}
     gaps = [f(i, "gapMs") for i in range(first, end)]
-    if STATE["scene"]:
-        span = range(first, end + 1)
-        far = max(span, key=lambda i: f(i, "z"))
-        out["reach"] = {"z past ramp foot": round(f(far, "z") - FOOT, 2), "highest": round(max(f(i, "y") for i in span) - f(first, "y"), 2),
-                        "minUp": round(min(f(i, "upY") for i in span), 3)}
+    for zone, (low, high, grade) in ZONES.items():
+        span = [i for i in range(first + 1, end) if low <= f(i, "z") <= high]
+        if len(span) < 5:
+            out[zone] = "never driven"
+            continue
+        rise = lambda i: 20 * (f(i, "y") - f(i - 1, "y"))
+        turn = lambda i: 20 * (f(i, "noseUp") - f(i - 1, "noseUp"))
+        along = lambda i: 20 * (f(i, "z") - f(i - 1, "z"))
+        jolts = [abs(rise(i) - rise(i - 1)) for i in span]
+        turns = [abs(turn(i)) for i in span]
+        kicks = [abs(turn(i) - turn(i - 1)) for i in span]
+        loss = [along(max(i - 5, first + 1)) - along(i) for i in span]
+        off = [f(i, "y") - grade * f(i, "z") for i in span]
+        middle = sum(off) / len(off)
+        rms = lambda values: (sum(v * v for v in values) / len(values)) ** .5
+        out[zone] = {k: round(v, 3) for k, v in {
+            "ticks": len(span), "reached z": f(span[-1], "z"), "mean m/s": sum(map(along, span)) / len(span), "slowest m/s": min(map(along, span)),
+            "jolt max m/s": max(jolts), "jolt rms": rms(jolts), "pitch rate max deg/s": max(turns), "pitch rate rms": rms(turns),
+            "pitch kick max deg/s": max(kicks), "pitch kick rms": rms(kicks), "nose min": min(f(i, "noseUp") for i in span),
+            "nose max": max(f(i, "noseUp") for i in span), "speed lost in 5 ticks max": max(loss),
+            "off the straight line rms": rms([v - middle for v in off]), "fewest wheels down": min(int(data[i]["grounded"]) for i in span),
+            "tick gap ms": sum(f(i, "gapMs") for i in span) / len(span)}.items()}
+    out["reached z"] = round(max(f(i, "z") for i in range(first, end + 1)), 1)
     out["gapMeanMs"] = round(sum(gaps) / len(gaps), 1)
     return out, first, end
 
 
 def drive(name, base, work, vehicle, neoforge, project):
-    build, _, scene = name.partition("@")
-    jar, extra = RUNS[build]
-    STATE["scene"] = scene
-    os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 985 0 1" if scene else "171 160 985 0 1"
-    name = name.replace("@", "-")
+    kind = RUNS[name]
+    os.environ["QUAD_ROUTE"] = "171 160 985 0 1"
     logs, root, game = work / "logs" / name, base / "server", work / name
     logs.mkdir(parents=True)
     for folder in ("world", "config", "mods", "logs", "crash-reports"):
         shutil.rmtree(root / folder, ignore_errors=True)
     for folder in ("world", "config", "mods"):
-        shutil.copytree(base / "kept" / folder, root / folder)
+        shutil.copytree(base / f"kept-{kind}" / folder, root / folder)
     shutil.copytree(base / "client", game)
     for place in (root, game):
         jars = list((place / "mods").glob(old.DIV_JAR))
         require(len(jars) == 1 and "experimental.9" in jars[0].name, f"{name}: DIV jars {jars}")
         jars[0].unlink()
-        if jar:
-            shutil.copy(STATE["jars"][jar], place / "mods")
-        if extra == "bare":  # an existing settings file without the quad's own entry
-            (place / "config" / SETTINGS).write_text(json.dumps({"templates": {}, "vehicles": {}, "parts": {}}), encoding="utf-8")
-    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={STATE['pack']}:{vehicle} -Ddiv.debugChassisContactTicks=900" if scene else ""
-    (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
+        shutil.copy(STATE["div"], place / "mods")
+    shutil.copy(STATE["jars"][kind], game / "mods" / "smoothslopes-test.jar")
+    for place in (root, game):
+        print(f"      {name}:", sorted(p.name for pattern in LAYERS for p in (place / "mods").glob(pattern)))
+    (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
     client.DROVE.clear()
@@ -236,28 +210,10 @@ def drive(name, base, work, vehicle, neoforge, project):
                 shutil.copy(path, logs)
         text = (logs / "server.log").read_text(encoding="utf-8").splitlines() if (logs / "server.log").is_file() else []
         for line in text:
-            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name in ("base-1", "iv-1", "base-1-ramp")):
-                print(f"DUMP {name} " + line.split("QUAD ", 1)[1][:600])
-        for line in [line for line in text if "tipSafeLimit=" in line][-1:]:
-            print(f"LIMIT {name} mass=" + line.split("mass=", 1)[-1][:40] + " ... " + line[line.index("tipSafeLimit="):])
-        for line in [line for line in text if "driveForce=" in line and "tipSafeLimit" not in line][:1]:
-            print(f"BODY {name} " + line[-900:])
-        for line in [line for line in text if "rollSupport " in line][:12]:
-            print(f"ROLL {name} " + line.split("rollSupport ", 1)[1])
-        for line in [line for line in text if "[DIV chassisEndTaper]" in line][:6]:
-            print(f"TAPER {name} " + line.split("[DIV chassisEndTaper] ", 1)[1][:420])
-        shown = 0
-        for line in text:  # which part of the box touches which block, whenever that changes
-            if "chassisContact tick=" in line and "block=" in line.split("contacts=", 1)[1].split("] wheels=")[0]:
-                hits = re.findall(r"block=(\S+) face=(\S+) horizontal=(\S+) gap=(\S+) .*?pointLocal=(\([^)]*\)|\[[^\]]*\]|\S+)", line.split("] wheels=")[0])
-                side = [hit for hit in hits if hit[2] == "true"] or hits
-                now = str([(hit[0], hit[1]) for hit in side[:3]])
-                if now != STATE.get("touch") and shown < 60:
-                    shown += 1
-                    print(f"TOUCH {name} tick={re.search(r'tick=(\d+)', line)[1]} box={re.search(r' box=(\S+)', line)[1]} v={line.split('localVelocity=')[1][:32]} {side[:3]}"[:420])
-                STATE["touch"] = now
+            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name == "base-1"):
+                print(f"DUMP {name} " + line.split("QUAD ", 1)[1][:1800])
     loaded = world.loaded_mods(logs, "server")
-    require(("dynamicimmersivevehicles" in loaded) == bool(jar), f"{name}: DIV loaded: {not jar}")
+    require("dynamicimmersivevehicles" in loaded and "smoothslopes" in loaded, f"{name}: DIV or Generation is missing")
     require("mts" in loaded and "sable" in loaded, f"{name}: IV or Sable is missing")
     seen = json.loads((game / "sickos-drive.json").read_text(encoding="utf-8"))
     require(seen["end"] == "drove", f"{name}: {seen}")
@@ -265,7 +221,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     result, first, end = summarize(name, data)
     result["vehicle"] = vehicle
     print("RESULT " + json.dumps(result), flush=True)
-    for row in data[max(0, first - 60):end:2]:
+    for row in data[max(0, first - 40):end]:
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer")))
     require(result["vehicles"] == [1], f"{name}: vehicles in the world: {result['vehicles']}")
     shutil.rmtree(game)
@@ -279,6 +235,7 @@ def main():
     parser.add_argument("--item", required=True)
     parser.add_argument("--pack", default="mtsofficialpack")
     parser.add_argument("--extra", type=Path)
+    parser.add_argument("--div", type=Path, required=True)
     parser.add_argument("--base", type=Path)
     parser.add_argument("--new", type=Path)
     parser.add_argument("--runs", required=True)
@@ -298,6 +255,7 @@ def main():
     os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:{args.pack}.{args.item}", TRY_NAME=args.vehicle)
     STATE["pack"] = args.pack
     STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve()}
+    STATE["div"] = args.div.resolve()
     extras = sorted(args.extra.resolve().glob("*.jar")) if args.extra else []
     roster, work = sickos_pack.load_roster(), args.work.resolve()
     base, neoforge = work / "base", roster["pack"]["versions"]["neoforge"]
@@ -309,19 +267,28 @@ def main():
     root = base / "server"
     world.install(root, args.bootstrap.resolve(), args.installer.resolve(), "server")
     world.check_install(roster, root, "server")
-    for jar in extras:
-        shutil.copy(jar, root / "mods")
+    def swap(place):
+        for pattern in LAYERS:
+            for jar in (place / "mods").glob(pattern):
+                jar.unlink()
+        for jar in extras:
+            shutil.copy(jar, place / "mods")
+    swap(root)
     world.install_neoforge(root, neoforge)
-    world.write_preset(root, work / "logs")
-    shutil.copytree(root / "config", base / "kept" / "config")
     old.add_logger(root)
-    world.boot(root, "make-ground", work / "logs", make_ground)
-    shutil.copytree(root / "world", base / "kept" / "world")
-    shutil.copytree(root / "mods", base / "kept" / "mods")
+    shutil.copytree(root / "config", base / "config")
+    for kind in sorted({RUNS[name] for name in args.runs.split(",")}):
+        for folder in ("world", "config"):
+            shutil.rmtree(root / folder, ignore_errors=True)
+        shutil.copytree(base / "config", root / "config")
+        make_datapack(root)
+        shutil.copy(STATE["jars"][kind], root / "mods" / "smoothslopes-test.jar")
+        world.boot(root, f"make-ground-{kind}", work / "logs", make_ground)
+        for folder in ("world", "config", "mods"):
+            shutil.copytree(root / folder, base / f"kept-{kind}" / folder)
     world.install(base / "client", args.bootstrap.resolve(), args.installer.resolve(), "client")
     world.check_install(roster, base / "client", "client")
-    for jar in extras:
-        shutil.copy(jar, base / "client" / "mods")
+    swap(base / "client")
     (base / "client" / "options.txt").write_text(client.OPTIONS, encoding="utf-8")
     project = work / "probe"
     shutil.copytree(client.FIXTURE, project)
@@ -335,7 +302,7 @@ def main():
         except (SuiteError, OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
             failed.append(name)
             traceback.print_exc()
-            log = work / "logs" / name.replace("@", "-") / "client.log"
+            log = work / "logs" / name / "client.log"
             if log.is_file():
                 lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
                 print("\n".join([line for line in lines if "SICKOS DRIVE" in line][-25:] + lines[-15:]))

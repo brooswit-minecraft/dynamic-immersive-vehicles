@@ -1,0 +1,111 @@
+name: Gentle slope drive (throwaway)
+# THROWAWAY, never merge. Read-only: no secrets, no release, no content pack upload.
+# Every game it starts runs and ends inside its job.
+on:
+  push:
+    branches: [claude/gentle-slope-drive]
+permissions:
+  contents: read
+concurrency:
+  group: gentle-slope-drive-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  div:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - {name: taper, ref: f298583}
+          - {name: main, ref: 0ebaed5}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: git checkout -q ${{ matrix.ref }} && git rev-parse HEAD
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.8'}
+      - run: gradle --no-daemon jar -x test && ls -l build/libs
+      - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/div-${{ matrix.name }}.jar && sha256sum out/*.jar
+      - uses: actions/upload-artifact@v4
+        with: {name: 'div-${{ matrix.name }}', path: out, retention-days: 2}
+  generation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - {name: base, ref: 8fc772825d5cfd0a440c2eb27ca6f83d6f03253a}
+          - {name: new, ref: claude/long-gentle-slopes}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/layered-block-generation, ref: '${{ matrix.ref }}', persist-credentials: false}
+      - run: git rev-parse HEAD
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - run: ./gradlew jar --no-daemon && ls -l build/libs
+      - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/generation-${{ matrix.name }}.jar && sha256sum out/*.jar
+      - uses: actions/upload-artifact@v4
+        with: {name: 'generation-${{ matrix.name }}', path: out, retention-days: 2}
+  drive:
+    needs: [div, generation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {div: taper, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: taper, pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: taper, pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: taper, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: taper, pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, runs: 'base-1,new-1,base-2,new-2'}
+          - {div: main, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1'}
+          - {div: main, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/sickos, ref: b3d121cb37941c4c3aebc7e91ba519953957dffb, path: sickos, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/sickos, ref: 227ae99c126b740064c814f7795d934d61fe51f9, path: trial, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/sickos, ref: 4cb8f5de8374aa35aadc4e288108eb3f488a73c6, path: newest, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - name: Fetch the installer, the pinned content packs and the pack's newest layered mods
+        run: |
+          mkdir -p build/tools build/packs
+          curl -fsSL --retry 3 -o build/tools/bootstrap.jar https://github.com/packwiz/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar
+          curl -fsSL --retry 3 -o build/tools/installer.jar https://github.com/packwiz/packwiz-installer/releases/download/v0.5.14/packwiz-installer.jar
+          sha256sum -c <<'SUMS'
+          a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c  build/tools/bootstrap.jar
+          c9f646908d340d84773948a9a7d98bc1dae250d35e1016dc6e2b8459760b5598  build/tools/installer.jar
+          SUMS
+          python3 qa/drive-compare/fetch_pins.py trial/mods build/packs ${{ matrix.mods }}
+          python3 qa/drive-compare/fetch_pins.py newest/mods build/packs layered-blocks.pw layered-block-vanilla-immersion.pw layered-blocks-flowing-fluids-immersion.pw
+          ls -l build/packs
+      - uses: actions/download-artifact@v4
+        with: {path: build/jars, merge-multiple: true}
+      - name: Install a virtual screen and software graphics
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth xdotool libgl1-mesa-dri libopenal1
+      - name: Drive
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+          SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
+        run: |
+          sha256sum build/jars/*.jar
+          xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
+            --work build/drive --pack ${{ matrix.pack }} --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
+            --runs "${{ matrix.runs }}" --div build/jars/div-${{ matrix.div }}.jar \
+            --base build/jars/generation-base.jar --new build/jars/generation-new.jar --extra build/packs \
+            --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
+      - name: Say what is still running
+        if: always()
+        run: pgrep -af 'java|Xvfb' || echo "no game process is left"
