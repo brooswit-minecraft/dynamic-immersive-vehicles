@@ -79,4 +79,15 @@ final class TipSafeForce {
   double towing = gravity * MARGIN * Math.min(overRear, overFront) * all / turning;
   return turning > 0 && Double.isFinite(towing) ? Math.max(alone, towing) : alone;
  }
+ /**
+  * {@link #limit} for driving up a slope. {@code pull} is what the slope takes, in newtons, from
+  * everything the wheels have to move. Holding still against that tips a vehicle no further than
+  * its brakes do when it stands there, so it isn't what the margin is for: the margin counts only
+  * for the force on top of it. On the flat, and downhill, exactly the limit it was.
+  */
+ static double onSlope(double limit, double pull) {
+  if (!(pull > 0) || !Double.isFinite(limit)) return limit;
+  double tipsAt = limit / MARGIN;
+  return limit + (1 - MARGIN) * Math.min(pull, tipsAt);
+ }
 }

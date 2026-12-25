@@ -3437,13 +3437,13 @@ public final class PhysicsBridge {
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double grade=hill.grade(bodyForward);
-   double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,
-     (mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v));
+   double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
+   double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,hillPull);
    double hillBrakeForce=HillForce.brake(groundBrakeForce,
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
    if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
-    if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,tipSafeLimit);
+    if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,TipSafeForce.onSlope(tipSafeLimit,hillPull));
     if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;

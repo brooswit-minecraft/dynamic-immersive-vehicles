@@ -69,6 +69,18 @@ class TipSafeForceTest {
   assertEquals(alone, towing(new TipSafeForce.Trailer(Double.NaN, 1, 0, 0)));
   assertEquals(alone, towing(new TipSafeForce.Trailer(1000, 100, 0, -500)));
  }
+ @Test void theMarginIsForWhatComesOnTopOfHoldingStillOnASlope() {
+  // UNU's truck with ten tonnes behind it, halfway up a 1-in-4 ramp: the slope takes 39.5 kN of
+  // the 56 kN that would tip it, and 36.4 kN rolled back down.
+  double limit = 36419, tipsAt = limit / .65, pull = 39500, onSlope = TipSafeForce.onSlope(limit, pull);
+  assertEquals(pull + .65 * (tipsAt - pull), onSlope, 1e-6);
+  assertTrue(onSlope > pull + 8000 && onSlope < tipsAt);
+  assertEquals(limit, TipSafeForce.onSlope(limit, 0), "flat");
+  assertEquals(limit, TipSafeForce.onSlope(limit, -5000), "downhill");
+  assertEquals(limit, TipSafeForce.onSlope(limit, Double.NaN));
+  assertEquals(tipsAt, TipSafeForce.onSlope(limit, 9e9), 1e-6, "never more than tips it");
+  assertEquals(Double.POSITIVE_INFINITY, TipSafeForce.onSlope(Double.POSITIVE_INFINITY, 5000));
+ }
  @Test void theHitchCarriesWhatTheTrailersWheelsDont() {
   assertEquals(2500, TipSafeForce.onHitch(10000, new double[]{-1, -1}, 3), 1e-9);
   assertEquals(2500, TipSafeForce.onHitch(10000, new double[]{.5, 1.5}, -3), 1e-9);
