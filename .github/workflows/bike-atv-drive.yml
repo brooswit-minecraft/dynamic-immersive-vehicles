@@ -55,8 +55,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, trailer: 'belroftmotors:trailer_tanker', mods: 'trin belroft', runs: 'base-1'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, trailer: 'belroftmotors:trailer_tanker', mods: 'trin belroft', runs: 'new-1,new-1@ramp'}
+          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', runs: 'iv-1,iv-1@ramp'}
+          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', runs: 'base-1,base-1@ramp'}
+          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', runs: 'new-1,new-1@ramp'}
+          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', runs: 'new-1@steep'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
