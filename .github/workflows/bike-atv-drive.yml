@@ -10,7 +10,7 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  NEW_REF: 2917768e540b57977b214478aad1b0f8f28c9fa6
+  NEW_REF: 177f18ca5bcb8c33746cb6907a418507494bef23
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -60,7 +60,8 @@ jobs:
           - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', runs: 'new-1,new-1@ramp'}
           - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', runs: 'new-1,new-1@ramp'}
           - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', runs: 'new-1,new-1@hill'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', runs: 'new-1,new-1@ramp'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', runs: 'new-1,new-1@ramp,new-1@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', runs: 'new-1,new-1@ramp'}
           - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, trailer: '', runs: 'new-1@hill'}
     steps:
       - uses: actions/checkout@v4
