@@ -193,6 +193,11 @@ def summarize(name, data):
                                    "throttle": round(max(f(i, "throttle") for i in span), 2), "grounded": [min(int(data[i]["grounded"]) for i in span), max(int(data[i]["grounded"]) for i in span)],
                                    "rpm": round(f(b, "rpm")), "gear": f(b, "gear")}
     gaps = [f(i, "gapMs") for i in range(first, end)]
+    if os.environ.get("TRY_TRAILER"):
+        span = range(first, end + 1)
+        out["trailer"] = {"coupled": [min(int(data[i]["towing"]) for i in span), max(int(data[i]["towing"]) for i in span)], "mass": f(first, "tmass"),
+                          "roll": [min(f(i, "troll") for i in span), max(f(i, "troll") for i in span), f(end, "troll")], "minUp": min(f(i, "tupY") for i in span),
+                          "nose": [min(f(i, "tnose") for i in span), max(f(i, "tnose") for i in span)], "grounded": [min(int(data[i]["tgrounded"]) for i in span), max(int(data[i]["tgrounded"]) for i in span)]}
     if STATE["scene"]:
         span = range(first, end + 1)
         far = max(span, key=lambda i: f(i, "z"))
@@ -266,7 +271,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     result["vehicle"] = vehicle
     print("RESULT " + json.dumps(result), flush=True)
     for row in data[max(0, first - 60):end:2]:
-        print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer")))
+        print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))
     require(result["vehicles"] == [1], f"{name}: vehicles in the world: {result['vehicles']}")
     shutil.rmtree(game)
     return result
@@ -282,6 +287,7 @@ def main():
     parser.add_argument("--base", type=Path)
     parser.add_argument("--new", type=Path)
     parser.add_argument("--runs", required=True)
+    parser.add_argument("--trailer", default="")
     parser.add_argument("--bootstrap", required=True, type=Path)
     parser.add_argument("--installer", required=True, type=Path)
     args = parser.parse_args()
@@ -296,6 +302,7 @@ def main():
                         args.item = args.vehicle + (found.group(1) if found else "")
         print("item", args.item, flush=True)
     os.environ.update(SICKOS_DRIVE="true", TRY_VEHICLE=f"mts:{args.pack}.{args.item}", TRY_NAME=args.vehicle)
+    os.environ["TRY_TRAILER"] = args.trailer
     STATE["pack"] = args.pack
     STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve()}
     extras = sorted(args.extra.resolve().glob("*.jar")) if args.extra else []

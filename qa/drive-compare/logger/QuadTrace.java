@@ -36,7 +36,7 @@ public final class QuadTrace {
 
     public QuadTrace() throws IOException {
         out = new PrintWriter("quad-trace.csv", "UTF-8");
-        out.println("tick,ms,gapMs,workMs,vehicles,x,y,z,noseUp,rollDeg,upY,yaw,speed,throttle,brake,parked,gear,rpm,target,force,grounded,mass,steer");
+        out.println("tick,ms,gapMs,workMs,vehicles,x,y,z,noseUp,rollDeg,upY,yaw,speed,throttle,brake,parked,gear,rpm,target,force,grounded,mass,steer,towing,tx,ty,tz,tnose,troll,tupY,tyaw,tgrounded,tmass");
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::before);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::after);
     }
@@ -53,7 +53,12 @@ public final class QuadTrace {
         tick++;
         int count = 0;
         EntityVehicleF_Physics car = null;
+        EntityVehicleF_Physics trailer = null;
         for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(server.overworld()).getEntitiesOfType(EntityVehicleF_Physics.class)) {
+            if (found.definition.motorized.isTrailer) {
+                trailer = found;
+                continue;
+            }
             count++;
             car = found;
         }
@@ -64,6 +69,21 @@ public final class QuadTrace {
         if (age == 20) {
             fit(car);
         }
+        String tow = System.getenv("TRY_TRAILER");
+        if (tow != null && !tow.isEmpty()) {
+            if (age == 50) {
+                bringTrailer(car, tow, server);
+            }
+            if (age == 60 && trailer != null) {
+                fit(trailer);
+            }
+            if (age >= 75 && age <= 200 && age % 5 == 0 && trailer != null && car.towingConnections.isEmpty()) {
+                couple(car, trailer);
+            }
+            if (age == 120 && trailer != null) {
+                describe(trailer);
+            }
+        }
         if (age == 80) {
             seat(car, server);
         }
@@ -72,14 +92,84 @@ public final class QuadTrace {
         }
         PartEngine engine = car.engines.isEmpty() ? null : car.engines.get(0);
         var o = car.orientation;
-        out.println(String.format(Locale.ROOT, "%d,%d,%.1f,%.1f,%d,%.4f,%.4f,%.4f,%.2f,%.2f,%.4f,%.1f,%.4f,%.2f,%.2f,%s,%.0f,%.0f,%.0f,%.3f,%d,%.1f,%.2f",
+        out.println(String.format(Locale.ROOT, "%d,%d,%.1f,%.1f,%d,%.4f,%.4f,%.4f,%.2f,%.2f,%.4f,%.1f,%.4f,%.2f,%.2f,%s,%.0f,%.0f,%.0f,%.3f,%d,%.1f,%.2f%s",
                 tick, (began - born) / 1000000, gap, work, count, car.position.x, car.position.y, car.position.z,
                 Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, o.m12)))), Math.toDegrees(Math.atan2(o.m10, o.m11)), o.m11,
                 Math.toDegrees(Math.atan2(o.m02, o.m22)), car.axialVelocity, car.throttleVar.currentValue, car.brakeVar.currentValue,
                 car.parkingBrakeVar.isActive, engine == null ? 0 : engine.currentGearVar.currentValue, engine == null ? 0 : engine.rpm,
                 number(engine, "engineTargetRPM"), number(engine, "engineForceValue"),
-                car.groundDeviceCollective.groundedGroundDevices.size(), car.currentMass, steer(car)));
+                car.groundDeviceCollective.groundedGroundDevices.size(), car.currentMass, steer(car), towed(car, trailer)));
         out.flush();
+    }
+
+    private static String towed(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer) {
+        if (trailer == null) {
+            return ",0,0,0,0,0,0,1,0,0,0";
+        }
+        var o = trailer.orientation;
+        return String.format(Locale.ROOT, ",%d,%.4f,%.4f,%.4f,%.2f,%.2f,%.4f,%.1f,%d,%.1f", car.towingConnections.size(), trailer.position.x, trailer.position.y, trailer.position.z,
+                Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, o.m12)))), Math.toDegrees(Math.atan2(o.m10, o.m11)), o.m11,
+                Math.toDegrees(Math.atan2(o.m02, o.m22)), trailer.groundDeviceCollective.groundedGroundDevices.size(), trailer.currentMass);
+    }
+
+    /** The hitch of the truck and the hookup of the trailer that carry the same type: {group on the truck, truck point, trailer point}. */
+    private static Object[] match(EntityVehicleF_Physics car, minecrafttransportsimulator.jsondefs.JSONVehicle trailer) {
+        for (int group = 0; group < car.definition.connectionGroups.size(); group++) {
+            for (var hitch : car.definition.connectionGroups.get(group).connections) {
+                for (var other : trailer.connectionGroups) {
+                    for (var hookup : other.connections) {
+                        if (hitch.type.equals(hookup.type) && hitch.type.startsWith("trailer")) {
+                            return new Object[] {group, hitch.pos, hookup.pos};
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void bringTrailer(EntityVehicleF_Physics car, String name, MinecraftServer server) {
+        for (AItemPack<?> item : PackParser.getAllItemsForPack(name.split(":")[0], true)) {
+            if (item instanceof minecrafttransportsimulator.items.instances.ItemVehicle vehicle && vehicle.definition.systemName.equals(name.split(":")[1])) {
+                Object[] pair = match(car, vehicle.definition);
+                if (pair == null) {
+                    say("nothing couples " + name);
+                    return;
+                }
+                var player = WrapperPlayer.getWrapperFor(server.getPlayerList().getPlayers().get(0));
+                EntityVehicleF_Physics made = new EntityVehicleF_Physics(car.world, player, vehicle, null);
+                Point3D at = ((Point3D) pair[1]).copy();
+                at.subtract((Point3D) pair[2]);
+                at.rotate(car.orientation);
+                at.add(car.position);
+                made.position.set(at);
+                made.prevPosition.set(at);
+                made.orientation.set(car.orientation);
+                made.prevOrientation.set(car.orientation);
+                car.world.spawnEntity(made);
+                made.addPartsPostAddition(player, null);
+                say("trailer " + name + " at " + at.x + " " + at.y + " " + at.z + " truck at " + car.position.x + " " + car.position.y + " " + car.position.z);
+                return;
+            }
+        }
+        say("no trailer named " + name);
+    }
+
+    private static void couple(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer) {
+        Object[] pair = match(car, trailer.definition);
+        for (Class<?> type = car.getClass(); type != null; type = type.getSuperclass()) {
+            for (var method : type.getDeclaredMethods()) {
+                if (method.getName().equals("handleConnectionRequest")) {
+                    try {
+                        method.setAccessible(true);
+                        method.invoke(car, car, pair[0]);
+                    } catch (ReflectiveOperationException | RuntimeException error) {
+                        say("coupling failed: " + error + " " + error.getCause());
+                    }
+                }
+            }
+        }
+        say("coupled: " + car.towingConnections.size());
     }
 
     private static double steer(EntityVehicleF_Physics car) {

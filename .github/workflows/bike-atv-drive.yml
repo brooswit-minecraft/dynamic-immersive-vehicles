@@ -3,7 +3,7 @@ name: Bike and ATV drive (throwaway)
 # Every game it starts runs and ends inside its job.
 on:
   push:
-    branches: [claude/bike-atv-drive]
+    branches: [claude/bike-atv-drive, claude/trailer-drive]
 permissions:
   contents: read
 concurrency:
@@ -55,19 +55,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, runs: 'new-1,new-1@ramp'}
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, runs: 'new-1@rampsteer,new-1@steep'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, runs: 'new-1,new-1@ramp,new-1@rampsteer'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, runs: 'new-1@steep,new-1@steepsteer'}
-          - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, runs: 'new-1@ramp,new-1@steep'}
-          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, runs: 'new-1,new-1@ramp,new-1@steep'}
-          - {pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'new-1,new-1@ramp,new-1@steep'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, runs: 'new-1,new-1@ramp,new-1@steep'}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'iv-1,iv-1@ramp'}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,base-1@ramp,base-1@steep'}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'new-1,new-1@ramp,new-1@steep'}
-          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, runs: 'iv-1,base-1,base-1@ramp'}
-          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, runs: 'new-1,new-1@ramp,new-1@steep'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, trailer: 'belroftmotors:trailer_tanker', mods: 'trin belroft', runs: 'base-1'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, trailer: 'belroftmotors:trailer_tanker', mods: 'trin belroft', runs: 'new-1,new-1@ramp'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -104,7 +93,7 @@ jobs:
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
         run: |
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
-            --work build/drive --pack ${{ matrix.pack }} --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
+            --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
             --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --extra build/packs \
             --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
       - name: Say what is still running
