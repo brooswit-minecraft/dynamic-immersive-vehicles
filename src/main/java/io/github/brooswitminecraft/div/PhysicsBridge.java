@@ -3453,8 +3453,11 @@ public final class PhysicsBridge {
    * landing gear: no wheel drive, no roll assistance, and nothing at all without gear on the
    * ground. Every force still has one owner.
    */
-  private boolean stepGround(EntityVehicleF_Physics v, Pose3d pose, Quaterniond q, Quaterniond inverse, Vector3d angular, Vector3d velocity, Vector3d up,
+  private boolean stepGround(EntityVehicleF_Physics v, Pose3d pose, Quaterniond q, Quaterniond inverse, Vector3d angular, Vector3d velocity, Vector3d bodyUp,
     @org.jetbrains.annotations.Nullable AircraftImpulse aircraft) {
+   // Which way the wheels push and roll. For a ground vehicle those are the body's own directions.
+   Quaterniond wheelFrame=aircraft==null?q:new Quaterniond(q).rotateX(LandingGear.lean(inverse.transform(hill.up())));
+   Vector3d up=aircraft==null?bodyUp:wheelFrame.transform(new Vector3d(0,1,0));
    var wheels=aircraft!=null?landingGear(v):groundContacts(v);
    if (aircraft!=null && wheels.isEmpty()) {
     v.groundDeviceCollective.groundedGroundDevices.removeIf(g -> g.definition==null || !Classification.isFloatDevice(g.definition.ground));
@@ -3845,7 +3848,7 @@ public final class PhysicsBridge {
         ? (gearSteerSigns!=null ? uniformSteerRadians*gearSteerSigns[wheelIdx]
           : ackermannSteerRadians!=null ? ackermannSteerRadians[wheelIdx] : uniformSteerRadians)
         : 0)+toeRadians[wheelIdx];
-    Vector3d forward=q.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
+    Vector3d forward=wheelFrame.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
     Vector3d right=new Vector3d(up).cross(forward);
     double skidSteerMultiplier=skidSteer ? 1-Math.signum(anchor.x)*(v.rudderInputVar.currentValue/EntityVehicleF_Physics.MAX_RUDDER_ANGLE) : 1;
     // MINECRAFT-508/517: tag-driven pavement/dirt/grass/gravel/ice baseline, layered with

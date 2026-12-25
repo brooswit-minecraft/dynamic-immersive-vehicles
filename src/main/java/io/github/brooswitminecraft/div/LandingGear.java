@@ -9,6 +9,26 @@ package io.github.brooswitminecraft.div;
  */
 final class LandingGear {
  private LandingGear() {}
+ /** The most a gear leg may lean over, along the aircraft, and still push straight away from the ground. */
+ static final double MAX_LEAN = Math.toRadians(35);
+
+ /**
+  * How far the gear's own upright leans from the airframe's, along the aircraft: the angle that turns
+  * the airframe's up into straight away from the ground, about the axis to its left.
+  *
+  * <p>A car sits level on its wheels, so its suspension can push along the body's own up. An
+  * aircraft doesn't: a taildragger stands with its nose well up on flat ground, and pushing along
+  * its own up there drives it backwards with g times that angle, engines off. A wheel is round, so
+  * whichever way the airframe pitches it still pushes straight away from the ground. Sideways it
+  * can't, so a bank stays the airframe's own.
+  *
+  * @param up straight away from the ground, in the aircraft's own directions
+  */
+ static double lean(org.joml.Vector3d up) {
+  double lean = Math.atan2(up.z, up.y);
+  return Double.isFinite(lean) ? Math.max(-MAX_LEAN, Math.min(MAX_LEAN, lean)) : 0;
+ }
+
  /** The collision box always keeps at least this share of the hull's own height. */
  static final double MIN_HULL_SHARE = 0.25;
 

@@ -1,4 +1,6 @@
 package io.github.brooswitminecraft.div;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -38,5 +40,31 @@ class LandingGearTest {
   assertArrayEquals(new double[] {1, 1, 1}, LandingGear.steerSigns(new double[] {3, -1, -1}, new boolean[] {true, false, false}), EPS);
   assertArrayEquals(new double[] {1, 1, -1}, LandingGear.steerSigns(new double[] {1, 1, -6}, new boolean[] {false, false, true}), EPS);
   assertEquals(0, LandingGear.steerSigns(new double[0], new boolean[0]).length);
+ }
+
+ /** Which way a gear leg pushes in the world, for an aircraft turned by {@code q} on this ground. */
+ private static Vector3d push(Quaterniond q, Vector3d groundUp) {
+  double lean = LandingGear.lean(q.conjugate(new Quaterniond()).transform(new Vector3d(groundUp)));
+  return new Quaterniond(q).rotateX(lean).transform(new Vector3d(0, 1, 0));
+ }
+
+ @Test void aParkedTaildraggerIsPushedStraightUpWhicheverWayItFaces() {
+  for (double yaw = 0; yaw < 6.2; yaw += .7) for (double nose : new double[] {-11, 0, 11, 20}) {
+   var q = new Quaterniond().rotateY(yaw).rotateX(-Math.toRadians(nose));
+   var push = push(q, new Vector3d(0, 1, 0));
+   assertEquals(1, push.y, 1e-9, "yaw " + yaw + ", nose " + nose);
+  }
+ }
+
+ @Test void onASlopeTheGearPushesAwayFromTheSlope() {
+  var up = new Vector3d(0, 1, -.2).normalize(); // rises toward +z by 1 in 5
+  var push = push(new Quaterniond().rotateX(-Math.toRadians(11)), up);
+  assertEquals(0, push.distance(up), 1e-9);
+ }
+
+ @Test void theGearDoesNotStraightenABankAndDoesNotReachUnderAnAircraftOnItsBack() {
+  var bank = new Quaterniond().rotateZ(.4);
+  assertEquals(0, push(bank, new Vector3d(0, 1, 0)).distance(bank.transform(new Vector3d(0, 1, 0))), 1e-9);
+  assertTrue(push(new Quaterniond().rotateX(Math.PI * .9), new Vector3d(0, 1, 0)).y < 0);
  }
 }
