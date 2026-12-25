@@ -428,6 +428,14 @@ def main():
             if log.is_file():
                 lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
                 print("\n".join([line for line in lines if "SICKOS DRIVE" in line][-25:] + lines[-15:]))
+            why = base / "server"
+            for report in sorted((why / "crash-reports").glob("*")) if (why / "crash-reports").is_dir() else []:
+                print("\n".join("CRASH " + line[:220] for line in report.read_text(encoding="utf-8", errors="replace").splitlines()[:60]))
+            for log in sorted((work / "logs" / name.replace("@", "-")).glob("*server*")) + [why / "logs" / "latest.log"]:
+                if log.is_file():
+                    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+                    print(f"SERVER {log.name} {len(lines)} lines")
+                    print("\n".join("SERVER " + line[:220] for line in lines[-45:]))
         print("::endgroup::", flush=True)
     for result in results:
         print("FINAL " + json.dumps(result))

@@ -3,7 +3,7 @@ name: Bike and ATV drive (throwaway)
 # Every game it starts runs and ends inside its job.
 on:
   push:
-    branches: [claude/bike-atv-drive, claude/trailer-drive, claude/pair-drive, claude/combo-drive]
+    branches: [claude/nested-wheel-check]
 permissions:
   contents: read
 concurrency:
@@ -27,26 +27,6 @@ jobs:
       - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/new.jar && sha256sum out/new.jar
       - uses: actions/upload-artifact@v4
         with: {name: new-jar, path: out/new.jar, retention-days: 2}
-  tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with: {ref: '${{ env.NEW_REF }}', persist-credentials: false}
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21'}
-      - uses: gradle/actions/setup-gradle@v4
-        with: {gradle-version: '8.8'}
-      - run: gradle --no-daemon --stacktrace clean build
-      - if: always()
-        run: |
-          python3 - <<'PY'
-          import glob, xml.etree.ElementTree as E
-          n = f = 0
-          for p in glob.glob("build/test-results/**/*.xml", recursive=True):
-              r = E.parse(p).getroot(); n += int(r.get("tests")); f += int(r.get("failures")) + int(r.get("errors"))
-          print("TESTS", n, "failed", f)
-          PY
   drive:
     needs: build
     runs-on: ubuntu-latest
@@ -55,14 +35,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', runs: 'new-1,new-1@hill'}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', runs: 'new-1,new-1@hill'}
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', runs: 'new-1,new-1@ramp'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', runs: 'new-1,new-1@ramp'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', runs: 'new-1,new-1@hill'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', runs: 'new-1,new-1@ramp,new-1@hill'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', runs: 'new-1,new-1@ramp'}
-          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, trailer: '', runs: 'new-1@hill'}
+          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, trailer: '', runs: 'new-1,base-1'}
+          - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, trailer: '', runs: 'new-1,base-1'}
+          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, trailer: '', runs: 'new-1,base-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
