@@ -1,0 +1,28 @@
+name: Bike and ATV drive (throwaway)
+# THROWAWAY, never merge. Read-only: no secrets, no release, no content pack upload.
+on:
+  push:
+    branches: [claude/bike-atv-drive]
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/sickos, ref: 227ae99c126b740064c814f7795d934d61fe51f9, path: sickos, persist-credentials: false}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - run: |
+          ls sickos/mods | tr '\n' ' '
+          python3 qa/drive-compare/fetch_pins.py sickos/mods build/packs belroft trin unu immersive official
+          ls -l build/packs
+          python3 qa/drive-compare/list_packs.py 'silver|quad|sedan|rodeo|bike|trike|atv' build/packs/*.jar
+      - name: Wheel states Immersive Vehicles keeps
+        run: |
+          cd build/packs; J=$(ls | grep -i immersive | grep -vi flowing | head -1); echo "$J"
+          P=minecrafttransportsimulator.entities
+          for c in instances.PartGroundDevice instances.APart components.AEntityE_Interactable; do echo "== $c"; javap -p -cp "$J" $P.$c | grep -iE 'isSpare|active|flat|damage|broken|boolean|canCollide|onGround'; done
