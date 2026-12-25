@@ -9,7 +9,7 @@ class AircraftThrustTest {
   double pull = AircraftThrust.propeller(80, 2000, 60, 0, AIR);
   double diameter = 80 * 0.0254, area = Math.PI * diameter * diameter / 4;
   double advance = 60 / (2000 / 60.0) / (diameter * Math.PI);
-  double expected = 60 * area * (AIR / 25 * 1.5) * Math.min(1, AircraftThrust.STALL_ADVANCE / advance) * 400;
+  double expected = 60 * area * (AIR / 25 * 1.5) * Math.min(1, AircraftThrust.STALL_ADVANCE / advance);
   assertEquals(expected, pull, 1e-6);
   assertTrue(pull > 0);
  }
@@ -41,6 +41,14 @@ class AircraftThrustTest {
   assertEquals(AIR, AircraftThrust.airDensity(100, 0));
   // A propeller only pulls because of it.
   assertEquals(0, AircraftThrust.propeller(120, 210, 7, 0, 0));
-  assertTrue(AircraftThrust.propeller(120, 210, 7, 0, AircraftThrust.airDensity(97, 384)) > 500);
+  assertTrue(AircraftThrust.propeller(120, 210, 7, 0, AircraftThrust.airDensity(97, 384)) > 1);
+ }
+
+ @Test void aPushMovesTheAircraftAsFastAsIvWould() {
+  // IV: motion grows by force / mass each tick, and the aircraft moves by motion times its factor.
+  double force = 12, mass = 820, factor = 0.35;
+  double blocksPerTickSquared = force / mass * factor;
+  assertEquals(blocksPerTickSquared * 20 * 20, AircraftThrust.newtons(force, factor) / mass, 1e-12);
+  assertEquals(0, AircraftThrust.newtons(Double.NaN, factor));
  }
 }

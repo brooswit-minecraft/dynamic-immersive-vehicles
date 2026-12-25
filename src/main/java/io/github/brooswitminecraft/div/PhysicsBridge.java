@@ -4836,6 +4836,7 @@ public final class PhysicsBridge {
      push=AircraftThrust.jet(engine.rpm,values.div$maxSafeRpm().currentValue,values.div$fuelConsumption().currentValue,
        values.div$bypassRatio().currentValue,values.div$jetPowerFactor().currentValue,v.reverseThrustVar.isActive,axialSpeed,v.airDensity);
     } else continue;
+    push=AircraftThrust.newtons(push,v.speedFactor);
     force.fma(push,axis);
     var place=PartPlace.onVehicle(part);
     yaw+=push*((place.z-center.z)*axis.x-(place.x-center.x)*axis.z);

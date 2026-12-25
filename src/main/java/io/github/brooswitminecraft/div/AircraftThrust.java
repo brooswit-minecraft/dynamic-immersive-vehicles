@@ -1,12 +1,12 @@
 package io.github.brooswitminecraft.div;
 
 /**
- * What one installed propeller or jet engine really pushes with, in newtons, from its own size,
- * speed and pitch - the same formulas IV's own {@code PartPropeller.addToForceOutput} and
+ * What one installed propeller or jet engine really pushes with, from its own size, speed and
+ * pitch - the same formulas IV's own {@code PartPropeller.addToForceOutput} and
  * {@code PartEngine.addToForceOutput} use, on plain numbers so they can be tested without a game.
  *
- * <p>IV's vehicle force is mass times blocks per tick squared; {@link #NEWTONS_PER_IV_FORCE}
- * turns it into mass times metres per second squared. The one deliberate difference from calling
+ * <p>Those give IV's own unit of force, and {@link #newtons} turns it into what the same push does
+ * to the vehicle in the world. The one deliberate difference from calling
  * IV's own methods is the airspeed: those read the vehicle's own {@code motion}, which DIV writes
  * back divided by IV's speed factor, so a DIV-driven aircraft would look about three times as
  * fast to its own propeller as it is and run out of thrust far too early. The caller passes the
@@ -15,13 +15,24 @@ package io.github.brooswitminecraft.div;
 final class AircraftThrust {
  private AircraftThrust() {}
  /** (20 ticks per second) squared. */
- static final double NEWTONS_PER_IV_FORCE = 400.0;
+ private static final double TICKS_SQUARED = 400.0;
  private static final double METERS_PER_INCH = 0.0254;
  /** Tangent of the blade angle past which IV lets a propeller stall: about 25 degrees. */
  static final double STALL_ADVANCE = 0.4663;
 
  /**
-  * Thrust along the propeller's own axis (negative when it brakes or pushes backward).
+  * A force in IV's unit as newtons. IV divides it by the vehicle's mass and adds that to
+  * {@code motion}, in blocks per tick, but then moves the vehicle by {@code motion} times its speed
+  * factor only. Leaving that factor out makes everything pull about three times too hard.
+  *
+  * @param speedFactor IV's {@code speedFactor} of this vehicle
+  */
+ static double newtons(double ivForce, double speedFactor) {
+  return finite(ivForce * TICKS_SQUARED * speedFactor);
+ }
+
+ /**
+  * Thrust along the propeller's own axis, in IV's unit of force (negative when it brakes or pushes backward).
   *
   * @param diameterInches {@code propeller.diameter}
   * @param rpm the propeller's current speed
@@ -37,11 +48,11 @@ final class AircraftThrust {
   double thrust = slip * Math.PI * diameter * diameter / 4 * (airDensity / 25 * 1.5);
   double advance = Math.abs(slip / (rpm / 60) / (diameter * Math.PI));
   if (advance > STALL_ADVANCE) thrust *= STALL_ADVANCE / advance;
-  return finite(thrust * NEWTONS_PER_IV_FORCE);
+  return finite(thrust);
  }
 
  /**
-  * Thrust of a running jet or turbofan along the engine's own axis; the caller checks that the
+  * Thrust of a running jet or turbofan along the engine's own axis, in IV's unit of force; the caller checks that the
   * engine runs and has a jet power factor.
   *
   * @param axialSpeed the aircraft's real speed along the engine axis, in m/s
@@ -54,7 +65,7 @@ final class AircraftThrust {
   // IV compares blocks per tick here, so the airspeed goes back to that unit.
   double fan = 10 * airDensity * speedFactor * ((6.35 * rpm / 60 / 20 - axialSpeed / 20) / 200) * bypassRatio;
   double thrust = (core + fan) * jetPowerFactor;
-  return finite((reversed ? -thrust : thrust) * NEWTONS_PER_IV_FORCE);
+  return finite(reversed ? -thrust : thrust);
  }
 
  /**
