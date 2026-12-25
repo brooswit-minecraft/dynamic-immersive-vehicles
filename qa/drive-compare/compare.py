@@ -23,7 +23,7 @@ SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
 RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
-        "new-1": ("new", None), "new-2": ("new", None), "new-bare": ("new", "bare")}
+        "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-bare": ("new", "bare")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "rampsteer": (100, (4, 8, 12, 16), True),
           "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
@@ -132,9 +132,27 @@ def drive_step(server, words):
     hold(["s"], 9, lambda now: now <= STOPPED)
     hold(["s"], 3)  # keeps holding: Immersive Vehicles may go into reverse
     hold(["s", "a"], 2)
+    if os.environ.get("TRY_TRAILER"):
+        apart(server, hold)
     time.sleep(2)
     print("      keys:", ", ".join(said), flush=True)
     client.DROVE.append(1)
+
+
+def apart(server, hold):
+    """Fold truck and trailer up in reverse, straighten, let go of the trailer, stand, drive off and back into it."""
+    hold(["s", "a"], 7)  # jackknife
+    hold(["w"], 9, lambda now: now >= TARGET, least=3)
+    hold(["w"], 2)
+    hold(["s"], 9, lambda now: now <= STOPPED)
+    hold([], 2)
+    (STATE["csv"].parent / "qa-uncouple").write_text("now", encoding="utf-8")
+    hold([], 4)  # let go: does either body jump?
+    hold(["w"], 5, lambda now: now >= TARGET, least=2)
+    hold(["s"], 9, lambda now: now <= STOPPED)
+    hold([], 1)
+    hold(["s"], 9)  # back into the trailer, which now has to be solid again
+    hold([], 2)
 
 
 def ramp_script(said):
@@ -178,13 +196,6 @@ def ramp_script(said):
                 key("keyup", each)
         said.append(f"{name} {time.monotonic() - began:.1f}s parked={rows()[-1]['parked']}")
         STATE["marks"].append((name, int(rows()[-1]["tick"])))
-    def unpark():  # N is Immersive Vehicles' own key for the parking brake, a toggle
-        for turn in range(8):
-            if rows()[-1]["parked"] not in ("1", "true"):
-                break
-            press("unpark", ["n"], lambda data: data[-1]["parked"] not in ("1", "true"), .35)
-            time.sleep(.5)
-        require(rows()[-1]["parked"] not in ("1", "true"), "the parking brake never came off")
     never = lambda z: False
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
@@ -192,12 +203,9 @@ def ramp_script(said):
     if steer == "hill":  # stop on the slope, stand there, start again, then back down it
         cruise("up to the middle", None, lambda z: z > FOOT + 7, 12)
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
-        press("park", ["Shift_R", "s"], lambda data: data[-1]["parked"] in ("1", "true"), 1.5)
-        press("stand", [], lambda data: False, 6)
-        unpark()
+        press("stand", [], lambda data: False, 6)  # with no key Immersive Vehicles brakes a standing vehicle by itself
         cruise("start again", None, lambda z: z > crest + 9, 15)
         press("brake on top", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
-        unpark()
         cruise("back down", None, lambda z: False, 1, go="s")
         cruise("back down", None, lambda z: z < FOOT + 5, 20, top=.15, go="s")
         press("brake backing down", ["w"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
@@ -246,6 +254,19 @@ def summarize(name, data):
         out["trailer"] = {"coupled": [min(int(data[i]["towing"]) for i in span), max(int(data[i]["towing"]) for i in span)], "mass": f(first, "tmass"),
                           "roll": [min(f(i, "troll") for i in span), max(f(i, "troll") for i in span), f(end, "troll")], "minUp": min(f(i, "tupY") for i in span),
                           "nose": [min(f(i, "tnose") for i in span), max(f(i, "tnose") for i in span)], "grounded": [min(int(data[i]["tgrounded"]) for i in span), max(int(data[i]["tgrounded"]) for i in span)]}
+        loose = [i for i in span if int(data[i]["towing"]) == 0]
+        if loose:
+            gap = lambda i: ((f(i, "x") - f(i, "tx")) ** 2 + (f(i, "z") - f(i, "tz")) ** 2) ** .5
+            step = lambda k, i: ((f(i, k + "x") - f(i - 1, k + "x")) ** 2 + (f(i, k + "y") - f(i - 1, k + "y")) ** 2 + (f(i, k + "z") - f(i - 1, k + "z")) ** 2) ** .5
+            soon = [i for i in loose if i < loose[0] + 80]
+            far = max(loose, key=gap)
+            out["uncoupled"] = {"ticks": len(loose), "gap at": round(gap(loose[0]), 2), "fastest truck step, 4 s after": round(max(step("", i) for i in soon), 3), "fastest trailer step, 4 s after": round(max(step("t", i) for i in soon), 3),
+                                "farthest gap": round(gap(far), 2), "closest gap after": round(min(gap(i) for i in loose if i >= far), 2),
+                                "trailer pushed": round(((f(far, "tx") - f(end, "tx")) ** 2 + (f(far, "tz") - f(end, "tz")) ** 2) ** .5, 2), "trailer roll": [min(f(i, "troll") for i in loose), max(f(i, "troll") for i in loose)], "truck roll": [min(f(i, "rollDeg") for i in loose), max(f(i, "rollDeg") for i in loose)]}
+        angle = lambda i: abs((f(i, "yaw") - f(i, "tyaw") + 540) % 360 - 180)
+        joined = [i for i in span if int(data[i]["towing"]) > 0]
+        if joined:
+            out["trailer"]["sharpest angle while coupled"] = round(max(map(angle, joined)), 1)
     if STATE["scene"]:
         span = range(first, end + 1)
         far = max(span, key=lambda i: f(i, "z"))
@@ -321,7 +342,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
-    for made in ("air-go", "air-phases.txt"):
+    for made in ("air-go", "air-phases.txt", "qa-uncouple"):
         (root / made).unlink(missing_ok=True)
     client.DROVE.clear()
     slow = None
@@ -391,6 +412,7 @@ def main():
     parser.add_argument("--extra", type=Path)
     parser.add_argument("--base", type=Path)
     parser.add_argument("--new", type=Path)
+    parser.add_argument("--hold", type=Path)
     parser.add_argument("--runs", required=True)
     parser.add_argument("--trailer", default="")
     parser.add_argument("--air", action="store_true")
@@ -402,7 +424,7 @@ def main():
     os.environ["TRY_AIR"] = "1" if args.air else "0"
     STATE["air"] = args.air
     STATE["pack"] = args.pack
-    STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve()}
+    STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve(), "hold": args.hold and args.hold.resolve()}
     extras = sorted(args.extra.resolve().glob("*.jar")) if args.extra else []
     roster, work = sickos_pack.load_roster(), args.work.resolve()
     base, neoforge = work / "base", roster["pack"]["versions"]["neoforge"]

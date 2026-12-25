@@ -3,14 +3,16 @@ name: Bike and ATV drive (throwaway)
 # Every game it starts runs and ends inside its job.
 on:
   push:
-    branches: [claude/groups-drive]
+    branches: [claude/stack-drive]
 permissions:
   contents: read
 concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  NEW_REF: 4cf41f2d85a6c2b5d08d1f1d310db8e8057e0ca1
+  # #80, #77, #78, #79 and #81 together; HOLD_REF adds only the slope creep fix
+  NEW_REF: 6f117bbba63c245f37df26c7de73e956cfd5fdbe
+  HOLD_REF: c0c94eef11a9f512057fd18c0183996a5eace23c
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,8 +27,11 @@ jobs:
         with: {gradle-version: '8.8'}
       - run: gradle --no-daemon jar -x test && ls -l build/libs
       - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/new.jar && sha256sum out/new.jar
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.HOLD_REF }}', path: hold, persist-credentials: false}
+      - run: cd hold && git rev-parse HEAD && gradle --no-daemon jar -x test && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" ../out/hold.jar && sha256sum ../out/*.jar
       - uses: actions/upload-artifact@v4
-        with: {name: new-jar, path: out/new.jar, retention-days: 2}
+        with: {name: new-jar, path: out, retention-days: 2}
   drive:
     needs: build
     runs-on: ubuntu-latest
@@ -35,8 +40,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', runs: 'new-1,pack-1'}
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', runs: 'new-1,pack-1'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', runs: 'new-1,new-1@hill,new-1@ramp,hold-1@hill'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', runs: 'new-1,new-1@hill,hold-1@hill'}
+          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', air: '', runs: 'new-1,new-1@hill,hold-1@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', air: '', runs: 'new-1,new-1@ramp,new-1@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', air: '', runs: 'new-1,new-1@ramp,new-1@hill'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -74,7 +84,7 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
-            --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --extra build/packs \
+            --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --hold build/new/hold.jar --extra build/packs \
             ${{ matrix.air }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
       - name: Say what is still running
         if: always()

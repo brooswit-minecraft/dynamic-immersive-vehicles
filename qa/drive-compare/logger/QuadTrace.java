@@ -43,6 +43,7 @@ public final class QuadTrace {
 
     private final boolean air = "1".equals(System.getenv("TRY_AIR"));
     private int flying = -1;
+    private boolean apart;
 
     private static void phase(String name, int tick) {
         try (var file = new java.io.FileWriter("air-phases.txt", true)) {
@@ -75,7 +76,7 @@ public final class QuadTrace {
         if (flying >= 0) {
             flying++;
             craft.parkingBrakeVar.setTo(0, false);
-            craft.throttleVar.setTo(flying <= 220 ? .4 : 0, false);
+            craft.throttleVar.setTo(flying <= 220 && !String.valueOf(System.getenv("TRY_NAME")).startsWith("bell") ? .4 : 0, false);
             craft.brakeVar.setTo(flying > 220 ? 1 : 0, false);
             craft.rudderInputVar.setTo(flying > 120 && flying <= 180 ? 20 : 0, false);
             craft.elevatorInputVar.setTo(0, false);
@@ -129,8 +130,16 @@ public final class QuadTrace {
             if (age >= 55 && age <= 70 && age % 5 == 0 && trailer != null) {
                 fit(trailer);
             }
-            if (age >= 75 && age <= 200 && age % 5 == 0 && trailer != null && car.towingConnections.isEmpty()) {
+            if (age > 50 && age <= 200 && trailer != null && car.towingConnections.isEmpty()) {
                 couple(car, trailer);
+            }
+            if (!apart && new java.io.File("qa-uncouple").exists()) {
+                apart = true;
+                int held = car.towingConnections.size();
+                if (held > 0) {
+                    car.disconnectTrailer(0);
+                }
+                say("uncoupled at tick " + tick + ": " + held + " before, " + car.towingConnections.size() + " after");
             }
             if (age == 120 && trailer != null) {
                 describe(trailer);
@@ -180,8 +189,8 @@ public final class QuadTrace {
         return null;
     }
 
-    private static void bringTrailer(EntityVehicleF_Physics car, String name, MinecraftServer server) {
-        for (AItemPack<?> item : PackParser.getAllItemsForPack(name.split(":")[0], true)) {
+    private void bringTrailer(EntityVehicleF_Physics car, String name, MinecraftServer server) {
+        for (AItemPack<?> item : items(name.split(":")[0])) {
             if (item instanceof minecrafttransportsimulator.items.instances.ItemVehicle vehicle && vehicle.definition.systemName.equals(name.split(":")[1])) {
                 Object[] pair = match(car, vehicle.definition);
                 if (pair == null) {
@@ -200,6 +209,7 @@ public final class QuadTrace {
                 made.prevOrientation.set(car.orientation);
                 car.world.spawnEntity(made);
                 made.addPartsPostAddition(player, null);
+                couple(car, made);
                 say("trailer " + name + " at " + at.x + " " + at.y + " " + at.z + " truck at " + car.position.x + " " + car.position.y + " " + car.position.z);
                 return;
             }
@@ -207,7 +217,7 @@ public final class QuadTrace {
         say("no trailer named " + name);
     }
 
-    private static void couple(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer) {
+    private void couple(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer) {
         Object[] pair = match(car, trailer.definition);
         for (Class<?> type = car.getClass(); type != null; type = type.getSuperclass()) {
             for (var method : type.getDeclaredMethods()) {
@@ -221,7 +231,9 @@ public final class QuadTrace {
                 }
             }
         }
-        say("coupled: " + car.towingConnections.size());
+        if (!car.towingConnections.isEmpty() || age % 25 == 0) {
+            say("coupled: " + car.towingConnections.size() + " at age " + age);
+        }
     }
 
     private static double steer(EntityVehicleF_Physics car) {
@@ -261,7 +273,7 @@ public final class QuadTrace {
             String name = place.defaultPart;
             boolean done = false;
             if (name != null && name.contains(":")) {
-                for (AItemPack<?> item : PackParser.getAllItemsForPack(name.split(":")[0], true)) {
+                for (AItemPack<?> item : items(name.split(":")[0])) {
                     if (!done && item instanceof AItemPart part && part.definition.systemName.equals(name.split(":")[1]) && part.isPartValidForPackDef(place, host.subDefinition, false)) {
                         done = host.addPartFromStack(part.getNewStack(null), null, slot, false, false) != null;
                     }
@@ -273,11 +285,7 @@ public final class QuadTrace {
             }
             AItemPart best = null; // sold without wheels or seats: the first medium wheel, or else the first part that fits
             for (String pack : List.of(own, "unuparts", "mtsofficialpack")) {
-                var items = PackParser.getAllItemsForPack(pack, true);
-                if (items == null) {
-                    continue;
-                }
-                for (AItemPack<?> item : items) {
+                for (AItemPack<?> item : items(pack)) {
                     if (item instanceof AItemPart part && part.isPartValidForPackDef(place, host.subDefinition, true)
                             && (best == null || part.definition.systemName.contains("wheelmedium") && !best.definition.systemName.contains("wheelmedium"))) {
                         best = part;
@@ -289,6 +297,19 @@ public final class QuadTrace {
             }
             boolean fits = best != null && host.addPartFromStack(best.getNewStack(null), null, slot, false, false) != null;
             say("no default for slot " + slot + " " + place.types + " of " + host.definition.systemName + ", chose " + (best == null ? "nothing" : best.definition.systemName) + ": " + fits);
+        }
+    }
+
+    /** A pack that isn't installed has no items; Immersive Vehicles throws for it. */
+    private static List<AItemPack<?>> items(String pack) {
+        try {
+            List<AItemPack<?>> found = new java.util.ArrayList<>();
+            for (var item : PackParser.getAllItemsForPack(pack, true)) {
+                found.add(item);
+            }
+            return found;
+        } catch (NullPointerException absent) {
+            return List.of();
         }
     }
 
