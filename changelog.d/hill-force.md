@@ -1,0 +1,7 @@
+release: with-next
+gameplay: untested
+
+### Heavy trucks on hills
+
+- A heavy truck no longer stops halfway up a 1-in-4 ramp and rolls back: uphill its engine now also carries the truck's own weight, and that of a trailer it tows. Its brakes hold it on the slope.
+- Nothing changes on the flat, or for a vehicle under about 2 tonnes. Your own `driveForce` and `brakeForce` values still count exactly as written.
