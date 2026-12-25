@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: {ref: 2917768e540b57977b214478aad1b0f8f28c9fa6, persist-credentials: false}
+        with: {ref: 177f18ca5bcb8c33746cb6907a418507494bef23, persist-credentials: false}
       - run: git rev-parse HEAD
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
