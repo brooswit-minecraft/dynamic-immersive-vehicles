@@ -2843,9 +2843,10 @@ public final class PhysicsBridge {
      || tuning.chassisEndTaperRearRise!=null || tuning.chassisEndTaperUndersideRaise!=null;
   }
   /** What the derived ends take from one wheel: which one (a wheel moved to another slot is a new
-   * part) and how tall its tire is, in steps too coarse to follow an animation. Where it is comes
-   * from its slot, at rest, so a suspension that moves the wheel changes nothing here. */
-  private record TaperWheel(java.util.UUID part, long height) {}
+   * part), how tall its tire is, in steps too coarse to follow an animation, and where it belongs.
+   * That is its place at rest, so a suspension that moves the wheel changes nothing here, but
+   * another offset or scale of anything it sits on does. */
+  private record TaperWheel(java.util.UUID part, long height, Vector3d atRest) {}
   private static final double TAPER_HEIGHT_STEP=.05;
   /** {@link ChassisEndTaper#derive} from the hull this body is built around and the wheels it has
    * now. Null for anything that rolls on something other than wheels: a track or skid reaches far
@@ -2862,7 +2863,7 @@ public final class PhysicsBridge {
    return ChassisEndTaper.derive(center.z-half.z,center.z+half.z,center.y-half.y,twoBody?half.y:2*half.y,z,bottom,radius);
   }
   private static List<TaperWheel> taperWheels(EntityVehicleF_Physics v) {
-   return installedGroundParts(v).stream().map(g -> new TaperWheel(g.uniqueUUID, Math.round(g.getHeight()/TAPER_HEIGHT_STEP))).toList();
+   return installedGroundParts(v).stream().map(g -> new TaperWheel(g.uniqueUUID, Math.round(g.getHeight()/TAPER_HEIGHT_STEP), PartPlace.atRest(g))).toList();
   }
   /** The taper split for this vehicle's target box, or null (plain box) when it is off, the
    * vehicle is not a plain ground vehicle right now, or the entry does not fit this box. */
