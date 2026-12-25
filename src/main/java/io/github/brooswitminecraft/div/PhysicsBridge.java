@@ -1244,6 +1244,14 @@ public final class PhysicsBridge {
   }
   return thrust;
  }
+ /** The mass, in kg, that hangs on {@code v} through joints: each trailer, and what that one tows. */
+ private static double jointedTowedMass(EntityVehicleF_Physics v) {
+  double mass = 0;
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed)
+    mass += towed.mass + jointedTowedMass(connection.towedVehicle);
+  return mass;
+ }
  /**
   * Whether one towing connection's towed-vehicle contribution belongs in
   * {@code unjointedTowingThrust}'s sum - the exact per-connection decision that sum applies,
@@ -3330,6 +3338,12 @@ public final class PhysicsBridge {
    return support;
   }
   private String loggedRollSupport;
+  /** Which way the engine turns the wheels: 1, -1 in reverse, 0 in neutral or without an engine. */
+  private static double selectedGearSign(EntityVehicleF_Physics v) {
+   double sign=0;
+   for (var part : v.allParts) if (part instanceof PartEngine engine && engine.running) sign=Math.signum(engine.currentGearVar.currentValue);
+   return sign;
+  }
   private static boolean occupied(EntityVehicleF_Physics v) {
    for (var part : v.allParts) if (part instanceof PartSeat seat && seat.rider != null) return true;
    return false;
@@ -3354,10 +3368,14 @@ public final class PhysicsBridge {
    // different tire or another dimension's gravity counts at once.
    double tipSafeLimit=tipSafeLimit(v,wheels,wheelPlaces,gravity);
    double groundDriveForce=tuning.driveForce, groundBrakeForce=tuning.brakeForce;
-   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce)) {
+   // A slope pulls on a heavy vehicle, and on what it tows, harder than those defaults can.
+   double rise=q.transform(new Vector3d(0,0,1)).y, weight=mass*gravity;
+   double hillDriveForce=HillForce.drive(groundDriveForce,weight+jointedTowedMass(v)*gravity,rise*selectedGearSign(v));
+   double hillBrakeForce=HillForce.brake(groundBrakeForce,weight,rise);
+   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
-    groundDriveForce=groundForce(configured != null ? configured.driveForce : null,groundDriveForce,tipSafeLimit);
-    groundBrakeForce=groundForce(configured != null ? configured.brakeForce : null,groundBrakeForce,tipSafeLimit);
+    if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,tipSafeLimit);
+    if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;
    for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
