@@ -279,6 +279,7 @@ public final class QuadTrace {
                 }
                 for (AItemPack<?> item : items) {
                     if (item instanceof AItemPart part && part.isPartValidForPackDef(place, host.subDefinition, true)
+                            && (part.definition.ground == null || !part.definition.ground.canFloat) // stands on land here, so no floats
                             && (best == null || part.definition.systemName.contains("wheelmedium") && !best.definition.systemName.contains("wheelmedium"))) {
                         best = part;
                     }

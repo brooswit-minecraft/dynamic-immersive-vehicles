@@ -10,7 +10,7 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  NEW_REF: 1db2ab6945c875f01296c46999d41bc6e27ed878
+  NEW_REF: 79217a8664ad9d47da3a0ca1e9cfcf2b8a0bf38d
 jobs:
   build:
     runs-on: ubuntu-latest
