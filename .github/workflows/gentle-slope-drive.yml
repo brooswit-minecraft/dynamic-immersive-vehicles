@@ -6,63 +6,19 @@ on:
     branches: [claude/gentle-slope-drive]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: gentle-slope-drive-${{ github.sha }}
   cancel-in-progress: false
 jobs:
-  div:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        include:
-          - {name: taper, ref: f298583}
-          - {name: main, ref: 0ebaed5}
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0, persist-credentials: false}
-      - run: git checkout -q ${{ matrix.ref }} && git rev-parse HEAD
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21'}
-      - uses: gradle/actions/setup-gradle@v4
-        with: {gradle-version: '8.8'}
-      - run: gradle --no-daemon jar -x test && ls -l build/libs
-      - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/div-${{ matrix.name }}.jar && sha256sum out/*.jar
-      - uses: actions/upload-artifact@v4
-        with: {name: 'div-${{ matrix.name }}', path: out, retention-days: 2}
-  generation:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        include:
-          - {name: base, ref: 8fc772825d5cfd0a440c2eb27ca6f83d6f03253a}
-          - {name: new, ref: claude/long-gentle-slopes}
-    steps:
-      - uses: actions/checkout@v4
-        with: {repository: brooswit-minecraft/layered-block-generation, ref: '${{ matrix.ref }}', persist-credentials: false}
-      - run: git rev-parse HEAD
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21'}
-      - run: ./gradlew jar --no-daemon && ls -l build/libs
-      - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/generation-${{ matrix.name }}.jar && sha256sum out/*.jar
-      - uses: actions/upload-artifact@v4
-        with: {name: 'generation-${{ matrix.name }}', path: out, retention-days: 2}
   drive:
-    needs: [div, generation]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {div: taper, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1,base-2,new-2'}
-          - {div: taper, pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, runs: 'base-1,new-1,base-2,new-2'}
-          - {div: taper, pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, runs: 'base-1,new-1,base-2,new-2'}
-          - {div: taper, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1,base-2,new-2'}
-          - {div: taper, pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, runs: 'base-1,new-1,base-2,new-2'}
-          - {div: main, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1'}
-          - {div: main, pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, runs: 'base-1,new-1'}
+          - {div: taper, pack: mtsofficialpack, vehicle: fordmustang69, item: fordmustang69_red, mods: none, runs: 'base-1,new-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -89,7 +45,7 @@ jobs:
           python3 qa/drive-compare/fetch_pins.py newest/mods build/packs layered-blocks.pw layered-block-vanilla-immersion.pw layered-blocks-flowing-fluids-immersion.pw
           ls -l build/packs
       - uses: actions/download-artifact@v4
-        with: {path: build/jars, merge-multiple: true}
+        with: {path: build/jars, merge-multiple: true, run-id: 51816421144, github-token: '${{ github.token }}'}
       - name: Install a virtual screen and software graphics
         run: |
           sudo apt-get update -qq

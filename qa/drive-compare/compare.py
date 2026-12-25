@@ -283,7 +283,18 @@ def main():
         shutil.copytree(base / "config", root / "config")
         make_datapack(root)
         shutil.copy(STATE["jars"][kind], root / "mods" / "smoothslopes-test.jar")
-        world.boot(root, f"make-ground-{kind}", work / "logs", make_ground)
+        try:
+            world.boot(root, f"make-ground-{kind}", work / "logs", make_ground)
+        except SuiteError:
+            for log in [*(work / "logs").rglob("*.log"), *(root / "crash-reports").glob("*"), root / "logs" / "latest.log"]:
+                if log.is_file():
+                    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+                    bad = [i for i, line in enumerate(lines) if "Exception" in line or "ERROR" in line or "FATAL" in line]
+                    print(f"--- {log} ({len(lines)} lines)")
+                    for i in bad[:12]:
+                        print("\n".join(line[:400] for line in lines[i:i + 6]))
+                    print("\n".join(line[:400] for line in lines[-40:]), flush=True)
+            raise
         for folder in ("world", "config", "mods"):
             shutil.copytree(root / folder, base / f"kept-{kind}" / folder)
     world.install(base / "client", args.bootstrap.resolve(), args.installer.resolve(), "client")
