@@ -148,6 +148,14 @@ final class DriveProbe {
                         }
                     }
                 }
+                double gear = vehicle.engines.isEmpty() ? 0 : vehicle.engines.get(0).currentGearVar.currentValue;
+                last.add(String.format(Locale.ROOT, "%.3f", vehicle.axialVelocity));
+                if (last.size() > 5) last.poll();
+                if (gear != lastGear) { // What the client read just before every change of gear.
+                    shifts.add(String.format(Locale.ROOT, "%d:%.0f>%.0f t%.0f b%.0f %s", age, lastGear, gear, vehicle.throttleVar.currentValue, vehicle.brakeVar.currentValue, String.join("/", last)));
+                    seen.put("clientShifts", shifts);
+                    lastGear = gear;
+                }
                 if (age % 10 == 0) {
                     say(String.format(Locale.ROOT, "t=%d moved=%.2f %s", age, away, state()));
                 }
@@ -212,6 +220,10 @@ final class DriveProbe {
         }
         return true;
     }
+
+    private final java.util.ArrayDeque<String> last = new java.util.ArrayDeque<>();
+    private final java.util.List<String> shifts = new java.util.ArrayList<>();
+    private double lastGear;
 
     private static void say(String text) {
         System.out.println("SICKOS DRIVE " + text);
