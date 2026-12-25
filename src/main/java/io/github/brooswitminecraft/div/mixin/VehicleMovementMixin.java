@@ -1,5 +1,6 @@
 package io.github.brooswitminecraft.div.mixin;
 import io.github.brooswitminecraft.div.BodyTiltSuppression;
+import io.github.brooswitminecraft.div.MovedByRebuild;
 import io.github.brooswitminecraft.div.PhysicsBridge;
 import io.github.brooswitminecraft.div.StreamedMotion;
 import io.github.brooswitminecraft.div.VehicleMotionDiagnostics;
@@ -13,13 +14,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets="minecrafttransportsimulator.entities.instances.AEntityVehicleD_Moving", remap=false)
-public abstract class VehicleMovementMixin {
+public abstract class VehicleMovementMixin implements MovedByRebuild {
  @Shadow @Final private Point3D motionApplied;
  @Shadow @Final private Point3D serverDeltaM;
  @Shadow @Final private Point3D serverDeltaR;
  @Shadow @Final private Point3D clientDeltaM;
  @Shadow @Final private Point3D clientDeltaR;
  @Unique private final StreamedMotion div$streamed = new StreamedMotion();
+ /** Movement of this tick that a rebuilt physics body already made, not yet sent to clients. */
+ @Unique private final Point3D div$rebuildMotion = new Point3D();
+ @Override public void div$movedByRebuild(double x, double y, double z) { div$rebuildMotion.add(x, y, z); }
  @Inject(method="performGroundOperations", at=@At("HEAD"), cancellable=true)
  private void div$ground(CallbackInfo ci) {
   if (PhysicsBridge.active((EntityVehicleF_Physics)(Object)this)) ci.cancel();
@@ -33,6 +37,7 @@ public abstract class VehicleMovementMixin {
   if (vehicle.world.isClient()) BodyTiltSuppression.recordClientOwnership(vehicle, divActive);
   if (!divActive) {
    div$streamed.forget();
+   div$rebuildMotion.set(0, 0, 0);
    return;
   }
   if (vehicle.world.isClient()) {
@@ -58,7 +63,8 @@ public abstract class VehicleMovementMixin {
   } else {
    Point3D before = vehicle.position.copy();
    PhysicsBridge.step(vehicle);
-   motionApplied.set(vehicle.position).subtract(before);
+   motionApplied.set(vehicle.position).subtract(before).add(div$rebuildMotion);
+   div$rebuildMotion.set(0, 0, 0);
    vehicle.addToServerDeltas(null, null, 0);
    if (VehicleMotionDiagnostics.ENABLED) {
     VehicleMotionDiagnostics.logServerMove(vehicle.uniqueUUID, before, vehicle.position, motionApplied);
