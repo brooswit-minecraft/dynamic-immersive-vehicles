@@ -19,11 +19,23 @@ jobs:
           J=$(ls build/packs/Immersive*.jar)
           M=minecrafttransportsimulator
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | cut -c1-170 | head -${3:-60} | sed "s/^/${2} /"; }
-          javap -p -cp "$J" $M.items.instances.ItemVehicle $M.items.components.AItemSubTyped $M.items.components.AItemPack mcinterface1211.WrapperWorld mcinterface1211.WrapperEntity $M.baseclasses.ComputedVariable $M.entities.instances.PartEngine $M.entities.instances.PartSeat $M.packloading.PackParser $M.entities.instances.EntityFluidTank | sed "s/$M\.//g" | cut -c1-210 | sed 's/^/SIG /'
-          show $M.items.instances.ItemVehicle onBlockClicked 90
-          show $M.items.components.AItemEntityProvider onBlockClicked 90
-          show $M.entities.instances.PartEngine autoStartEngine 60
-          show $M.entities.instances.PartEngine startEngine 60
-          show $M.entities.instances.PartSeat setRider 70
-          javap -p -cp "$J" $M.entities.instances.EntityVehicleF_Physics $M.entities.components.AEntityF_Multipart | grep -E 'Var;|EntityVehicleF_Physics\(|addPart|removePart' | sed "s/$M\.//g" | cut -c1-210 | sed 's/^/SIG /'
-          javap -p -c -cp "$J" $M.entities.instances.EntityVehicleF_Physics | sed "s/$M\.//g" | grep -nE 'controllerCount|parkingBrakeVar|isPlayer|rudderInputVar' | head -40 | cut -c1-150 | sed 's/^/USE /'
+          javap -p -cp "$J" $M.entities.components.AEntityG_Towable $M.entities.components.AEntityG_Towable\$TowingConnection | sed "s/$M\.//g" | cut -c1-260
+          show $M.entities.components.AEntityG_Towable connectAsTowed 80
+          show $M.entities.components.AEntityG_Towable connectTrailer 80
+          show $M.entities.components.AEntityG_Towable checkForTrailerConnection 200
+          show $M.entities.components.AEntityG_Towable getMatchingConnection 120
+          python3 - <<'P'
+          import json,zipfile,glob,re
+          for j in sorted(glob.glob('build/packs/*.jar')):
+              z=zipfile.ZipFile(j)
+              for n in z.namelist():
+                  if not re.search(r'jsondefs/.*vehicles?/.*\.json$',n): continue
+                  try: d=json.loads(re.sub(r',(\s*[}\]])',r'\1',z.read(n).decode('utf-8-sig')))
+                  except Exception as e: continue
+                  g=d.get('connectionGroups') or []
+                  t=[]
+                  for i,x in enumerate(g):
+                      for c in x.get('connections') or []:
+                          t.append((i,'hookup' if x.get('isHookup') else '','hitch' if x.get('isHitch') else '',c.get('type'),c.get('pos'),c.get('mounted'),c.get('restricted')))
+                  if t: print('CONN',j.split('/')[-1][:18],n.split('/')[-1],'trailer' if (d.get('motorized') or {}).get('isTrailer') else '',t[:4])
+          P
