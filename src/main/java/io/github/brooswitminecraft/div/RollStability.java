@@ -15,8 +15,9 @@ import org.joml.Vector3d;
  * <ul>
  * <li>{@link #WIDE} and wider: nothing is ever added.
  * <li>Narrower, on more than one track: the wheels do as much as they can by themselves, up to
- * {@link #WHEELS_HOLD} of what lifts the inner ones. Only what the tires' tipping moment has beyond
- * that is taken back, and the roll damped as far as that is so. So the help grades itself: none in
+ * {@link #WHEELS_HOLD} of what lifts the inner ones. Leaning on soft springs brings the center of
+ * mass closer to the outer wheels, so that share shrinks with the lean. Only what the tires' tipping
+ * moment has beyond it is taken back, and the roll damped as far as that is so. So the help grades itself: none in
  * an easy turn, more the narrower the vehicle and the harder the turn. Neutral: with no side force
  * there is no torque, so it never lifts a vehicle or tips it the other way.
  * <li>All wheels on one line: the wheels hold nothing, so the whole moment is taken back, and the
@@ -103,7 +104,10 @@ final class RollStability {
    double error = angleAround(forward, up, turn.add(0, gravity, 0));
    steadying = rollInertia * BANK_RATE * (BANK_RATE * error - 2 * rollRate);
   } else {
-   double beyond = Math.abs(sideMoment) - WHEELS_HOLD * support.margin() * wheelLoad;
+   // How far it already leans the way its tires push it, and what is left of its margin there.
+   double tipped = Math.max(0, -lean * Math.signum(sideMoment));
+   double arm = Math.max(0, support.margin() * Math.cos(tipped) - support.height() * Math.sin(tipped));
+   double beyond = Math.abs(sideMoment) - WHEELS_HOLD * arm * wheelLoad;
    if (!(beyond > 0)) return 0;
    excess = Math.copySign(beyond, sideMoment);
    steadying = -rollInertia * ROLL_DAMPING_RATE * rollRate * beyond / Math.abs(sideMoment);
