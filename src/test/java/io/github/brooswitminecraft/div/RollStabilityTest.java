@@ -138,4 +138,24 @@ class RollStabilityTest {
   }
   return lean;
  }
+ @Test void aSteeredWheelThatDrivesCountsTowardTheRollToo() {
+  var contact = new Vector3d(.6, -1, 1.2);
+  double steer = Math.toRadians(30);
+  Vector3d wheelForward = new Vector3d(Math.sin(steer), 0, Math.cos(steer)), wheelRight = new Vector3d(Math.cos(steer), 0, -Math.sin(steer));
+  // 1000 N along the wheel is 500 N sideways, one block below the center of mass.
+  assertEquals(500, RollStability.tireMoment(FORWARD, contact, wheelForward, 1000, wheelRight, 0), 1e-9);
+  assertEquals(500 + 200 * Math.cos(steer), RollStability.tireMoment(FORWARD, contact, wheelForward, 1000, wheelRight, 200), 1e-9);
+  // Braking pushes it the other way, and a wheel that points straight ahead pushes it neither way.
+  assertEquals(-500, RollStability.tireMoment(FORWARD, contact, wheelForward, -1000, wheelRight, 0), 1e-9);
+  assertEquals(0, RollStability.tireMoment(FORWARD, contact, FORWARD, 1000, new Vector3d(1, 0, 0), 0), 1e-9);
+ }
+ @Test void aPoweredTurnThatOnlyItsDriveTipsIsHeld() {
+  // Sideways grip alone stays within what the wheels hold; with the front wheel's drive it doesn't.
+  var quad = fourWheels(.6, 1);
+  double weight = MASS * GRAVITY, steer = Math.toRadians(40);
+  Vector3d contact = new Vector3d(0, -1, .6), ahead = new Vector3d(Math.sin(steer), 0, Math.cos(steer)), side = new Vector3d(Math.cos(steer), 0, -Math.sin(steer));
+  double lateral = .5 * weight, drive = .5 * weight;
+  assertEquals(0, torque(quad, 0, STILL, 5, RollStability.tireMoment(FORWARD, contact, ahead, 0, side, lateral)));
+  assertTrue(torque(quad, 0, STILL, 5, RollStability.tireMoment(FORWARD, contact, ahead, drive, side, lateral)) < 0);
+ }
 }

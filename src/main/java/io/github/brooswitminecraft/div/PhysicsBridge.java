@@ -1209,7 +1209,7 @@ public final class PhysicsBridge {
   var local = new Vector3d(connectionPos.x, connectionPos.y, connectionPos.z);
   if (!(owner instanceof APart part)) return local;
   var partOrientation = HitchJoint.vehicleRootLocalOrientation(vehicleOrientation, part.orientation);
-  return HitchJoint.partConnectionOffset(new Vector3d(part.localOffset.x, part.localOffset.y, part.localOffset.z),
+  return HitchJoint.partConnectionOffset(PartPlace.onVehicle(part),
     partOrientation, new Vector3d(part.scale.x, part.scale.y, part.scale.z), local, new Vector3d());
  }
  /**
@@ -2774,6 +2774,8 @@ public final class PhysicsBridge {
   // Opt-in self-righting assist (ticket comment 53182/53188) - resolved once at construction
   // (same lifecycle as tuning itself), not re-resolved every tick.
   final io.github.brooswitminecraft.div.experimental.SelfRightingAssist.Config selfRight;
+  /** Whether the entry gives those values itself ({@link Overrides#selfRightingSet}). */
+  final boolean selfRightSet;
   /**
    * Ticket 53373/53379/53381/53383: the real, current chassis-collision-volume union, computed
    * fresh from {@code v.definition.collisionGroups} every time this is called (construction, and
@@ -2920,6 +2922,7 @@ public final class PhysicsBridge {
   Body(ServerLevel level, EntityVehicleF_Physics v, Overrides.Tuning tuning) {
    this.level=level; this.tuning=tuning;
    this.selfRight=Overrides.selfRightingConfig(tuning);
+   this.selfRightSet=Overrides.selfRightingSet(tuning);
    this.flight=Classification.isFlightVehicle(v.definition);
    mass=tuning.massKg != null ? tuning.massKg : Math.max(50,v.getMass());
    // Ticket 53373: independent source review found this exact unconditional union is why
@@ -3260,22 +3263,22 @@ public final class PhysicsBridge {
   }
   /** {@link TipSafeForce#limit} for this body's wheels as installed right now. A trailer has none:
    * its hitch holds it level, which that calculation doesn't know about. */
-  private double tipSafeLimit(EntityVehicleF_Physics v, List<PartGroundDevice> wheels, double gravity) {
+  private double tipSafeLimit(EntityVehicleF_Physics v, List<PartGroundDevice> wheels, Vector3d[] places, double gravity) {
    if (v.definition.motorized != null && v.definition.motorized.isTrailer) return Double.POSITIVE_INFINITY;
    double[] z=new double[wheels.size()], contactY=new double[wheels.size()];
    for (int i=0;i<z.length;i++) {
     var wheel=wheels.get(i);
-    z[i]=wheel.localOffset.z-center.z;
-    contactY[i]=wheel.localOffset.y-wheel.getHeight()/2-center.y;
+    z[i]=places[i].z-center.z;
+    contactY[i]=places[i].y-wheel.getHeight()/2-center.y;
    }
    return TipSafeForce.limit(mass,gravity,z,contactY);
   }
   /** {@link RollStability#support} for the wheels this body stands on right now. {@code comShift}
    * is what the two-body chassis adds to a height above {@link #center} to measure it from the
    * assembly's real center of mass (0 for a single body). */
-  private RollStability.Support rollSupport(List<PartGroundDevice> wheels, double[] x, double[] z, double comShift) {
+  private RollStability.Support rollSupport(List<PartGroundDevice> wheels, Vector3d[] places, double[] x, double[] z, double comShift) {
    double[] contactY=new double[wheels.size()];
-   for (int i=0;i<contactY.length;i++) contactY[i]=wheels.get(i).localOffset.y-wheels.get(i).getHeight()/2-center.y+comShift;
+   for (int i=0;i<contactY.length;i++) contactY[i]=places[i].y-wheels.get(i).getHeight()/2-center.y+comShift;
    var support=RollStability.support(x,contactY,z,halfExtents.x,comShift-halfExtents.y);
    if (DEBUG_GROUND_CONTACT) {
     String line=String.format(java.util.Locale.ROOT,"margin=%.2f height=%.2f maxBank=%.0f inline=%s narrow=%s",
@@ -3292,6 +3295,8 @@ public final class PhysicsBridge {
   }
   private boolean stepGround(EntityVehicleF_Physics v, Pose3d pose, Quaterniond q, Quaterniond inverse, Vector3d angular, Vector3d velocity, Vector3d up) {
    var wheels=groundContacts(v);
+   // Each wheel's place on the vehicle, also when it sits on another part.
+   Vector3d[] wheelPlaces=wheels.stream().map(PartPlace::onVehicle).toArray(Vector3d[]::new);
    // Read fresh every tick (never cached - a datapack reload or per-dimension override must take
    // effect on the very next tick, the same "re-derive every tick" discipline this class already
    // applies to installed parts). Magnitude, not just the Y component, so this stays correct even
@@ -3306,7 +3311,7 @@ public final class PhysicsBridge {
    // The shared drive/brake defaults, lowered for a vehicle light, short or tall enough to be
    // tipped over by them. Read fresh every tick like the tuning itself, so a config reload, a
    // different tire or another dimension's gravity counts at once.
-   double tipSafeLimit=tipSafeLimit(v,wheels,gravity);
+   double tipSafeLimit=tipSafeLimit(v,wheels,wheelPlaces,gravity);
    double groundDriveForce=tuning.driveForce, groundBrakeForce=tuning.brakeForce;
    if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce)) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
@@ -3484,8 +3489,8 @@ public final class PhysicsBridge {
    boolean[] turnsWithSteerArr=new boolean[wheels.size()];
    for (int i=0;i<wheels.size();i++) {
     var w=wheels.get(i);
-    loadShareX[i]=w.localOffset.x-center.x;
-    loadShareZ[i]=w.localOffset.z-center.z;
+    loadShareX[i]=wheelPlaces[i].x-center.x;
+    loadShareZ[i]=wheelPlaces[i].z-center.z;
     turnsWithSteerArr[i]=w.placementDefinition.turnsWithSteer;
    }
    double[] loadShares=WheelLoadDistribution.shares(loadShareX,loadShareZ);
@@ -3572,7 +3577,7 @@ public final class PhysicsBridge {
     double wheelDamperCompression=suspensionDamperForShare(mass,loadShare,wheelSpring,wheelCompressionRatio);
     double wheelDamperRebound=suspensionDamperForShare(mass,loadShare,wheelSpring,wheelReboundRatio);
     double radius=wheel.getHeight()/2;
-    Vector3d anchor=new Vector3d(wheel.localOffset.x,wheel.localOffset.y+tuning.suspensionTravel*.5,wheel.localOffset.z).sub(center);
+    Vector3d anchor=new Vector3d(wheelPlaces[wheelIdx]).add(0,tuning.suspensionTravel*.5,0).sub(center);
     boolean upperOwned=twoBodyActive && io.github.brooswitminecraft.div.experimental.TwoBodyChassis.isUpperHalf(anchor.y);
     GroundOwner wheelOwner=upperOwned?upperCandidate:lowerCandidate;
     Vector3d arm=q.transform(new Vector3d(anchor));
@@ -4008,12 +4013,13 @@ public final class PhysicsBridge {
    // mathematically equivalent either way (same real shared angular velocity), and the actual
    // native applyImpulseAtPoint call MUST target the real owning half's own local point
    // regardless of which basis sized the impulse above.
-   // What this tick's sideways tire forces do to the roll, for RollStability below.
+   // What this tick's tire forces do to the roll, for RollStability below.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
-   double sideTireMoment=0, totalNormalLoad=0;
+   double tireRollMoment=0, totalNormalLoad=0;
    for (int i=0;i<hits.size();i++) {
     var h=hits.get(i);
-    sideTireMoment+=new Vector3d(h.point()).add(predictorLeverArmCorrection).cross(new Vector3d(h.right()).mul(results[i].lateral())).dot(bodyForward);
+    tireRollMoment+=RollStability.tireMoment(bodyForward,new Vector3d(h.point()).add(predictorLeverArmCorrection),
+      h.forward(),results[i].longitudinal(),h.right(),results[i].lateral());
     totalNormalLoad+=h.normal();
    }
    // Phase 3: apply each wheel's final (vertical + solved tire) impulse exactly once, same
@@ -4090,10 +4096,10 @@ public final class PhysicsBridge {
       for (var h : hits) if (h.wheelIndex()==i) { hit=h; break; }
       double wheelRadius=w.getHeight()/2;
       if (hit==null) {
-       wheelStates.add(ChassisContactTrace.WheelState.notGrounded(w.localOffset.x,w.localOffset.y,w.localOffset.z,wheelRadius));
+       wheelStates.add(ChassisContactTrace.WheelState.notGrounded(wheelPlaces[i].x,wheelPlaces[i].y,wheelPlaces[i].z,wheelRadius));
       } else {
        var bp=hit.contactBlockPos();
-       wheelStates.add(new ChassisContactTrace.WheelState(w.localOffset.x,w.localOffset.y,w.localOffset.z,wheelRadius,true,hit.compression(),hit.normal(),
+       wheelStates.add(new ChassisContactTrace.WheelState(wheelPlaces[i].x,wheelPlaces[i].y,wheelPlaces[i].z,wheelRadius,true,hit.compression(),hit.normal(),
          bp!=null?bp.getX():null,bp!=null?bp.getY():null,bp!=null?bp.getZ():null));
       }
      }
@@ -4117,7 +4123,7 @@ public final class PhysicsBridge {
    // inherited `rider` field (IWrapperEntity, null when empty) actually lives - confirmed
    // against this ticket's own extracted MTS source (successful compilation), not a guess. No
    // vehicle-wide "all riders" collection exists; each seat tracks its own.
-   if (selfRight.strength()>0 || selfRight.damping()>0) {
+   if (selfRightSet) {
     boolean hasPositiveSupport = totalNormalLoad > 0;
     boolean occupied = occupied(v);
     Vector3d bodyRight=new Vector3d(up).cross(bodyForward);
@@ -4138,12 +4144,12 @@ public final class PhysicsBridge {
    } else {
     // Every other vehicle: what its own wheels and center of mass call for, which is nothing
     // unless its tires are about to tip it over. An entry's own selfRight* values replace this,
-    // never add to it.
-    var support=rollSupport(wheels,loadShareX,loadShareZ,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
+    // never add to it, and all of them at 0 turn it off.
+    var support=rollSupport(wheels,wheelPlaces,loadShareX,loadShareZ,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
     if (support.narrow()) {
-     double rollTorque=RollStability.torque(support,bodyForward,up,angular,comVelocity.dot(bodyForward),sideTireMoment,
+     double rollTorque=RollStability.torque(support,bodyForward,up,angular,comVelocity.dot(bodyForward),tireRollMoment,
        mass,gravity,aggregateInertiaBody.z,occupied(v),totalNormalLoad);
-     if (debugThisTick) LOGGER.info("[DIV debugGroundContact] rollStability support="+support+" sideTireMoment="+sideTireMoment+" torque="+rollTorque);
+     if (debugThisTick) LOGGER.info("[DIV debugGroundContact] rollStability support="+support+" tireRollMoment="+tireRollMoment+" torque="+rollTorque);
      // Same LOCAL frame as the call above.
      if (rollTorque != 0) handle.applyTorqueImpulse(new Vector3d(0,0,rollTorque*DT));
     }

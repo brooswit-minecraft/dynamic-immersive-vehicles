@@ -1169,6 +1169,17 @@ class OverridesTest {
   assertEquals(10.0, config.fadeStartDegrees()); assertEquals(50.0, config.fadeEndDegrees());
  }
 
+ @Test void fiveZerosAreAnAnswerAndNotTheSameAsSayingNothing() {
+  var t = Overrides.resolved("packid:not_configured");
+  assertFalse(Overrides.selfRightingSet(t));
+  t.selfRightStrength = 0.0; t.selfRightDamping = 0.0; t.selfRightMaxTorque = 0.0; t.selfRightFadeStartDegrees = 10.0;
+  assertFalse(Overrides.selfRightingSet(t), "one field short");
+  t.selfRightFadeEndDegrees = 50.0;
+  assertTrue(Overrides.selfRightingSet(t));
+  t.validate();
+  assertEquals(0, Overrides.selfRightingConfig(t).strength());
+ }
+
  @Test void theOldQuadExampleIsLeftOutUntilSomebodyChangesIt() {
   String quad = "mtsofficialpack:quad", other = "packid:other";
   try {

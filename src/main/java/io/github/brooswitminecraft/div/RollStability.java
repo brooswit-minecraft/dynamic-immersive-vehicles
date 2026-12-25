@@ -83,7 +83,7 @@ final class RollStability {
   * The torque around {@code forward}, in N*m.
   *
   * @param forward the vehicle's unit forward axis, {@code up} its unit up axis, both in world space
-  * @param sideMoment the moment around {@code forward} of this tick's sideways tire forces
+  * @param sideMoment the moment around {@code forward} of this tick's tire forces ({@link #tireMoment})
   * @param rollInertia the vehicle's moment of inertia around {@code forward}
   * @param wheelLoad the weight its wheels carry this tick, in N
   * @param forwardSpeed its speed along {@code forward}, negative in reverse
@@ -116,6 +116,14 @@ final class RollStability {
   double limit = mass * gravity * support.height();
   double torque = (Math.clamp(steadying, -limit, limit) - Math.clamp(excess, -limit, limit)) * fade;
   return Double.isFinite(torque) ? torque : 0;
+ }
+ /**
+  * What one tire's grip does to the roll: its moment around {@code forward} for a contact at
+  * {@code point} from the center of mass. Both directions of it count: a steered wheel that drives or
+  * brakes also pushes the vehicle sideways.
+  */
+ static double tireMoment(Vector3d forward, Vector3d point, Vector3d wheelForward, double longitudinal, Vector3d wheelRight, double lateral) {
+  return new Vector3d(point).cross(new Vector3d(wheelForward).mul(longitudinal).fma(lateral, wheelRight)).dot(forward);
  }
  /** The turn around {@code axis} that brings {@code from} closest to {@code to}, in radians. */
  private static double angleAround(Vector3d axis, Vector3d from, Vector3d to) {
