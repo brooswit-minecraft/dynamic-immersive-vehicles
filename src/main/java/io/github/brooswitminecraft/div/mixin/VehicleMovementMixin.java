@@ -42,7 +42,7 @@ public abstract class VehicleMovementMixin {
    motionApplied.set(serverDeltaM).subtract(clientDeltaM);
    vehicle.position.add(motionApplied);
    // The speed Immersive Vehicles reads for its keys and gauges, steady over uneven packet arrivals.
-   div$streamed.tick(motionApplied.x, motionApplied.y, motionApplied.z);
+   div$streamed.tick();
    vehicle.motion.set(div$streamed.x, div$streamed.y, div$streamed.z).scale(1 / vehicle.speedFactor);
    Point3D rotationApplied = serverDeltaR.copy().subtract(clientDeltaR);
    vehicle.orientation.angles.add(rotationApplied);
@@ -79,7 +79,7 @@ public abstract class VehicleMovementMixin {
   if (motion == null) return;
   EntityVehicleF_Physics vehicle = (EntityVehicleF_Physics)(Object)this;
   if (!vehicle.world.isClient()) return;
-  div$streamed.arrived();
+  div$streamed.arrived(motion.x, motion.y, motion.z);
   if (VehicleMotionDiagnostics.ENABLED) VehicleMotionDiagnostics.recordPacketArrival(vehicle.uniqueUUID);
  }
 }
