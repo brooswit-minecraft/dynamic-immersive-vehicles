@@ -1,4 +1,5 @@
 package io.github.brooswitminecraft.div;
+import java.util.List;
 /**
  * How hard a vehicle's wheels can push or brake before the vehicle itself tips over, from its
  * weight, its wheelbase and the height of its center of mass.
@@ -31,6 +32,33 @@ final class TipSafeForce {
   * calculation says nothing about it.
   */
  static double limit(double massKg, double gravity, double[] wheelZ, double[] contactY) {
+  return limit(massKg, gravity, wheelZ, contactY, List.of());
+ }
+ /**
+  * One trailer on the hitch: its weight in kg with everything it tows itself, the part of its own
+  * weight in kg that rests on the hitch ({@link #onHitch}), and where the hitch is on the towing
+  * vehicle, along it and in height, both relative to that vehicle's center of mass.
+  */
+ record Trailer(double kg, double onHitchKg, double hitchZ, double hitchY) {}
+ /** The part of a trailer's weight, in kg, that its hitch carries: the rest of it stands on its own
+  * wheels. {@code wheelZ} and {@code hookupZ} are measured from the trailer's center of mass. None
+  * for a trailer with wheels on both sides of that, which stands by itself. */
+ static double onHitch(double massKg, double[] wheelZ, double hookupZ) {
+  if (wheelZ.length == 0) return 0;
+  double mean = 0;
+  for (double z : wheelZ) {
+   if (!(z * hookupZ < 0)) return 0;
+   mean += z / wheelZ.length;
+  }
+  return massKg * Math.abs(mean) / (Math.abs(mean) + Math.abs(hookupZ));
+ }
+ /**
+  * The same for a vehicle that tows. Of its wheels' force only its own share of the whole weight
+  * acts at its own center of mass. The rest pulls the trailers, at the height of the hitch, which
+  * is lower; and what rests on the hitch holds the vehicle down. So a truck can pull harder with
+  * its trailer than alone, which it has to on a slope. Never less than it may use alone.
+  */
+ static double limit(double massKg, double gravity, double[] wheelZ, double[] contactY, List<Trailer> trailers) {
   if (wheelZ.length == 0) return Double.POSITIVE_INFINITY;
   double front = Double.NEGATIVE_INFINITY, rear = Double.POSITIVE_INFINITY, height = 0;
   for (int i = 0; i < wheelZ.length; i++) {
@@ -40,6 +68,15 @@ final class TipSafeForce {
   }
   double distance = Math.min(front, -rear);
   if (!(distance > 0) || !(height > 0)) return Double.POSITIVE_INFINITY;
-  return massKg * gravity * MARGIN * distance / height;
+  double alone = massKg * gravity * MARGIN * distance / height;
+  double all = massKg, turning = massKg * height, overRear = massKg * -rear, overFront = massKg * front;
+  for (var trailer : trailers) {
+   all += trailer.kg;
+   turning += trailer.kg * (height + trailer.hitchY);
+   overRear += trailer.onHitchKg * (trailer.hitchZ - rear);
+   overFront += trailer.onHitchKg * (front - trailer.hitchZ);
+  }
+  double towing = gravity * MARGIN * Math.min(overRear, overFront) * all / turning;
+  return turning > 0 && Double.isFinite(towing) ? Math.max(alone, towing) : alone;
  }
 }

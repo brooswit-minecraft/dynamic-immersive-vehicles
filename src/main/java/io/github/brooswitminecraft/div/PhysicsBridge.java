@@ -34,6 +34,7 @@ import org.joml.Matrix3d;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -3405,7 +3406,21 @@ public final class PhysicsBridge {
     z[i]=places[i].z-center.z;
     contactY[i]=places[i].y-wheel.getHeight()/2-center.y;
    }
-   return TipSafeForce.limit(mass,gravity,z,contactY);
+   return TipSafeForce.limit(mass,gravity,z,contactY,towedTrailers(v));
+  }
+  /** What hangs on this body's hitches through joints right now, for {@link TipSafeForce}. */
+  private List<TipSafeForce.Trailer> towedTrailers(EntityVehicleF_Physics v) {
+   if (v.towingConnections.isEmpty()) return List.of();
+   var trailers=new ArrayList<TipSafeForce.Trailer>();
+   for (TowingConnection connection : v.towingConnections)
+    if (!connection.hitchConnection.mounted && hitches.isCoherentlyJointedTo(connection.towedVehicle,v) && registry.get(connection.towedVehicle) instanceof Body towed) {
+     var hitch=connectionOffsetVehicleLocal(connection.towingEntity,connection.hitchConnection.pos).sub(center);
+     var hookup=connectionOffsetVehicleLocal(connection.towedEntity,connection.hookupConnection.pos).sub(towed.center);
+     double[] wheelZ=groundContacts(connection.towedVehicle).stream().mapToDouble(wheel -> PartPlace.onVehicle(wheel).z-towed.center.z).toArray();
+     trailers.add(new TipSafeForce.Trailer(towed.mass+jointedTowedMass(connection.towedVehicle),
+       TipSafeForce.onHitch(towed.mass,wheelZ,hookup.z),hitch.z,hitch.y));
+    }
+   return trailers;
   }
   /** {@link RollStability#support} for the wheels this body stands on right now. {@code comShift}
    * is what the two-body chassis adds to a height above {@link #center} to measure it from the
