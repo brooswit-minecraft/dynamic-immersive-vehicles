@@ -129,6 +129,26 @@ public final class MultiContactFrictionSolver {
  /** Fixed iteration bound - cheap (iterations x wheelCount simple vector ops per tick). A hard
   * bound, not a convergence-dependent loop, so a tick's cost never varies. */
  public static final int FRICTION_SOLVER_ITERATIONS = 4;
+ /** How many steps Sable makes of one tick, with the setting it ships
+  * ({@code sub_level_substeps_per_tick}). */
+ static final int STEPS_PER_TICK = 2;
+ /**
+  * How much of this tick's gravity {@link #solveFriction} has to count in the working velocity, for
+  * wheels that hold still to stay where they are.
+  *
+  * <p>Tire forces are sized before Sable adds gravity for the tick. Wheels that only cancel the slip
+  * they see start every tick from rest, pick up a tick of gravity down the slope and move on
+  * average with a good half of that: about 3 centimeters a second on a mild ramp, with the brakes
+  * on. Counting gravity's average over the steps of the tick ({@code (n+1)/2n} of it) makes them
+  * leave the tick's start as fast up the slope as gravity then brings them down, so the way they
+  * move adds up to nothing, but for the little that a fixed number of passes leaves unsettled.
+  *
+  * <p>It adds no force of its own: friction still can't exceed the brakes and the grip. On the flat
+  * it is nothing for an upright vehicle, as gravity has no part along the ground there.
+  */
+ public static Vector3d gravityAhead(Vector3dc gravity, double dt) {
+  return new Vector3d(gravity).mul(dt*(STEPS_PER_TICK+1)/(2.0*STEPS_PER_TICK));
+ }
  /**
   * Bounded multi-contact friction solve: a projected-Gauss-Seidel-style iteration across all
   * simultaneously active wheel contacts, instead of each wheel computing its lateral/

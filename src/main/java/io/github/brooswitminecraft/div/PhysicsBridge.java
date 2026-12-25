@@ -4031,8 +4031,9 @@ public final class PhysicsBridge {
    // contacts together instead of each wheel computing its target independently from the stale
    // snapshot alone (the confirmed real mechanism behind the captured rollover - see that
    // class's own doc and ticket comment history for the full derivation/validation). No gravity
-   // is added here - Sable's own engine owns that; `velocity`/`angular` already reflect
-   // whatever Sable has already applied this tick.
+   // force is added here - Sable's own engine owns that; `velocity`/`angular` already reflect
+   // whatever Sable has already applied this tick. The estimate only counts what gravity is about
+   // to do, so that braked wheels hold against it instead of creeping down every slope.
    // Every point/mass/inertia/velocity below uses the AGGREGATE basis computed before Phase 1
    // (review 53280/53282/53285 - this solver's own math divides by inertia throughout, so it
    // must predict against the real joint-coupled response, confirmed empirically to match
@@ -4040,6 +4041,8 @@ public final class PhysicsBridge {
    // inertia). For the single-body path this is exactly today's values (mass/inertiaBody/
    // velocity/angular, zero correction, no change).
    Vector3d workingVelocity=new Vector3d(comVelocity), workingAngular=new Vector3d(angular);
+   workingVelocity.add(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.gravityAhead(
+     DimensionPhysicsData.getGravity(level),DT));
    for (var h:hits) {
     Vector3d verticalImpulse=new Vector3d(up).mul(h.normal()*DT);
     workingVelocity.add(new Vector3d(verticalImpulse).div(mass));
