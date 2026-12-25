@@ -21,9 +21,11 @@ jobs:
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
           M2=$M.entities.instances
           set +e +o pipefail
-          show $M2.APart update 260
-          javap -p -cp "$J" $M.jsondefs.JSONPart\$JSONPartGeneric | grep -i "offset\|scale\|rot" | sed "s/^/GEN /"
-          javap -p -cp "$J" $M.jsondefs.JSONPartDefinition | grep -i "offset\|scale\|rot\|pos" | sed "s/^/DEF /"
-          grep -c . /dev/null
-          for J2 in build/packs/*.jar; do echo "SLOT $(basename "$J2" | cut -c1-14) $(for f in $(unzip -Z1 "$J2" | grep "jsondefs.*json$" | grep -i "ground\|part\|generic\|wheel" | head -3000); do unzip -p "$J2" "$f" 2>/dev/null; done | grep -c '"slotOffset"') partScale $(unzip -p "$J2" "*vehicles*json" "*parts*json" 2>/dev/null | grep -c '"partScale"')"; done
+          for C in $M.entities.components.AEntityVehicleD_Moving $M.entities.components.AEntityVehicleE_Powered $M2.EntityVehicleF_Physics $M2.PartGroundDevice; do
+            echo "=== ${C##*.}"
+            javap -p -c -cp "$J" $C | sed "s/$M\.//g" | awk '/^  [a-z].*\(/ {m=$0} /brakeVar|parkingBrakeVar|towedByConnection|skipAngularCalcs|getBrakingForce/ {print "BR " m " | " $0}' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //;s/  +/ /g' | cut -c1-190 | head -60
+          done
+          show $M.entities.components.AEntityVehicleD_Moving update 160
+          show $M2.PartGroundDevice getHeight 30
+          show $M2.PartGroundDevice update 60
           true
