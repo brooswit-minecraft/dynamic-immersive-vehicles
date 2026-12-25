@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # NEW_REF: every open branch plus the steady client speed; HOLD_REF: PR #79 alone, which holds #77 and #78
-  NEW_REF: 9e7dbef126244b524b580581ccfc2e57c4bbf881
+  NEW_REF: d85a0f41c6b6c27df47af3cecaad8b8f83f765b2
   HOLD_REF: 726e920e896bbc80c571f0bc1e97e04b4a1ede85
 jobs:
   build:
@@ -42,8 +42,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '16', runs: 'hold-1@rampsteer,new-1@rampsteer,new-2@rampsteer'}
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', truck: '', half: '16', runs: 'hold-1@rampsteer,new-1@rampsteer'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '1', half: '', runs: 'new-1@hill,new-2@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
