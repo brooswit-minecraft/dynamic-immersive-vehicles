@@ -1472,8 +1472,10 @@ CI uses Java 21 and Gradle 8.8 and is split across these workflows
   `build` compiles and runs the full automated test suite; it does not
   package or upload the addon jar (that is release packaging, not routine
   validation - see below). `runtime-smoke` boots a headless dedicated
-  server with the same pinned dependencies to check that NeoForge starts
-  and this addon's Mixins apply; see [VERIFICATION.md](VERIFICATION.md) for
+  server with the same pinned dependencies, checks that NeoForge starts and
+  this addon's Mixins apply, stands one vehicle made in code on its wheels,
+  and closes the server; a freeze, crash, failing exit or missing vehicle
+  fails it, also after startup; see [VERIFICATION.md](VERIFICATION.md) for
   what it does and does not prove. A newer push to the same PR/branch
   cancels a still-running older run for it. `required-dependency-pins`
   checks every required runtime mod pin is filled in, downloads it fresh from

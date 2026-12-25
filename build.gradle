@@ -186,6 +186,12 @@ neoForge {
    // fixture; the CI job's own shell script greps their log lines as an activation gate
    // independent of this probe's own COMPLETE marker, so a native-physics fallback (which could
    // still move the vehicle somewhat plausibly) cannot be mistaken for DIV actually engaging.
+   // 'wheels' runs only its short wheel scenario, which the ordinary startup check uses so that a
+   // real vehicle stands and steps in it (tools/ci/runtime-smoke.sh).
+   if (System.getenv('DIV_GROUND_SUPPORT_FIXTURE') == 'wheels') {
+    jvmArgument('-Ddiv.experimentalGroundSupportFixture=true')
+    jvmArgument('-Ddiv.experimentalGroundSupportFixtureWheelsOnly=true')
+   }
    if (System.getenv('DIV_GROUND_SUPPORT_FIXTURE') == 'true') {
     jvmArgument('-Ddiv.experimentalGroundSupportFixture=true')
     jvmArgument('-Ddiv.experimentalTwoBodyChassis=true')
@@ -397,6 +403,10 @@ dependencies {
  testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+// Gradle gives a program it starts an empty input unless told otherwise, so a "stop" typed (or sent by
+// a CI job) to `gradle runServer` never reached the server: it only ended when the job's time ran out.
+tasks.withType(JavaExec).matching { it.name == 'runServer' }.configureEach { standardInput = System.in }
 
 test { useJUnitPlatform() }
 

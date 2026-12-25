@@ -45,15 +45,6 @@ public final class Classification {
  public static boolean isDrivableGroundDevice(JSONPart.JSONPartGroundDevice ground) {
   return ground != null && (ground.isWheel || ground.isTread);
  }
- /**
-  * The parts that work right now, out of the installed ones. When the pack says none does, all
-  * installed ones stay: a body must not lose its last wheels (and fall through its suspension) over
-  * a flag IV itself ignores for ground support, or before IV has worked the flag out once.
-  */
- public static <T> List<T> operational(List<T> installed, java.util.function.Predicate<T> active) {
-  var working = installed.stream().filter(active).toList();
-  return working.isEmpty() ? installed : working;
- }
  /** A ground device that displaces water (pontoon/float), independent of whether it also drives. */
  public static boolean isFloatDevice(JSONPart.JSONPartGroundDevice ground) {
   return ground != null && ground.canFloat;

@@ -80,9 +80,10 @@ jobs:
   # Layered Block Slopes add-on; see build.gradle's requiredRuntimeMods). DIV's neoforge.mods.toml
   # declares them required, so reaching "Done" here also proves the exact supported stack boots, to observe whether NeoForge
   # starts, this addon's Mixins apply, and the mod initializes, without any display/GPU.
-  # It uses no vehicle content pack, so it cannot observe vehicle spawn/physics/lifecycle
-  # behavior; that remains out of scope for this pass. Failure here is an unsupported-
-  # harness/startup/dependency hazard finding, not a claim about in-game acceptance.
+  # It then stands one vehicle on its wheels, made in code so that no content pack is needed, and
+  # closes the server. A freeze, a crash, a failing exit or no standing vehicle fails the job, also
+  # after a clean startup (tools/ci/runtime-smoke.sh, server-ran-clean.sh). It drives nothing and
+  # tries no pack's vehicle, so it is still not a claim about in-game acceptance.
   #
   # This is the only runtime/integration job kept on the default PR/main path
   # (MINECRAFT-550): it is the one coverage needed to catch a real startup/Mixin
@@ -109,44 +110,11 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Accept Minecraft EULA for this disposable CI run only
-        run: |
-          mkdir -p run
-          echo "eula=true" > run/eula.txt
+      - name: Check that a freeze or crash after startup is caught
+        run: bash tools/ci/test-server-ran-clean.sh
 
-      - name: Boot headless dedicated server and watch for startup or crash
-        run: |
-          mkfifo server.stdin
-          # Open the fifo read-write first so this open can never block, regardless of
-          # whether/when gradle's process ever opens its own end (e.g. it can exit before
-          # reading stdin at all). The 1st diagnostic iteration deadlocked here because the
-          # previous version only opened the write end, which blocks forever with no reader.
-          exec 3<> server.stdin
-          timeout 660 gradle --no-daemon --stacktrace runServer <&3 > server.log 2>&1 &
-          gradle_pid=$!
-          elapsed=0
-          limit=600
-          status=TIMEOUT
-          while kill -0 "$gradle_pid" 2>/dev/null; do
-            if grep -qE 'Done \([0-9.]+s\)! For help, type "help"' server.log 2>/dev/null; then
-              status=STARTED; break
-            fi
-            if grep -qE 'Mixin[A-Za-z]*(Error|Exception)|FAILED TO APPLY MIXIN|Exception in thread "main"|\[.*\] \[.*/FATAL\]' server.log 2>/dev/null; then
-              status=CRASHED; break
-            fi
-            sleep 3; elapsed=$((elapsed + 3))
-            if [ "$elapsed" -ge "$limit" ]; then status=TIMEOUT; break; fi
-          done
-          if [ "$status" = "STARTED" ]; then printf 'stop\n' >&3; fi
-          exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
-          echo "=== server.log (tail -300) ==="
-          tail -n 300 server.log || true
-          echo "=== result: $status ==="
-          if [ "$status" != "STARTED" ]; then
-            echo "Headless dedicated-server smoke check did not reach a clean startup (status=$status)." >&2
-            exit 1
-          fi
+      - name: Boot headless dedicated server, stand a vehicle in it and close it
+        run: bash tools/ci/runtime-smoke.sh
 
       - name: Upload runtime-smoke log
         if: always()
@@ -158,6 +126,7 @@ jobs:
           path: |
             server.log
             run/logs/**
+            run/crash-reports/**
 
   # Required runtime mod pins (John, Dec 20 2026): fails if any required pin is PENDING, and checks each filled-in
   # pin downloads fresh from its canonical repo path with the pinned sha512, declares the expected

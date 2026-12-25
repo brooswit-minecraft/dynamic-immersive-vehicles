@@ -78,7 +78,7 @@ jobs:
           done
           printf 'stop\n' >&3
           exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
+          gradle_exit=0; wait "$gradle_pid" 2>/dev/null || gradle_exit=$?
           # Review 53265: print the concise evidence (liveness/drift/runtime-ID lines) directly
           # to job output BEFORE the upload step, so the result is readable from the job log
           # alone even if the artifact upload stalls/fails - this is already everything the
@@ -90,6 +90,7 @@ jobs:
             echo "Anchor-frame probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
           fi
+          bash tools/ci/server-ran-clean.sh server.log "$gradle_exit" || exit 1
 
       - name: Upload anchor-frame probe log
         # Review 53265: short, explicit timeout and non-fatal on failure/hang - the probe's own
@@ -163,7 +164,7 @@ jobs:
           done
           printf 'stop\n' >&3
           exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
+          gradle_exit=0; wait "$gradle_pid" 2>/dev/null || gradle_exit=$?
           echo "=== two-body impulse probe log lines ==="
           grep 'DIV twoBodyImpulseProbe' server.log || true
           echo "=== result: $status ==="
@@ -171,6 +172,7 @@ jobs:
             echo "Two-body impulse probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
           fi
+          bash tools/ci/server-ran-clean.sh server.log "$gradle_exit" || exit 1
 
       - name: Upload two-body impulse probe log
         if: always()
@@ -218,7 +220,8 @@ jobs:
           {
             "vehicles": {
               "divtest:f0p5": {"massKg": 350.0, "upperMassFraction": 0.5},
-              "divtest:f0p4": {"massKg": 350.0, "upperMassFraction": 0.4}
+              "divtest:f0p4": {"massKg": 350.0, "upperMassFraction": 0.4},
+              "divtest:wheels": {"massKg": 350.0, "upperMassFraction": 0.5}
             }
           }
           EOF
@@ -236,7 +239,8 @@ jobs:
           status=TIMEOUT
           while kill -0 "$gradle_pid" 2>/dev/null; do
             if grep -qE '\[DIV groundSupportFixture\] scenario=f=0\.4 COMPLETE' server.log 2>/dev/null \
-              && grep -qE '\[DIV groundSupportFixture\] scenario=f=0\.5 COMPLETE' server.log 2>/dev/null; then
+              && grep -qE '\[DIV groundSupportFixture\] scenario=f=0\.5 COMPLETE' server.log 2>/dev/null \
+              && grep -qE '\[DIV groundSupportFixture\] scenario=wheels COMPLETE' server.log 2>/dev/null; then
               status=PROBE_COMPLETE; break
             fi
             if grep -qE 'Mixin[A-Za-z]*(Error|Exception)|FAILED TO APPLY MIXIN|Exception in thread "main"|\[.*\] \[.*/FATAL\]|groundSupportFixture\].*FAILED' server.log 2>/dev/null; then
@@ -247,16 +251,19 @@ jobs:
           done
           printf 'stop\n' >&3
           exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
+          gradle_exit=0; wait "$gradle_pid" 2>/dev/null || gradle_exit=$?
           echo "=== ground-support fixture log lines ==="
           grep 'DIV groundSupportFixture' server.log || true
           echo "=== ground contact diagnostics (activation/classification/construction) ==="
           grep 'DIV debugGroundContact\] \(classify\|constructed\|chassisReceipt\)' server.log || true
           echo "=== result: $status ==="
           if [ "$status" != "PROBE_COMPLETE" ]; then
+            echo "=== errors in server.log ==="
+            grep -nE -A 25 'FATAL|/ERROR\]|Exception|groundSupportFixture\].*FAILED' server.log | cut -c1-300 | head -150 || true
             echo "Ground-support fixture did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
           fi
+          bash tools/ci/server-ran-clean.sh server.log "$gradle_exit" || exit 1
           # Review 53291: "native fallback must not count as success" - this probe's own
           # COMPLETE marker only proves the vehicle's externally-observed motion looked right; it
           # cannot by itself distinguish DIV's real Body actually driving that motion from MTS's
@@ -266,7 +273,7 @@ jobs:
           # constructed the real two-body-capable Body class AND resolved the correct
           # upperMassFraction for that scenario.
           activation_ok=true
-          for key_frac in "divtest:f0p5:0.5" "divtest:f0p4:0.4"; do
+          for key_frac in "divtest:f0p5:0.5" "divtest:f0p4:0.4" "divtest:wheels:0.5"; do
             key="${key_frac%:*}"; frac="${key_frac##*:}"
             if ! grep -qE "DIV debugGroundContact\] classify entity=\S+ side=server key=${key} ground=true" server.log; then
               echo "ACTIVATION_CHECK FAILED: no server-side ground=true classification found for key=${key}" >&2
@@ -365,7 +372,7 @@ jobs:
           done
           printf 'stop\n' >&3
           exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
+          gradle_exit=0; wait "$gradle_pid" 2>/dev/null || gradle_exit=$?
           echo "=== chassis end taper ramp probe log lines ==="
           grep 'DIV chassisEndTaperRampProbe' server.log || true
           echo "=== result: $status ==="
@@ -373,6 +380,7 @@ jobs:
             echo "Chassis end taper ramp probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
           fi
+          bash tools/ci/server-ran-clean.sh server.log "$gradle_exit" || exit 1
           if ! grep -q 'chassisEndTaperRampProbe\] SUMMARY result=PASS' server.log; then
             echo "Chassis end taper ramp probe completed but its summary is not PASS - see the lines above." >&2
             exit 1
