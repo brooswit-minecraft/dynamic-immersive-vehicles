@@ -662,4 +662,80 @@ class HitchRegistryTest {
   hitches.release("B");
   assertTrue(pairs.get("AB")[0] && pairs.get("BC")[0], "B is in both");
  }
+ @Test void uncoupledVehiclesGetTheirContactsBackOnlyOnceTheyAreClearOfEachOther() {
+  var hitches = new HitchRegistry<String>();
+  boolean[] joint = {false}, filter = {false}, touching = {true};
+  java.util.function.Consumer<String> tick = towing -> hitches.reconcile("trailer", towing, () -> fakeJoint(joint), filters -> filters.add(fakeJoint(filter)), (a, b) -> { assertEquals("trailertruck", a + b); return touching[0]; });
+  tick.accept("truck");
+  for (int i = 0; i < 3; i++) {
+   tick.accept(null);
+   assertTrue(joint[0], "the hitch itself lets go at once");
+   assertFalse(hitches.isJointed("trailer"));
+   assertFalse(filter[0], "the nose is still over the bed");
+   assertTrue(hitches.isParting("trailer"));
+  }
+  touching[0] = false;
+  tick.accept(null);
+  assertTrue(filter[0]);
+  assertFalse(hitches.isParting("trailer"));
+  touching[0] = true;
+  tick.accept(null);
+  assertFalse(hitches.isParting("trailer"), "touching later on is an ordinary collision");
+ }
+ @Test void vehiclesThatAreClearWhenTheyUncoupleCollideAgainAtOnce() {
+  var hitches = new HitchRegistry<String>();
+  boolean[] filter = {false};
+  for (String towing : new String[]{"truck", null}) hitches.reconcile("trailer", towing, () -> fakeJoint(new boolean[1]), filters -> filters.add(fakeJoint(filter)), (a, b) -> false);
+  assertTrue(filter[0]);
+  assertFalse(hitches.isParting("trailer"));
+ }
+ @Test void aPartingEndsWhenEitherVehicleIsGone() {
+  for (String gone : List.of("trailer", "truck")) {
+   var hitches = new HitchRegistry<String>();
+   boolean[] filter = {false};
+   for (String towing : new String[]{"truck", null}) hitches.reconcile("trailer", towing, () -> fakeJoint(new boolean[1]), filters -> filters.add(fakeJoint(filter)), (a, b) -> true);
+   hitches.release("somebody else");
+   assertFalse(filter[0]);
+   hitches.release(gone);
+   assertTrue(filter[0], gone);
+   assertFalse(hitches.isParting("trailer"), gone);
+  }
+ }
+ @Test void couplingAgainBeforeTheyAreApartTakesOverWithNewFiltersFirst() {
+  var hitches = new HitchRegistry<String>();
+  var made = new ArrayList<boolean[]>();
+  for (String towing : new String[]{"truck", null, "truck"}) hitches.reconcile("trailer", towing, () -> fakeJoint(new boolean[1]), filters -> {
+   if (!made.isEmpty()) assertFalse(made.get(0)[0], "never a moment with contacts on");
+   made.add(new boolean[1]); filters.add(fakeJoint(made.getLast()));
+  }, (a, b) -> true);
+  assertEquals(2, made.size());
+  assertTrue(made.get(0)[0]);
+  assertFalse(made.get(1)[0]);
+  assertFalse(hitches.isParting("trailer"));
+  assertTrue(hitches.isCoherentlyJointedTo("trailer", "truck"));
+ }
+ @Test void aPartingFilterWhoseRemovalFailsIsTriedAgain() {
+  var hitches = new HitchRegistry<String>();
+  boolean[] filter = {false}, stuck = {true}, touching = {true};
+  java.util.function.Consumer<String> tick = towing -> hitches.reconcile("trailer", towing, () -> fakeJoint(new boolean[1]), filters -> filters.add(handle(filter, stuck)), (a, b) -> touching[0]);
+  tick.accept("truck"); tick.accept(null);
+  touching[0] = false;
+  assertThrows(IllegalStateException.class, () -> tick.accept(null));
+  assertTrue(hitches.hasLeftovers());
+  stuck[0] = false;
+  tick.accept(null);
+  assertTrue(filter[0]);
+  assertFalse(hitches.hasLeftovers() || hitches.isParting("trailer"));
+ }
+ @Test void aTrailerThatLetsGoKeepsWhatItTowsItself() {
+  // A tows B tows C. B lets go of A; C stays on B without a tick in between.
+  var hitches = new HitchRegistry<String>();
+  boolean[] own = {false}, behind = {false}, filter = {false};
+  hitches.reconcile("B", "A", () -> fakeJoint(own));
+  hitches.reconcile("C", "B", () -> fakeJoint(behind), filters -> filters.add(fakeJoint(filter)), (a, b) -> true);
+  hitches.reconcile("B", null, () -> null);
+  assertTrue(own[0]);
+  assertFalse(behind[0] || filter[0]);
+  assertTrue(hitches.isCoherentlyJointedTo("C", "B"));
+ }
 }

@@ -1080,7 +1080,7 @@ public final class PhysicsBridge {
    // MINECRAFT-545: either side can now be a ground/flight/rotor Body or a float-only
    // BuoyantBody - createHitch only needs each side's HitchAnchor surface.
    hitches.reconcile(v, desired, () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
-     filters -> addHitchContactFilters((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), filters));
+     filters -> addHitchContactFilters((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), filters), PhysicsBridge::solidsTouch);
    return true;
   } catch (RuntimeException transientFailure) {
    return false;
@@ -1212,6 +1212,14 @@ public final class PhysicsBridge {
    if (!filter.isValid()) throw new IllegalStateException("hitch contact filter construction returned an invalid handle");
    filter.setContactsEnabled(false);
   }
+ }
+ /** Whether any solid piece of the one reaches into the other's right now, see {@link HitchRegistry#reconcile}. */
+ private static boolean solidsTouch(EntityVehicleF_Physics trailer, EntityVehicleF_Physics towing) {
+  if (!(registry.get(trailer) instanceof HitchAnchor back) || !(registry.get(towing) instanceof HitchAnchor front)) return false;
+  for (var solids : List.of(front.solids(), back.solids())) for (var solid : solids) { if (!solid.isActive()) return false; solid.updatePose(); }
+  for (var a : front.solids()) for (var b : back.solids())
+   if (SolidOverlap.touching(a.getPose().position(), a.getPose().orientation(), a.getHalfExtents(), b.getPose().position(), b.getPose().orientation(), b.getHalfExtents())) return true;
+  return false;
  }
  /**
   * A hitch/hookup connection's own {@code pos}, converted to vehicle-root-local: unchanged when
