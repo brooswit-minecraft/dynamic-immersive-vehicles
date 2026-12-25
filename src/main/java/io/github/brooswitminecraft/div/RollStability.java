@@ -9,15 +9,18 @@ import org.joml.Vector3d;
  * turn also tries to roll it outward. Its wheels stand against that with
  * {@code margin / height} (the sideways distance from the center of mass to the edge of the area
  * between the wheels, over the height of the center of mass): the sideways acceleration, in g,
- * that lifts the inner wheels. A car's tires slide long before that. A bike has no margin at all.
+ * that lifts the inner wheels. The tires of a low, wide car slide before that. A bike has no margin
+ * at all.
  *
  * <ul>
- * <li>{@link #STABLE} and wider, every ordinary car: {@link #help} is exactly 0, nothing is added.
- * <li>Narrower, on more than one track: that share of the tires' own tipping moment is taken back,
- * and the roll is damped. Neutral: with no side force there is no torque, so it never lifts a
- * vehicle, straightens it on a side slope or tips it the other way.
- * <li>All wheels on one line: the whole moment is taken back, and the bike is steered to the lean
- * at which gravity and the turn balance.
+ * <li>{@link #WIDE} and wider: nothing is ever added.
+ * <li>Narrower, on more than one track: the wheels do as much as they can by themselves, up to
+ * {@link #WHEELS_HOLD} of what lifts the inner ones. Only what the tires' tipping moment has beyond
+ * that is taken back, and the roll damped as far as that is so. So the help grades itself: none in
+ * an easy turn, more the narrower the vehicle and the harder the turn. Neutral: with no side force
+ * there is no torque, so it never lifts a vehicle or tips it the other way.
+ * <li>All wheels on one line: the wheels hold nothing, so the whole moment is taken back, and the
+ * bike is steered to the lean at which gravity and the turn balance.
  * </ul>
  *
  * <p>Roll only, around the vehicle's own length: wheelies and pitch are left alone. Nothing at all
@@ -26,20 +29,24 @@ import org.joml.Vector3d;
  */
 final class RollStability {
  private RollStability() {}
- /** {@code margin / height} from which a vehicle needs no help. */
- static final double STABLE = .75;
- /** {@code margin / height} at and under which it gets all of it. */
- static final double NARROW = .35;
+ /** How much of the moment that lifts the inner wheels a vehicle is left to hold by itself. The
+  * rest is what keeps them on the ground while its springs settle into the turn. */
+ static final double WHEELS_HOLD = .8;
+ /** {@code margin / height} from which a vehicle's own wheels hold all that tires with a grip of 1,
+  * the default, can do. */
+ static final double WIDE = 1 / WHEELS_HOLD;
  /** The steepest lean a bike is steered to, and how much of the lean at which its own body would
   * touch the ground it may use. The smaller of the two counts. */
  static final double MAX_BANK_DEGREES = 35, BANK_CLEARANCE = .8;
  static final double FADE_START_DEGREES = 50, FADE_END_DEGREES = 70;
  /** How fast a bike goes to its lean, and how hard a narrow vehicle's roll is damped (rad/s). */
  static final double BANK_RATE = 5, ROLL_DAMPING_RATE = 4;
- /** How the wheels hold the vehicle up sideways. {@code help} is 0 (none) to 1, {@code maxBank}
-  * the steepest lean (radians) a one-line vehicle is steered to. */
- record Support(double margin, double height, boolean inline, double help, double maxBank) {
-  static final Support NONE = new Support(0, 0, false, 0, 0);
+ /** How the wheels hold the vehicle up sideways. {@code maxBank} is the steepest lean (radians) a
+  * one-line vehicle is steered to. */
+ record Support(double margin, double height, boolean inline, double maxBank) {
+  static final Support NONE = new Support(0, 0, false, 0);
+  /** Whether its tires could tip it over before they slide, so that it is helped at all. */
+  boolean narrow() { return height > 0 && margin < WIDE * height; }
  }
  /**
   * {@code x}/{@code z} are the wheels' places and {@code contactY} the height of their contact
@@ -67,11 +74,9 @@ final class RollStability {
   if (!between || !(height > 0)) return Support.NONE;
   if (WheelLoadDistribution.onOneLine(x, z)) {
    double scrape = Math.atan2(Math.max(0, bodyBottomY + height), bodyHalfWidth);
-   return new Support(0, height, true, 1, Math.min(Math.toRadians(MAX_BANK_DEGREES), BANK_CLEARANCE * scrape));
+   return new Support(0, height, true, Math.min(Math.toRadians(MAX_BANK_DEGREES), BANK_CLEARANCE * scrape));
   }
-  double margin = Math.max(right, -left);
-  double help = Math.clamp((STABLE - margin / height) / (STABLE - NARROW), 0, 1);
-  return new Support(margin, height, false, help, 0);
+  return new Support(Math.max(right, -left), height, false, 0);
  }
  /**
   * The torque around {@code forward}, in N*m.
@@ -79,16 +84,17 @@ final class RollStability {
   * @param forward the vehicle's unit forward axis, {@code up} its unit up axis, both in world space
   * @param sideMoment the moment around {@code forward} of this tick's sideways tire forces
   * @param rollInertia the vehicle's moment of inertia around {@code forward}
+  * @param wheelLoad the weight its wheels carry this tick, in N
   * @param forwardSpeed its speed along {@code forward}, negative in reverse
   */
  static double torque(Support support, Vector3d forward, Vector3d up, Vector3d angularVelocity, double forwardSpeed,
      double sideMoment, double mass, double gravity, double rollInertia, boolean occupied, double wheelLoad) {
-  if (support.help() <= 0 || !occupied || !(wheelLoad > 0)) return 0;
+  if (!support.narrow() || !occupied || !(wheelLoad > 0)) return 0;
   double lean = angleAround(forward, up, new Vector3d(0, 1, 0));
   double fade = 1 - Math.clamp((Math.toDegrees(Math.abs(lean)) - FADE_START_DEGREES) / (FADE_END_DEGREES - FADE_START_DEGREES), 0, 1);
   if (!(fade > 0)) return 0;
   double rollRate = angularVelocity.dot(forward);
-  double steadying;
+  double steadying, excess = sideMoment;
   if (support.inline()) {
    // Toward the turn's center, whichever way it drives: turning rate x velocity.
    Vector3d turn = new Vector3d(0, angularVelocity.y, 0).cross(new Vector3d(forward).mul(forwardSpeed));
@@ -97,11 +103,14 @@ final class RollStability {
    double error = angleAround(forward, up, turn.add(0, gravity, 0));
    steadying = rollInertia * BANK_RATE * (BANK_RATE * error - 2 * rollRate);
   } else {
-   steadying = -rollInertia * ROLL_DAMPING_RATE * rollRate;
+   double beyond = Math.abs(sideMoment) - WHEELS_HOLD * support.margin() * wheelLoad;
+   if (!(beyond > 0)) return 0;
+   excess = Math.copySign(beyond, sideMoment);
+   steadying = -rollInertia * ROLL_DAMPING_RATE * rollRate * beyond / Math.abs(sideMoment);
   }
   // Each part no more than the vehicle's whole weight could do at the height of its center of mass.
   double limit = mass * gravity * support.height();
-  double torque = (Math.clamp(steadying, -limit, limit) - Math.clamp(sideMoment, -limit, limit)) * support.help() * fade;
+  double torque = (Math.clamp(steadying, -limit, limit) - Math.clamp(excess, -limit, limit)) * fade;
   return Double.isFinite(torque) ? torque : 0;
  }
  /** The turn around {@code axis} that brings {@code from} closest to {@code to}, in radians. */
