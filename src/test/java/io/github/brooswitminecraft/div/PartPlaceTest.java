@@ -3,6 +3,7 @@ import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.entities.instances.APart;
 import minecrafttransportsimulator.entities.instances.PartGroundDevice;
+import minecrafttransportsimulator.jsondefs.JSONPart;
 import minecrafttransportsimulator.jsondefs.JSONPartDefinition;
 import org.joml.Matrix3d;
 import org.joml.Quaterniond;
@@ -60,11 +61,7 @@ class PartPlaceTest {
  /** A part as IV leaves it after {@code ticks} updates: {@code slot} is what its slot says,
   * {@code turn} what its last update made of that and its animations. */
  private static APart part(APart on, long ticks, Vector3d at, Quaterniond slot, Quaterniond turn) throws ReflectiveOperationException {
-  var unsafeClass = Class.forName("sun.misc.Unsafe");
-  var unsafe = unsafeClass.getDeclaredField("theUnsafe");
-  unsafe.setAccessible(true);
-  // IV's own constructor needs a world and a loaded pack; everything read here is set below.
-  var part = (APart) unsafeClass.getMethod("allocateInstance", Class.class).invoke(unsafe.get(null), PartGroundDevice.class);
+  var part = bare(PartGroundDevice.class);
   boolean updated = ticks > 0;
   var parentTurn = on == null ? VEHICLE : quaternion(on.orientation);
   var parentAt = on == null ? VEHICLE_AT : new Vector3d(on.position.x, on.position.y, on.position.z);
@@ -79,6 +76,14 @@ class PartPlaceTest {
   set(part, "localOrientation", matrix(updated ? turn : NONE));
   set(part, "orientation", matrix(new Quaterniond(parentTurn).mul(updated ? turn : slot)));
   return part;
+ }
+ /** An instance with nothing set: IV's own constructors need a world and a loaded pack, and
+  * everything read here is set by the test. */
+ private static <T> T bare(Class<T> type) throws ReflectiveOperationException {
+  var unsafeClass = Class.forName("sun.misc.Unsafe");
+  var unsafe = unsafeClass.getDeclaredField("theUnsafe");
+  unsafe.setAccessible(true);
+  return type.cast(unsafeClass.getMethod("allocateInstance", Class.class).invoke(unsafe.get(null), type));
  }
  private static void set(APart part, String name, Object value) throws ReflectiveOperationException {
   var field = APart.class.getField(name);
@@ -126,5 +131,80 @@ class PartPlaceTest {
   var nextTick = matrix(new Quaterniond(VEHICLE).rotateY(Math.toRadians(4)).rotateZ(Math.toRadians(3)));
   var mixed = HitchJoint.vehicleRootLocalOrientation(nextTick, plate.orientation);
   assertTrue(Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(expected.dot(mixed))))) > 4.5, "the two moments do differ");
+ }
+
+ // Where a part belongs at rest, which the tapered chassis ends start from.
+ private static Point3D point(Vector3d v) { return v == null ? null : new Point3D(v.x, v.y, v.z); }
+ /** A part in a slot at {@code pos}, turned by {@code rot} and scaled by {@code partScale}, that has
+  * its own {@code slotOffset}; null is what a pack leaves out. {@code on} is the part it sits on, or
+  * null for one right on a vehicle of the ordinary size. */
+ private static APart slotted(APart on, Vector3d pos, Quaterniond rot, Vector3d partScale, Vector3d slotOffset) throws ReflectiveOperationException {
+  var vehicle = bare(PartGroundDevice.class);
+  set(vehicle, "scale", new Point3D(1, 1, 1));
+  var part = bare(PartGroundDevice.class);
+  var slot = new JSONPartDefinition();
+  slot.pos = point(pos);
+  slot.rot = rot == null ? null : matrix(rot);
+  slot.partScale = point(partScale);
+  var definition = bare(JSONPart.class);
+  definition.generic = bare(JSONPart.JSONPartGeneric.class);
+  definition.generic.slotOffset = point(slotOffset);
+  set(part, "partOn", on);
+  set(part, "entityOn", on == null ? vehicle : on);
+  set(part, "placementDefinition", slot);
+  set(part, "definition", definition);
+  return part;
+ }
+ private static Vector3d v(double x, double y, double z) { return new Vector3d(x, y, z); }
+
+ @Test void aPartsOwnOffsetFromItsSlotCounts() throws Exception {
+  at(v(.8, -.3, 2), PartPlace.atRest(slotted(null, v(.8, -.3, 2), null, null, null)));
+  at(v(.8, -.2, 3), PartPlace.atRest(slotted(null, v(.8, -.3, 2), null, null, v(0, .1, 1))));
+ }
+ @Test void aScaledAxleSpreadsItsWheelsButDoesNotMoveItself() throws Exception {
+  var axle = slotted(null, v(0, -.3, 2), null, v(2, 2, 2), null);
+  at(v(0, -.3, 2), PartPlace.atRest(axle));
+  at(v(0, -.3, 4), PartPlace.atRest(slotted(axle, v(0, 0, 1), null, null, null)));
+ }
+ @Test void aSlotsScaleCountsFromTheNextPartOnAndAddsUpDownTheChain() throws Exception {
+  var frame = slotted(null, v(0, 0, 1), null, v(2, 1, 3), null);
+  var axle = slotted(frame, v(.5, .2, 1), null, v(1, 4, .5), null);
+  at(v(1, .2, 4), PartPlace.atRest(axle));
+  // 2, 1 and 3 times 1, 4 and .5: what the wheel's place on the axle is measured in.
+  at(v(2, 4.2, 5.5), PartPlace.atRest(slotted(axle, v(.5, 1, 1), null, v(9, 9, 9), null)));
+ }
+ @Test void offsetsTurnsAndScalesGoTogetherAsImmersiveVehiclesPutsThem() throws Exception {
+  // Along the axle's own length, turned a quarter to the left: its z is the vehicle's x.
+  var axle = slotted(null, v(0, -.25, 2), yaw(90), v(1, 1, 2), v(0, 0, .5));
+  at(v(0, -.25, 2.5), PartPlace.atRest(axle));
+  var wheel = slotted(axle, v(.2, 0, .5), yaw(-90), null, v(0, .1, .1));
+  // (.2, .1, .6) scaled to (.2, .1, 1.2), then turned.
+  at(v(1.2, -.15, 2.3), PartPlace.atRest(wheel));
+  // The brake on that wheel is back in the vehicle's own direction and keeps the axle's scale.
+  at(v(1.2, -.15, 3.3), PartPlace.atRest(slotted(wheel, v(0, 0, .5), null, null, null)));
+ }
+ @Test void restIsWhereAnUnanimatedPartReallyIs() throws Exception {
+  // The same axle and wheel as IV leaves them in the world: what it draws and what the wheel's own
+  // ray uses agree with what the chassis ends are built from.
+  var axle = slotted(null, v(0, -.25, 2), yaw(90), v(1, 1, 2), v(0, 0, .5));
+  var wheel = slotted(axle, v(.2, 0, .5), yaw(-90), null, v(0, .1, .1));
+  var liveAxle = part(null, 60, v(0, -.25, 2.5), yaw(90), yaw(90));
+  var liveWheel = part(liveAxle, 60, v(.2, .1, 1.2), yaw(-90), yaw(-90));
+  at(PartPlace.onVehicle(liveAxle), PartPlace.atRest(axle));
+  at(PartPlace.onVehicle(liveWheel), PartPlace.atRest(wheel));
+ }
+ @Test void theUndersideIsRaisedForWhereTheWheelsReallyAre() throws Exception {
+  // A slot at 1 with an offset of 1 is a wheel at 2: a chassis end measured from 1 would think the
+  // hull reaches a block further past its wheels than it does.
+  double[] z = new double[4], bottom = new double[4], radius = {.4, .4, .4, .4};
+  for (int i = 0; i < 4; i++) {
+   double end = i < 2 ? 1 : -1;
+   var place = PartPlace.atRest(slotted(null, v(i % 2 == 0 ? .8 : -.8, 0, end), null, null, v(0, 0, end)));
+   z[i] = place.z; bottom[i] = place.y - .4;
+  }
+  assertArrayEquals(new double[]{2, 2, -2, -2}, z, 1e-9);
+  var right = ChassisEndTaper.derive(-3, 3, 0, 1, z, bottom, radius);
+  assertEquals(ChassisEndTaper.derive(-3, 3, 0, 1, new double[]{2, 2, -2, -2}, bottom, radius), right);
+  assertNotEquals(ChassisEndTaper.derive(-3, 3, 0, 1, new double[]{1, 1, -1, -1}, bottom, radius), right);
  }
 }

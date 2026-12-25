@@ -1,4 +1,5 @@
 package io.github.brooswitminecraft.div;
+import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.entities.instances.APart;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
@@ -25,18 +26,27 @@ final class PartPlace {
   return nested(offset, vehicle, new Vector3d(top.position.x, top.position.y, top.position.z),
     new Vector3d(part.position.x, part.position.y, part.position.z));
  }
- /** Where the part's slot puts it, before any animation: the same every tick, whatever the
+ /** Where the part belongs on the vehicle before any animation: the same every tick, whatever the
   * suspension is doing. */
- static Vector3d atRest(APart part) {
-  var pos = part.placementDefinition.pos;
-  var place = new Vector3d(pos.x, pos.y, pos.z);
-  for (APart on = part.partOn; on != null; on = on.partOn) {
-   if (on.placementDefinition.rot != null) HitchJoint.localJointFrame(on.placementDefinition.rot).transform(place);
-   pos = on.placementDefinition.pos;
-   place.add(pos.x, pos.y, pos.z);
-  }
-  return place;
+ static Vector3d atRest(APart part) { return rest(part).place; }
+ /** A part's place, turn and scale on the vehicle at rest. */
+ private record Rest(Vector3d place, Quaterniond turn, Vector3d scale) {}
+ /** Goes through the same steps as IV's {@code APart.update}, without its animations: the slot's
+  * offset and the part's own {@code slotOffset} together, scaled by what the part sits on (so not by
+  * the slot's own {@code partScale}, which counts from the next part on), then turned as that is. */
+ private static Rest rest(APart part) {
+  var slot = part.placementDefinition;
+  var on = part.partOn != null ? rest(part.partOn) : new Rest(new Vector3d(), new Quaterniond(), vector(part.entityOn.scale));
+  var place = vector(slot.pos);
+  if (part.definition.generic.slotOffset != null) place.add(vector(part.definition.generic.slotOffset));
+  on.turn.transform(place.mul(on.scale)).add(on.place);
+  var turn = new Quaterniond(on.turn);
+  if (slot.rot != null) turn.mul(HitchJoint.localJointFrame(slot.rot));
+  var scale = new Vector3d(on.scale);
+  if (slot.partScale != null) scale.mul(vector(slot.partScale));
+  return new Rest(place, turn, scale);
  }
+ private static Vector3d vector(Point3D p) { return new Vector3d(p.x, p.y, p.z); }
  /** {@code topOffset} is where the part that sits right on the vehicle is, {@code topPosition} the
   * same point in the world, {@code vehicle} the vehicle's rotation there. */
  static Vector3d nested(Vector3dc topOffset, Quaterniondc vehicle, Vector3dc topPosition, Vector3dc partPosition) {
