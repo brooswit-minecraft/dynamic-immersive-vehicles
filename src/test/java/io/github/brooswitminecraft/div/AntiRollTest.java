@@ -145,4 +145,46 @@ class AntiRollTest {
   double t2 = AntiRoll.transfer(0.1, 0.2, 60000, 50000, 480.0, 620.0, 0.6);
   assertEquals(t1, -t2, 1e-9);
  }
+ // ---- derivedStiffness: what a vehicle gets when nobody set a value ----
+ private static double[] all(int n, double value) { double[] a = new double[n]; java.util.Arrays.fill(a, value); return a; }
+ private static double derived(double[] x, double[] z, double height) {
+  return AntiRoll.derivedStiffness(x, z, WheelLoadDistribution.shares(x, z), all(x.length, 1), all(x.length, height), .3);
+ }
+ /** Righting torque of the springs and the bar together over what gravity tips the body with. */
+ private static double ratio(double[] x, double[] z, double height, double stiffness) {
+  double[] share = WheelLoadDistribution.shares(x, z);
+  int[] partner = AntiRoll.pairPartners(x, z);
+  double sum = 0;
+  for (int i = 0; i < x.length; i++) sum += share[i] * x[i] * x[i] * (partner[i] >= 0 ? 1 + stiffness : 1) / .15;
+  return sum / height;
+ }
+ @Test void aNarrowTallQuadGetsAWholeBar() {
+  // The official quad's own measures.
+  double[] x = {.35, -.375, .375, -.375}, z = {-.6875, -.6875, .625, .625};
+  assertEquals(1, derived(x, z, .80));
+  assertTrue(ratio(x, z, .80, 0) < 1.2 && ratio(x, z, .80, 1) > 2.2);
+ }
+ @Test void wideVehiclesGetExactlyNone() {
+  assertEquals(0, derived(new double[]{.8, -.8, .8, -.8}, new double[]{1.4, 1.4, -1.4, -1.4}, .9), "sedan");
+  assertEquals(0, derived(new double[]{1.4, -1.4, .94, -.94, 1.38, -1.38}, new double[]{2.9, 2.9, -2.1, -2.1, -3.6, -3.6}, 2.3), "truck");
+ }
+ @Test void whatIsMissingIsAddedAndNoMore() {
+  double[] x = {.55, -.55, .55, -.55}, z = {1, 1, -1, -1};
+  double stiffness = derived(x, z, 1);
+  assertTrue(stiffness > 0 && stiffness < 1, "stiffness " + stiffness);
+  assertEquals(AntiRoll.DERIVED_ROLL_RATIO, ratio(x, z, 1, stiffness), 1e-9);
+ }
+ @Test void aBikeHasNoAxleToStiffenAndATrikeUsesItsOwn() {
+  assertEquals(0, derived(new double[]{0, 0}, new double[]{.8, -.8}, .9));
+  double trike = derived(new double[]{0, .45, -.45}, new double[]{1, -.6, -.6}, .8);
+  assertTrue(trike > 0 && trike <= 1, "trike " + trike);
+ }
+ @Test void stifferSpringsNeedLessBarAndNonsenseGivesNone() {
+  double[] x = {.55, -.55, .55, -.55}, z = {1, 1, -1, -1}, share = all(4, .25), height = all(4, 1);
+  double soft = AntiRoll.derivedStiffness(x, z, share, all(4, 1), height, .3), stiff = AntiRoll.derivedStiffness(x, z, share, all(4, 1.2), height, .3);
+  assertTrue(stiff < soft);
+  assertEquals(0, AntiRoll.derivedStiffness(x, z, share, all(4, 1), all(4, -1), .3), "a center of mass below the ground");
+  assertEquals(0, AntiRoll.derivedStiffness(x, z, share, all(4, Double.NaN), height, .3));
+  assertEquals(0, AntiRoll.derivedStiffness(new double[0], new double[0], new double[0], new double[0], new double[0], .3));
+ }
 }

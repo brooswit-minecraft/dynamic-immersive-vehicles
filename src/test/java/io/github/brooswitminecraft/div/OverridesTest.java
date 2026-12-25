@@ -70,7 +70,7 @@ class OverridesTest {
   assertEquals(30.0, r.marineSteerDegrees, "marineSteerDegrees has no flat fallback of its own - it inherits the resolved maxSteerDegrees (30deg here)");
   assertEquals(0.5, r.hullFillFactor); assertEquals(400.0, r.waterDrag); assertEquals(6000.0, r.propellerForce);
   assertEquals(0.0, r.angularWaterDrag, "angularWaterDrag's fallback is 0 - no rotational damping term unless configured");
-  assertEquals(0.0, r.antiRollStiffness, "antiRollStiffness's fallback is 0 - no axle anti-roll coupling unless configured");
+  assertNull(r.antiRollStiffness, "antiRollStiffness has no flat fallback - unset, AntiRoll.derivedStiffness works it out from the vehicle's shape");
   assertEquals(FlightForces.DEFAULT_STALL_ANGLE_DEGREES, r.stallAngleDegrees, "stallAngleDegrees falls back to FlightForces's own previously-hardcoded 15deg");
   assertEquals(FlightForces.DEFAULT_LIFT_SLOPE, r.liftSlope, 1e-9, "liftSlope falls back to FlightForces's own previously-hardcoded 2*pi");
   assertEquals(FlightForces.DEFAULT_CONTROL_SURFACE_SLOPE, r.controlSurfaceSlope, 1e-9, "controlSurfaceSlope falls back to the same previously-hardcoded 2*pi");
@@ -102,7 +102,6 @@ class OverridesTest {
   assertNotNull(r.marineSteerDegrees);
   assertNotNull(r.hullFillFactor); assertNotNull(r.waterDrag); assertNotNull(r.propellerForce);
   assertNotNull(r.angularWaterDrag);
-  assertNotNull(r.antiRollStiffness);
   assertNotNull(r.stallAngleDegrees); assertNotNull(r.liftSlope); assertNotNull(r.controlSurfaceSlope);
   assertNotNull(r.aileronAuthorityScale); assertNotNull(r.elevatorAuthorityScale); assertNotNull(r.rudderAuthorityScale);
   assertNotNull(r.cyclicLimitDegrees); assertNotNull(r.cyclicAuthorityScale); assertNotNull(r.yawAuthorityScale);
@@ -115,7 +114,7 @@ class OverridesTest {
   assertNotNull(r.parasiticDragMultiplier); assertNotNull(r.oswaldEfficiency);
  }
 
- // MINECRAFT-519: antiRollStiffness - dimensionless 0 (off, the FALLBACK) to 1 (fully-rigid-bar)
+ // MINECRAFT-519: antiRollStiffness - dimensionless 0 (off) to 1 (fully-rigid-bar)
  // axle anti-roll coupling strength; see AntiRoll's own doc for the actual redistribution math.
 
  @Test void antiRollStiffnessOutOfRangeFailsValidation() {
@@ -136,7 +135,9 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.antiRollStiffness = 0.35;
    Overrides.setForTest(java.util.Map.of("packid:anti_roll_vehicle", override));
    assertEquals(0.35, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness,
-     "an explicit operator override must take precedence over the 0.0 fallback");
+     "an explicit operator override must take precedence over the derived value");
+   override.antiRollStiffness = 0.0;
+   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
@@ -227,7 +228,9 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.rotorAngularDampingCoefficient = 4.5;
    Overrides.setForTest(java.util.Map.of("packid:damped_rotor_vehicle", override));
    assertEquals(4.5, Overrides.resolved("packid:damped_rotor_vehicle").rotorAngularDampingCoefficient,
-     "an explicit operator override must take precedence over the 0.0 fallback");
+     "an explicit operator override must take precedence over the derived value");
+   override.antiRollStiffness = 0.0;
+   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
@@ -391,7 +394,9 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.fixedWingAngularDampingCoefficient = 4.5;
    Overrides.setForTest(java.util.Map.of("packid:damped_fixed_wing_vehicle", override));
    assertEquals(4.5, Overrides.resolved("packid:damped_fixed_wing_vehicle").fixedWingAngularDampingCoefficient,
-     "an explicit operator override must take precedence over the 0.0 fallback");
+     "an explicit operator override must take precedence over the derived value");
+   override.antiRollStiffness = 0.0;
+   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
@@ -555,7 +560,9 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.rotorAirDragCoefficient = 1.2;
    Overrides.setForTest(java.util.Map.of("packid:drag_rotor_vehicle", override));
    assertEquals(1.2, Overrides.resolved("packid:drag_rotor_vehicle").rotorAirDragCoefficient,
-     "an explicit operator override must take precedence over the 0.0 fallback");
+     "an explicit operator override must take precedence over the derived value");
+   override.antiRollStiffness = 0.0;
+   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
@@ -620,7 +627,9 @@ class OverridesTest {
    var override = new Overrides.Tuning(); override.angularWaterDrag = 123.0;
    Overrides.setForTest(java.util.Map.of("packid:angular_drag_vehicle", override));
    assertEquals(123.0, Overrides.resolved("packid:angular_drag_vehicle").angularWaterDrag,
-     "an explicit operator override must take precedence over the 0.0 fallback");
+     "an explicit operator override must take precedence over the derived value");
+   override.antiRollStiffness = 0.0;
+   assertEquals(0.0, Overrides.resolved("packid:anti_roll_vehicle").antiRollStiffness, "a set 0 stays a 0, it is not 'unset'");
   } finally {
    Overrides.setForTest(java.util.Map.of());
   }
