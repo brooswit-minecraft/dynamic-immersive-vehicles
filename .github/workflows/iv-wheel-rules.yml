@@ -21,7 +21,9 @@ jobs:
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
           curl -sfLo g.jar https://repo1.maven.org/maven2/com/google/code/gson/gson/2.13.1/gson-2.13.1.jar
           java -cp g.jar qa/tmp/Air.java build/packs
-          for c in $(unzip -l "$J" | grep -oE "minecrafttransportsimulator/entities/(instances/PartGroundDevice|instances/EntityVehicleF_Physics|components/AEntityVehicle[A-Z]_[A-Za-z]*).class" | sed 's/.class//;s,/,.,g' | sort -u); do
-            javap -p -cp "$J" $c | grep -iE "\(.*\)" | grep -iE "brak|skid|fric|ground" | sed "s/^/METH ${c##*.} /;s/$M\.//g"
-            for m in getBrakingForce getSkiddingForce getMotiveFriction getFrictionLoss getLateralFriction moveVehicle; do show $c $m 400 | sed "s/^/B ${c##*.} /" | cut -c1-170 | head -230; done
+          mkdir x; (cd x; unzip -q "../$J" 'minecrafttransportsimulator/*')
+          for f in $(grep -rlE "groundedGroundDevices|groundDeviceCollective" x --include=*.class); do
+            c=$(echo ${f#x/} | sed 's/.class$//;s,/,.,g'); echo "HAS $c"
+            javap -p -cp "$J" "$c" | grep "(" | grep -iE "brak|skid|frict|ground" | sed "s/^/METH ${c##*.} /;s/$M\.//g"
+            for m in getBrakingForce getSkiddingForce getMotiveFriction getLateralFriction; do show "$c" $m 400 | sed "s/^/B ${c##*.} /" | cut -c1-170 | head -230; done
           done
