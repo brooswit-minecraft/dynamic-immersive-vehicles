@@ -2248,10 +2248,51 @@ public final class PhysicsBridge {
   * counts as grounded for anti-roll, axle drive sharing and native {@code groundedGroundDevices}).
   * Every hit within the old reach ({@code compression>=0}) does, exactly as before. A hit found only
   * in the extra search reach ({@code compression<0}) does only while it actually supports load;
-  * an unloaded one is treated as the miss it would have been before this ticket.
+  * an unloaded one is treated as the miss it would have been before this ticket. Checked twice:
+  * on Phase 1's load, and again on the final load after anti-roll ({@link #postCouplingContacts}).
   */
  static boolean wheelHitCountsAsGrounded(double compression, double normal) {
   return compression >= 0 || normal > 0;
+ }
+ /** Result of {@link #postCouplingContacts}: per hit, its load after anti-roll and whether it stays
+  * a contact; per wheel, the grounded flag and load the downstream consumers see. */
+ record PostCouplingContacts(double[] finalNormal, boolean[] keep, boolean[] wheelGrounded, double[] wheelLoad) {}
+ /**
+  * {@code stepGround}'s optional axle anti-roll coupling (MINECRAFT-519, see {@link AntiRoll}) plus
+  * the MINECRAFT-629 review's post-coupling grounded check. Inputs are per hit ({@code
+  * hitWheelIndex}, raw {@code compression}, pre-coupling {@code normal}) and per wheel ({@code
+  * pairPartner} from {@link AntiRoll#pairPartners}, {@code wheelRate}). Coupling runs only when
+  * {@code stiffness>0} and only for a pair whose BOTH wheels have a hit; it is exactly the loop
+  * {@code stepGround} ran before (transfer from the pre-coupling loads, equal and opposite). Then
+  * every hit is checked again with {@link #wheelHitCountsAsGrounded} against its FINAL load: an
+  * extra-reach-only hit ({@code compression<0}) whose load all went to its partner is not kept,
+  * while the partner keeps what it received, and a hit inside the old reach is always kept.
+  */
+ static PostCouplingContacts postCouplingContacts(int wheelCount, int[] hitWheelIndex, double[] compression, double[] normal,
+   int[] pairPartner, double[] wheelRate, double stiffness) {
+  int n=hitWheelIndex.length;
+  double[] finalNormal=normal.clone();
+  if (stiffness > 0 && pairPartner != null && wheelRate != null) {
+   int[] hitIndexForWheel=new int[wheelCount];
+   java.util.Arrays.fill(hitIndexForWheel,-1);
+   for (int i=0;i<n;i++) hitIndexForWheel[hitWheelIndex[i]]=i;
+   for (int wi=0; wi<pairPartner.length; wi++) {
+    int partnerWi=pairPartner[wi];
+    if (partnerWi<=wi) continue; // unpaired (-1), or already handled from the partner's own side
+    int hi=hitIndexForWheel[wi], hj=hitIndexForWheel[partnerWi];
+    if (hi<0 || hj<0) continue; // one or both sides not actually grounded this tick - leave both alone
+    double t=AntiRoll.transfer(compression[hi],compression[hj],wheelRate[wi],wheelRate[partnerWi],normal[hi],normal[hj],stiffness);
+    finalNormal[hi]=normal[hi]+t;
+    finalNormal[hj]=normal[hj]-t;
+   }
+  }
+  boolean[] keep=new boolean[n], wheelGrounded=new boolean[wheelCount];
+  double[] wheelLoad=new double[wheelCount];
+  for (int i=0;i<n;i++) {
+   keep[i]=wheelHitCountsAsGrounded(compression[i],finalNormal[i]);
+   if (keep[i]) { wheelGrounded[hitWheelIndex[i]]=true; wheelLoad[hitWheelIndex[i]]=finalNormal[i]; }
+  }
+  return new PostCouplingContacts(finalNormal,keep,wheelGrounded,wheelLoad);
  }
  /**
   * MINECRAFT-520: this wheel's own composed {@code MultiContactFrictionSolver.FrictionContact}
@@ -3556,32 +3597,47 @@ public final class PhysicsBridge {
    // have, never a smaller one. Bypassed entirely (zero allocation, zero behavior change) when
    // stiffness is exactly the documented 0 FALLBACK - the ticket's explicit "default zero/off
    // preserving accepted handling" and zero/default-equivalence expectation.
-   if (!hits.isEmpty() && tuning.antiRollStiffness != null && tuning.antiRollStiffness > 0) {
-    int[] pairPartner=AntiRoll.pairPartners(loadShareX,loadShareZ);
-    int[] hitIndexForWheel=new int[wheels.size()];
-    java.util.Arrays.fill(hitIndexForWheel,-1);
-    for (int i=0;i<hits.size();i++) hitIndexForWheel[hits.get(i).wheelIndex()]=i;
-    double[] newNormal=new double[hits.size()];
-    for (int i=0;i<hits.size();i++) newNormal[i]=hits.get(i).normal();
-    for (int wi=0; wi<pairPartner.length; wi++) {
-     int partnerWi=pairPartner[wi];
-     if (partnerWi<=wi) continue; // unpaired (-1), or already handled from the partner's own side
-     int hi=hitIndexForWheel[wi], hj=hitIndexForWheel[partnerWi];
-     if (hi<0 || hj<0) continue; // one or both sides not actually grounded this tick - leave both alone
-     double normalA=hits.get(hi).normal(), normalB=hits.get(hj).normal();
-     // MINECRAFT-539: each side's own EFFECTIVE (axle-resolved) spring multiplier, not the flat
-     // vehicle-wide tuning.suspensionSpringMultiplier - this is the SAME per-wheel rate Phase 1
-     // above already used to build that wheel's own wheelSpring, so an anti-roll pair with an
-     // axle-specific multiplier configured sees the same calibrated rate anti-roll's own
-     // restoring-force conversion already depends on (see this class's own doc immediately above
-     // for why using the pair's own rate, not a shared one, matters).
-     double rateA=suspensionSpringForShare(mass,loadShares[wi],tuning.suspensionTravel,gravity,axleSpringMultipliers[wi]);
-     double rateB=suspensionSpringForShare(mass,loadShares[partnerWi],tuning.suspensionTravel,gravity,axleSpringMultipliers[partnerWi]);
-     double t=AntiRoll.transfer(hits.get(hi).compression(),hits.get(hj).compression(),rateA,rateB,normalA,normalB,tuning.antiRollStiffness);
-     newNormal[hi]=normalA+t;
-     newNormal[hj]=normalB-t;
+   // The coupling arithmetic itself lives in postCouplingContacts (unchanged, only moved so a
+   // caller-path regression can run it). MINECRAFT-629 review: that same method then reapplies
+   // wheelHitCountsAsGrounded to each hit's FINAL (post-coupling) load, because anti-roll can hand
+   // an extra-reach-only hit's whole load to its partner. Such a hit is dropped here like a miss
+   // (its partner keeps the transferred load), so it never reaches axle drive sharing, native
+   // groundedGroundDevices or Phase 3's contactThisTick/animateAsOnGround. A hit inside the old
+   // reach is always kept, even at zero load, exactly as before. With anti-roll off nothing changes:
+   // every hit already passed the same check before this point.
+   if (!hits.isEmpty()) {
+    double antiRollStiffness=tuning.antiRollStiffness!=null?tuning.antiRollStiffness:0;
+    int[] hitWheelIndex=new int[hits.size()];
+    double[] hitCompression=new double[hits.size()], hitNormal=new double[hits.size()];
+    for (int i=0;i<hits.size();i++) {
+     hitWheelIndex[i]=hits.get(i).wheelIndex(); hitCompression[i]=hits.get(i).compression(); hitNormal[i]=hits.get(i).normal();
     }
-    for (int i=0;i<hits.size();i++) if (newNormal[i]!=hits.get(i).normal()) hits.set(i,hits.get(i).withNormal(newNormal[i]));
+    int[] pairPartner=null;
+    double[] wheelRate=null;
+    if (antiRollStiffness > 0) {
+     pairPartner=AntiRoll.pairPartners(loadShareX,loadShareZ);
+     // MINECRAFT-539: each side's own EFFECTIVE (axle-resolved) spring multiplier, not the flat
+     // vehicle-wide tuning.suspensionSpringMultiplier - the SAME per-wheel rate Phase 1 above
+     // already used to build that wheel's own wheelSpring.
+     wheelRate=new double[wheels.size()];
+     for (int wi=0;wi<wheels.size();wi++)
+      wheelRate[wi]=suspensionSpringForShare(mass,loadShares[wi],tuning.suspensionTravel,gravity,axleSpringMultipliers[wi]);
+    }
+    var coupled=postCouplingContacts(wheels.size(),hitWheelIndex,hitCompression,hitNormal,pairPartner,wheelRate,antiRollStiffness);
+    var kept=new java.util.ArrayList<WheelHit>(hits.size());
+    for (int i=0;i<hits.size();i++) {
+     var h=hits.get(i);
+     if (!coupled.keep()[i]) {
+      h.wheel().contactThisTick=false;
+      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+h.wheel().localOffset
+        +" compression="+h.compression()+" normalBeforeAntiRoll="+h.normal()+" normalAfterAntiRoll="+coupled.finalNormal()[i]
+        +" SEARCH_ONLY_UNLOADED_AFTER_ANTI_ROLL");
+      continue;
+     }
+     kept.add(coupled.finalNormal()[i]!=h.normal()?h.withNormal(coupled.finalNormal()[i]):h);
+    }
+    hits.clear();
+    hits.addAll(kept);
    }
    // MINECRAFT-532: opt-in contact-aware axle drive-force sharing - deliberately AFTER the
    // anti-roll pass above, so the per-wheel `load` this consults is the FINAL, already-
