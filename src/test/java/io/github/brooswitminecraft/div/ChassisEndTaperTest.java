@@ -212,7 +212,8 @@ class ChassisEndTaperTest {
  }
  @Test void aLowLongNoseIsRaisedAsFarAsItsBoxAllows() {
   var c = lowCar(.34);
-  assertEquals(1.4, c.length(), EPS, "starts at the axle that reaches furthest");
+  assertEquals(1.2, c.frontLength(), EPS, "nearly equal overhangs share the shorter one");
+  assertEquals(1.2, c.rearLength(), EPS);
   assertEquals(ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8, c.frontRise(), EPS);
   assertEquals(ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8, c.rearRise(), EPS);
   assertEquals(0, c.undersideRaise(), "the middle stays where it is");
@@ -230,7 +231,7 @@ class ChassisEndTaperTest {
  @Test void theHullUnderAWheelsOwnLeadingEdgeStillClearsASlab() {
   var c = ChassisEndTaper.derive(-.5, 1.6, .36, .44, d(1.25, 1.25, 0, 0), d(0, 0, 0, 0), d(.375, .375, .375, .375));
   assertEquals(.14, c.frontRise(), EPS);
-  assertTrue(c.length() >= c.frontRise(), "never steeper than 45 degrees");
+  assertEquals(.35, c.frontLength(), EPS, "no further back than the front axle");
  }
  @Test void aSingleAxleOrNoWheelsDerivesNothing() {
   assertNull(ChassisEndTaper.derive(-2, 2, .3, .5, d(0, 0), d(0, 0), d(.4, .4)));
@@ -250,7 +251,90 @@ class ChassisEndTaperTest {
   assertFalse(ChassisEndTaper.differs(null, null));
   assertTrue(ChassisEndTaper.differs(c, null));
   assertTrue(ChassisEndTaper.differs(null, c));
-  assertFalse(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.length() + .01, c.frontRise(), c.rearRise())));
-  assertTrue(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.length(), c.frontRise() - .1, c.rearRise())));
+  assertFalse(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.frontLength() + .01, c.frontRise(), c.rearRise())));
+  assertTrue(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.frontLength(), c.frontRise() - .1, c.rearRise())));
+ }
+
+ // --- Wheel order, and ends that reached past their axle.
+
+ @Test void theOrderOfTheWheelsDoesNotMatter() {
+  // One front tire is flat or smaller: its lowest point is .25 up on the same axle.
+  double[] z = d(1.6, 1.6, -1.8, -1.8), bottom = d(0, .25, 0, 0), radius = d(.5, .25, .5, .5);
+  var first = ChassisEndTaper.derive(-3, 3, .65, .8, z, bottom, radius);
+  int[][] orders = {{1, 0, 2, 3}, {2, 3, 0, 1}, {3, 1, 2, 0}, {0, 2, 1, 3}};
+  for (int[] o : orders) assertEquals(first, ChassisEndTaper.derive(-3, 3, .65, .8, pick(z, o), pick(bottom, o), pick(radius, o)));
+  assertEquals(.48, first.frontRise(), EPS, "the wheel that needs more decides");
+ }
+ private static double[] pick(double[] v, int[] order) {
+  double[] out = new double[order.length];
+  for (int i = 0; i < out.length; i++) out[i] = v[order[i]];
+  return out;
+ }
+ @Test void aVehicleTurnedAroundGetsItsEndsTurnedAround() {
+  var c = ChassisEndTaper.derive(-3.4, 2.6, .3, .8, d(2, 1.98, -1.4), d(0, .1, .05), d(.4, .3, .45));
+  var m = ChassisEndTaper.derive(-2.6, 3.4, .3, .8, d(1.4, -1.98, -2), d(.05, .1, 0), d(.45, .3, .4));
+  assertEquals(c.frontLength(), m.rearLength(), EPS); assertEquals(c.rearLength(), m.frontLength(), EPS);
+  assertEquals(c.frontRise(), m.rearRise(), EPS); assertEquals(c.rearRise(), m.frontRise(), EPS);
+ }
+ @Test void eachEndStopsAtItsOwnAxle() {
+  // The rear overhang is .2 and the front one the whole front half.
+  var c = ChassisEndTaper.derive(-3, 3, .2, .8, d(0, 0, -2.8, -2.8), d(0, 0, 0, 0), d(.35, .35, .35, .35));
+  assertEquals(2.4, c.frontLength(), EPS);
+  assertEquals(.2, c.rearLength(), EPS);
+  assertEquals(.3, c.rearRise(), EPS);
+  assertWholeBetween(ChassisEndTaper.plan(new Vector3d(1, .4, 3), 1000, c), -2.8, .6);
+ }
+ /** The bottom of the hull is flat, at full depth and without a gap from one Z to the other. */
+ private static void assertWholeBetween(ChassisEndTaper.Plan plan, double from, double to) {
+  double low = -plan.centralHalfExtents().z, high = plan.centralHalfExtents().z;
+  if (plan.filler() != null) {
+   var f = plan.filler();
+   assertEquals(plan.centralHalfExtents().y, f.halfExtents().y, EPS);
+   assertEquals(0, f.localCenter().y, 0);
+   double near = f.localCenter().z - f.halfExtents().z, far = f.localCenter().z + f.halfExtents().z;
+   if (far <= low + EPS) { assertEquals(low, far, EPS); low = near; } else { assertEquals(high, near, EPS); high = far; }
+  }
+  assertEquals(from, low, EPS); assertEquals(to, high, EPS);
+  double rearStart = Double.NEGATIVE_INFINITY, frontStart = Double.POSITIVE_INFINITY;
+  for (var c : plan.rear().bottomFaceCorners()) rearStart = Math.max(rearStart, c.z);
+  for (var c : plan.front().bottomFaceCorners()) frontStart = Math.min(frontStart, c.z);
+  assertEquals(low, rearStart, 1e-9); assertEquals(high, frontStart, 1e-9);
+ }
+ @Test void aLongTailBehindTwoRearAxlesKeepsItsHullUpToTheLastOne() {
+  // Truck: 9 long, cab over the front axle, tandem rear.
+  var c = ChassisEndTaper.derive(-4.5, 4.5, .5, 1.2, d(3.9, 3.9, -1.6, -1.6, -2.7, -2.7), d(0, 0, 0, 0, 0, 0), d(.5, .5, .5, .5, .5, .5));
+  assertEquals(.6, c.frontLength(), EPS);
+  assertEquals(1.8, c.rearLength(), EPS);
+  var plan = ChassisEndTaper.plan(new Vector3d(1.25, .6, 4.5), 8000, c);
+  assertWholeBetween(plan, -2.7, 3.9);
+  assertEquals("front", plan.besideFiller().label());
+ }
+ @Test void aTrailerOnTwoCloseAxlesKeepsItsPlainBox() {
+  // It rests on those axles and its hitch, not on its ends.
+  assertNull(ChassisEndTaper.derive(-3, 3, .4, .8, d(.5, .5, -.6, -.6), d(0, 0, 0, 0), d(.4, .4, .4, .4)));
+ }
+ @Test void endsOfTheirOwnLengthKeepTheWeightAndBalance() {
+  for (double front : d(.2, .6, 1.5, 2.4)) for (double rear : d(.2, .6, 1.5, 2.4)) for (double rise : d(0, .2)) {
+   var plan = ChassisEndTaper.plan(new Vector3d(1, .4, 3), 1000, new ChassisEndTaper.Config(front, rear, .25, rise, 0));
+   assertEquals(front == rear ? 2 : 3, plan.pieces().size());
+   assertEquals(1000, ChassisEndTaper.assemblyMass(plan), 1e-9);
+   assertEquals(0, ChassisEndTaper.assemblyCom(plan).length(), 1e-9);
+   for (var piece : plan.pieces()) {
+    assertTrue(piece.massKg() >= ChassisEndTaper.MIN_PIECE_MASS_KG);
+    for (var corner : piece.corners())
+     assertTrue(Math.abs(corner.z) <= 3 + 1e-9 && Math.abs(corner.y) <= .4 + 1e-9, piece.label() + " " + corner);
+   }
+  }
+ }
+ @Test void noDerivedEndReachesPastItsAxle() {
+  for (double half : d(.8, 1.05, 2.2, 3, 6)) for (double height : d(.3, .8, 1.8)) for (double clearance : d(-.2, .1, .4))
+   for (double front : d(.02, .1, .4, .8)) for (double rear : d(.02, .1, .4, .8)) {
+    var c = ChassisEndTaper.derive(-half, half, clearance, height, d(half * (1 - front), -half * (1 - rear)), d(0, 0), d(.4, .4));
+    if (c == null) continue;
+    if (c.frontRise() > 0) assertTrue(c.frontLength() <= half * front + EPS);
+    if (c.rearRise() > 0) assertTrue(c.rearLength() <= half * rear + EPS);
+    assertTrue(c.frontRise() <= ChassisEndTaper.DERIVED_MAX_STEEPNESS * c.frontLength() + EPS);
+    ChassisEndTaper.plan(new Vector3d(.5, height / 2, half), 400, c);
+   }
  }
 }
