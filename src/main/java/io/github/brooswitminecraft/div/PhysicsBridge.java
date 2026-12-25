@@ -4135,8 +4135,9 @@ public final class PhysicsBridge {
     // change - worth its own fix, separately.
     if (selfRightTorque.lengthSquared() > 0) handle.applyTorqueImpulse(inverse.transform(new Vector3d(selfRightTorque).mul(DT)));
    } else {
-    // Every other vehicle: what its own wheels and center of mass call for, which is nothing at
-    // all for an ordinary car. An entry's own selfRight* values replace this, never add to it.
+    // Every other vehicle: what its own wheels and center of mass call for, which is nothing
+    // unless its tires are about to tip it over. An entry's own selfRight* values replace this,
+    // never add to it.
     var support=rollSupport(wheels,loadShareX,loadShareZ,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
     if (support.narrow()) {
      double rollTorque=RollStability.torque(support,bodyForward,up,angular,comVelocity.dot(bodyForward),sideTireMoment,
