@@ -1,4 +1,4 @@
-release: with-next
+release: experimental
 gameplay: untested
 
 ### Wheels at the foot of a ramp
