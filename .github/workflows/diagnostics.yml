@@ -86,6 +86,9 @@ jobs:
           echo "=== anchor-frame probe log lines ==="
           grep 'DIV anchorFrameProbe' server.log || true
           echo "=== result: $status ==="
+          echo "=== stall look ==="; nproc; uptime
+          grep -nE "Can't keep up|Watchdog|FATAL" server.log | cut -c1-200 | head -30 || true
+          grep -nE -A 70 'ServerHangWatchdog detected|/FATAL\]' server.log | grep -vE 'WARN|re:mixin.*de/ry' | cut -c1-210 | head -170 || true
           if [ "$status" != "PROBE_COMPLETE" ]; then
             echo "Anchor-frame probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
@@ -167,6 +170,9 @@ jobs:
           echo "=== two-body impulse probe log lines ==="
           grep 'DIV twoBodyImpulseProbe' server.log || true
           echo "=== result: $status ==="
+          echo "=== stall look ==="; nproc; uptime
+          grep -nE "Can't keep up|Watchdog|FATAL" server.log | cut -c1-200 | head -30 || true
+          grep -nE -A 70 'ServerHangWatchdog detected|/FATAL\]' server.log | grep -vE 'WARN|re:mixin.*de/ry' | cut -c1-210 | head -170 || true
           if [ "$status" != "PROBE_COMPLETE" ]; then
             echo "Two-body impulse probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
@@ -255,6 +261,9 @@ jobs:
           echo "=== ground contact diagnostics (activation/classification/construction) ==="
           grep 'DIV debugGroundContact\] \(classify\|constructed\|chassisReceipt\)' server.log || true
           echo "=== result: $status ==="
+          echo "=== stall look ==="; nproc; uptime
+          grep -nE "Can't keep up|Watchdog|FATAL" server.log | cut -c1-200 | head -30 || true
+          grep -nE -A 70 'ServerHangWatchdog detected|/FATAL\]' server.log | grep -vE 'WARN|re:mixin.*de/ry' | cut -c1-210 | head -170 || true
           if [ "$status" != "PROBE_COMPLETE" ]; then
             echo "=== errors in server.log ==="
             grep -nE -A 25 'FATAL|/ERROR\]|Exception|groundSupportFixture\].*FAILED' server.log | cut -c1-300 | head -150 || true
@@ -373,6 +382,9 @@ jobs:
           echo "=== chassis end taper ramp probe log lines ==="
           grep 'DIV chassisEndTaperRampProbe' server.log || true
           echo "=== result: $status ==="
+          echo "=== stall look ==="; nproc; uptime
+          grep -nE "Can't keep up|Watchdog|FATAL" server.log | cut -c1-200 | head -30 || true
+          grep -nE -A 70 'ServerHangWatchdog detected|/FATAL\]' server.log | grep -vE 'WARN|re:mixin.*de/ry' | cut -c1-210 | head -170 || true
           if [ "$status" != "PROBE_COMPLETE" ]; then
             echo "Chassis end taper ramp probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
