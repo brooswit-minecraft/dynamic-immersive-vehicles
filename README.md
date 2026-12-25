@@ -59,8 +59,13 @@ each vehicle from IV's own definition at the moment it is needed:
   with no installed rotor propeller): a server-owned Sable rigid body using a
   separate flight force model instead of the ground solver - wing lift
   (thin-airfoil lift slope with a hard stall cutoff), parasitic+induced drag,
-  aileron/elevator/rudder control torques, and throttle-linear thrust from
-  any running engine. A blimp with a configured, nonzero `ballastVolume`
+  aileron/elevator/rudder control torques, and thrust. The thrust is the sum
+  of what every installed propeller and jet pushes with, by IV's own formulas
+  and along each one's own axis, so more or bigger engines pull harder and one
+  dead engine pulls to its side; a vehicle whose own config entry sets
+  `driveForce` keeps that one force along the nose instead, linear in the
+  throttle. On the ground it stands, steers and brakes on its own landing gear
+  (see below). A blimp with a configured, nonzero `ballastVolume`
   additionally gets mass/gravity-compatible neutral-buoyancy lift plus
   ballast trim - gated and scaled the way IV's own ballast system is, not a
   literal displaced-air calculation on that field's raw number (which is
@@ -79,9 +84,20 @@ each vehicle from IV's own definition at the moment it is needed:
   how it is configured. See
   [`FlightForces`](src/main/java/io/github/brooswitminecraft/div/FlightForces.java)
   for the exact model and its stated simplifications (no post-stall/spin
-  behavior, no advance-ratio propeller falloff, no altitude/weather air
-  density, no natural weathercock stability beyond rudder input). No wheel or
-  track device is required for this category to be eligible.
+  behavior, no weather, no pitch stability beyond elevator input) and
+  [`AircraftThrust`](src/main/java/io/github/brooswitminecraft/div/AircraftThrust.java)
+  for the thrust. No wheel or track device is required for this category to be
+  eligible.
+- **Landing gear** (every fixed-wing aircraft, blimp and rotorcraft): installed
+  wheels, treads and skids that are switched on carry the aircraft through the
+  same suspension, tire grip and brakes a ground vehicle has, whether or not
+  its engines run. They never drive it, and gear that is folded away carries
+  nothing. A steered wheel at the tail turns against the rudder, so the
+  aircraft still turns the way the pilot asks. Floats stay with the water
+  model. The collision box is raised just clear of the gear
+  ([`LandingGear`](src/main/java/io/github/brooswitminecraft/div/LandingGear.java)),
+  because an airframe that rises toward its tail would otherwise rest on the
+  box and not on its wheels.
 - **Rotorcraft** (any vehicle with an installed `isRotor` propeller, e.g. a
   helicopter - checked directly against the installed part, independent of
   the `motorized.isAircraft`/`isBlimp` flag, so a rotor-carrying vehicle with
@@ -978,7 +994,7 @@ other per-axis knob to turn off just one axis's authority, e.g. a glider
 with no rudder authority at all), and default to `1.0` - a pure no-op
 reproducing the exact prior shared-`controlSurfaceSlope`-only torque for an
 unconfigured vehicle. `rudderAuthorityScale` scales the yaw torque AFTER the existing
-sideslip-restoring term (`rudderDeflection - sideslip`) is already folded
+sideslip-restoring term (`sideslip - rudderDeflection`) is already folded
 in, so it changes that combined torque's magnitude only, never the
 sideslip-restoring term's own semantics.
 
