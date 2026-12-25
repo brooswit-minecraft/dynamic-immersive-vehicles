@@ -77,7 +77,7 @@ public final class QuadTrace {
             if (age >= 55 && age <= 70 && age % 5 == 0 && trailer != null) {
                 fit(trailer);
             }
-            if (age >= 75 && age <= 200 && age % 5 == 0 && trailer != null && car.towingConnections.isEmpty()) {
+            if (age > 50 && age <= 200 && trailer != null && car.towingConnections.isEmpty()) {
                 couple(car, trailer);
             }
             if (age == 120 && trailer != null) {
@@ -128,7 +128,7 @@ public final class QuadTrace {
         return null;
     }
 
-    private static void bringTrailer(EntityVehicleF_Physics car, String name, MinecraftServer server) {
+    private void bringTrailer(EntityVehicleF_Physics car, String name, MinecraftServer server) {
         for (AItemPack<?> item : PackParser.getAllItemsForPack(name.split(":")[0], true)) {
             if (item instanceof minecrafttransportsimulator.items.instances.ItemVehicle vehicle && vehicle.definition.systemName.equals(name.split(":")[1])) {
                 Object[] pair = match(car, vehicle.definition);
@@ -148,6 +148,7 @@ public final class QuadTrace {
                 made.prevOrientation.set(car.orientation);
                 car.world.spawnEntity(made);
                 made.addPartsPostAddition(player, null);
+                couple(car, made);
                 say("trailer " + name + " at " + at.x + " " + at.y + " " + at.z + " truck at " + car.position.x + " " + car.position.y + " " + car.position.z);
                 return;
             }
@@ -155,7 +156,7 @@ public final class QuadTrace {
         say("no trailer named " + name);
     }
 
-    private static void couple(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer) {
+    private void couple(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer) {
         Object[] pair = match(car, trailer.definition);
         for (Class<?> type = car.getClass(); type != null; type = type.getSuperclass()) {
             for (var method : type.getDeclaredMethods()) {
@@ -169,7 +170,9 @@ public final class QuadTrace {
                 }
             }
         }
-        say("coupled: " + car.towingConnections.size());
+        if (!car.towingConnections.isEmpty() || age % 25 == 0) {
+            say("coupled: " + car.towingConnections.size() + " at age " + age);
+        }
     }
 
     private static double steer(EntityVehicleF_Physics car) {
