@@ -10,9 +10,9 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # NEW_REF: every open branch with both restart fixes and the lifted-wheels fix; HOLD_REF: the same without the last two
-  NEW_REF: f99075ed19b895c3682b081aec98a57ab72dc519
-  HOLD_REF: 5b58f2bc9af362091f03071d062f0184d2d526c8
+  # NEW_REF: every open branch plus the steady client speed; HOLD_REF: the same without it
+  NEW_REF: 4dd7bb78719331aa5580bd50c07b6a8d66674ff8
+  HOLD_REF: f99075ed19b895c3682b081aec98a57ab72dc519
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -42,9 +42,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@ramp,new-1@rampsteer,new-2@rampsteer'}
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer,new-2@rampsteer'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill,hold-1@hill,new-2@hill'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '1', half: '', runs: 'new-1@hill,hold-1@hill'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill,hold-1@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

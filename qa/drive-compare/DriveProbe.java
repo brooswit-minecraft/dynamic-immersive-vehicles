@@ -38,6 +38,10 @@ final class DriveProbe {
     private EntityVehicleF_Physics vehicle;
     private Vec3 from;
     private double top;
+    private final java.util.ArrayDeque<Vec3> track = new java.util.ArrayDeque<>();
+    private int rolling;
+    private int readAsStanding;
+    private int readAsDouble;
     private final Map<String, Object> seen = new LinkedHashMap<>();
 
     /** Returns true once there is nothing left to do. */
@@ -130,6 +134,20 @@ final class DriveProbe {
             default -> {
                 double away = place().subtract(from).horizontalDistance();
                 top = Math.max(top, Math.abs(vehicle.axialVelocity));
+                // Over the last 10 ticks it covered 1 block or more, so it can't be standing now.
+                track.add(place());
+                if (track.size() > 10) {
+                    double even = track.poll().distanceTo(place()) / 10 / vehicle.speedFactor;
+                    if (even * vehicle.speedFactor > 0.1) {
+                        rolling++;
+                        if (vehicle.axialVelocity < 0.01) {
+                            readAsStanding++;
+                        }
+                        if (vehicle.axialVelocity > 1.7 * even) {
+                            readAsDouble++;
+                        }
+                    }
+                }
                 if (age % 10 == 0) {
                     say(String.format(Locale.ROOT, "t=%d moved=%.2f %s", age, away, state()));
                 }
@@ -138,6 +156,9 @@ final class DriveProbe {
                 }
                 if (age == longest - 40 || age > 300 && new java.io.File(game.gameDirectory, "qa-done").exists()) {
                     seen.put("moved", away);
+                    seen.put("clientTicksRolling", rolling);
+                    seen.put("clientReadsStanding", readAsStanding);
+                    seen.put("clientReadsDouble", readAsDouble);
                     seen.put("topSpeedBlocksPerTick", top);
                     seen.put("atRest", Math.abs(vehicle.axialVelocity) < 0.02);
                     return end("drove");

@@ -259,7 +259,9 @@ def summarize(name, data):
                                    "yaw": round(yaw, 1), "roll": [round(min(rolls), 1), round(max(rolls), 1), round(rolls[-1], 1)],
                                    "minUp": round(min(f(i, "upY") for i in span), 3), "nose": [round(min(f(i, "noseUp") for i in span), 1), round(max(f(i, "noseUp") for i in span), 1)],
                                    "throttle": round(max(f(i, "throttle") for i in span), 2), "grounded": [min(int(data[i]["grounded"]) for i in span), max(int(data[i]["grounded"]) for i in span)],
-                                   "rpm": round(f(b, "rpm")), "gear": f(b, "gear")}
+                                   "rpm": round(f(b, "rpm")), "gear": f(b, "gear"),
+                                   # what the pressed key really did: braking, or driving after a gear change
+                                   "braked": sum(f(i, "brake") > .1 for i in span), "drove": sum(f(i, "throttle") > .1 for i in span)}
     gaps = [f(i, "gapMs") for i in range(first, end)]
     if os.environ.get("TRY_TRAILER"):
         span = range(first, end + 1)
@@ -411,6 +413,8 @@ def drive(name, base, work, vehicle, neoforge, project):
     data = list(csv.DictReader((logs / "quad-trace.csv").open(encoding="utf-8")))
     result, first, end = summarize(name, data)
     result["vehicle"] = vehicle
+    result["client"] = {k: v for k, v in seen.items() if k.startswith("client")}
+    print("CLIENT " + name + " " + json.dumps(result["client"]), flush=True)
     print("RESULT " + json.dumps(result), flush=True)
     for row in data[max(0, first - 60):end:2]:
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))
