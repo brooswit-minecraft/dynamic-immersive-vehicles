@@ -29,8 +29,11 @@ final class LandingGear {
   return Double.isFinite(lean) ? Math.max(-MAX_LEAN, Math.min(MAX_LEAN, lean)) : 0;
  }
 
- /** How far inside the gear's own length an aircraft's weight has to sit, as a share of that length. */
- static final double BALANCE_MARGIN = 0.15;
+ /** How far inside the gear's own length an aircraft's weight has to sit, as a share of that length.
+  * Each leg's spring is as stiff as the weight it carries at rest, so a nose wheel that carried only
+  * a seventh of it gave way under the propeller's pull or the brakes: the nose dug in and the
+  * aircraft went over it. With a third of the weight on it, it holds both. */
+ static final double BALANCE_MARGIN = 1.0 / 3;
 
  /**
   * Where the collision box has to end, fore and aft, so that the aircraft balances on its gear.

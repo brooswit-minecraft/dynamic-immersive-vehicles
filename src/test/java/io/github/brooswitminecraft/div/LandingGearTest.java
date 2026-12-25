@@ -91,7 +91,15 @@ class LandingGearTest {
 
  @Test void anAircraftOverItsGearKeepsItsWholeHull() {
   assertArrayEquals(new double[] {-6.69, 2.69}, LandingGear.balanced(TAIL_Z, -6.69, 2.69), EPS, "taildragger");
-  assertArrayEquals(new double[] {-5, 5}, LandingGear.balanced(new double[] {4, -1, -1}, -5, 5), EPS, "nose wheel");
+  assertArrayEquals(new double[] {-5, 5}, LandingGear.balanced(new double[] {3, -2, -2}, -5, 5), EPS, "nose wheel");
+ }
+
+ @Test void aNoseWheelCarriesAThirdOfTheWeight() {
+  // The middle of the hull is right over the main wheels, so the nose wheel would carry next to nothing.
+  double[] gear = {1.2, -.1, -.1}, ends = LandingGear.balanced(gear, -2.3, 2);
+  double middle = (ends[0] + ends[1]) / 2, onNose = (middle + .1) / 1.3;
+  assertEquals(1.0 / 3, onNose, EPS);
+  assertEquals(2, ends[1], EPS);
  }
 
  @Test void withoutGearToBalanceOnTheHullStaysWhole() {
