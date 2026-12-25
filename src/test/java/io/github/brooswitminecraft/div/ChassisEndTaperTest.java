@@ -309,8 +309,40 @@ class ChassisEndTaperTest {
   assertWholeBetween(plan, -2.7, 3.9);
   assertEquals("front", plan.besideFiller().label());
  }
- @Test void aTrailerOnTwoCloseAxlesKeepsItsPlainBox() {
-  // It rests on those axles and its hitch, not on its ends.
+ /** A trailer with both axles behind its middle: it rests on them and, let go, on its nose. */
+ private static ChassisEndTaper.Config trailer(double rear, double front, double... axles) {
+  double[] bottom = new double[axles.length], radius = new double[axles.length];
+  java.util.Arrays.fill(radius, .55);
+  return ChassisEndTaper.derive(rear, front, .45, 1, axles, bottom, radius);
+ }
+ @Test void aTrailersTailIsRaisedAndItsNoseStaysWhole() {
+  for (var axles : new double[][] {d(.2, .2, -1.45, -1.45), d(-1.45, -1.45, .2, .2), d(-1.2, -1.2)}) {
+   var c = trailer(-4, 6, axles);
+   double last = java.util.Arrays.stream(axles).min().orElseThrow();
+   assertEquals(0, c.frontRise(), EPS);
+   assertTrue(c.rearRise() > .3, "tail rise " + c.rearRise());
+   assertTrue(c.rearLength() <= last + 4 + EPS, "the taper starts behind the last axle");
+   var plan = ChassisEndTaper.plan(new Vector3d(1.25, .5, 5), 3500, c);
+   assertWholeBetween(plan, -5 + c.rearLength(), 5 - c.frontLength());
+   for (var corner : plan.front().bottomFaceCorners()) assertEquals(-.5, corner.y, 1e-9, "the nose reaches as low as before");
+  }
+ }
+ @Test void aTowedTrailersTailClearsTheFlatWhileItsNoseIsUpARamp() {
+  // A truck on a 14 degree ramp holds the nose 12 degrees up; the wheels are still on the flat.
+  double tilt = Math.toRadians(12), hang = 4 - 1.45;
+  assertTrue(.45 - hang * Math.tan(tilt) < 0, "the square tail would dig in");
+  assertTrue(.45 + trailer(-4, 6, .2, .2, -1.45, -1.45).rearRise() - hang * Math.tan(tilt) > 0);
+ }
+ @Test void whatRestsOnItsTailKeepsItsTail() {
+  var c = trailer(-6, 4, 1.45, 1.45, -.2, -.2);
+  assertEquals(0, c.rearRise(), EPS);
+  assertTrue(c.frontRise() > .3);
+ }
+ @Test void aTrailerWhoseTailEndsAtItsWheelsStaysSquare() {
+  assertNull(trailer(-1.6, 7, .2, .2, -1.45, -1.45));
+ }
+ @Test void aTrailerWithItsAxlesUnderItsMiddleKeepsItsPlainBox() {
+  // It may tip onto either end, so neither is touched.
   assertNull(ChassisEndTaper.derive(-3, 3, .4, .8, d(.5, .5, -.6, -.6), d(0, 0, 0, 0), d(.4, .4, .4, .4)));
  }
  @Test void endsOfTheirOwnLengthKeepTheWeightAndBalance() {
