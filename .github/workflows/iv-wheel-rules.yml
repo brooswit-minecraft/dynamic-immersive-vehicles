@@ -21,7 +21,24 @@ jobs:
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
           M2=$M.entities.instances
           set +e +o pipefail
-          javap -p -cp "$J" $M2.PartPropeller | grep "(" | sed 's/^/METH /'
-          for m in $(javap -p -cp "$J" $M2.PartPropeller | grep -oE "[a-zA-Z]*[Ff]orce[a-zA-Z]*\(" | tr -d '(' | sort -u); do show $M2.PartPropeller $m 320; done
-          for f in build/packs/*.jar; do for n in $(unzip -Z1 "$f" | grep -iE "aurornis.*json$"); do echo "== $n"; unzip -p "$f" "$n" | tr -d ' \t\r\n' | grep -oE '"(rudderArea|elevatorArea|aileronArea|tailDistance|wingSpan|wingArea|emptyMass|crossSectionalArea|dragCoefficient)":[0-9.]+'; done; done
+          show $M2.APart update 700 | sed -n 150,520p
+          python3 - <<'PY'
+          import glob,zipfile,json,re
+          def walk(o,path=""):
+              if isinstance(o,dict):
+                  if "pos" in o and "types" in o: yield path,o
+                  for k,x in o.items(): yield from walk(x,path+"/"+k)
+              elif isinstance(o,list):
+                  for i,x in enumerate(o): yield from walk(x,path+"["+str(i)+"]")
+          for f in sorted(glob.glob("build/packs/*.jar")):
+              z=zipfile.ZipFile(f)
+              for n in z.namelist():
+                  if not n.endswith(".json") or "jsondefs" not in n: continue
+                  if not ("/vehicles/" in n or "/parts/" in n): continue
+                  try: d=json.loads(z.read(n).decode("utf-8-sig","replace"),strict=False)
+                  except Exception: continue
+                  slots=[(p,o) for p,o in walk(d) if any(str(t).startswith(("ground","chassis","axle","suspension","subframe","generic")) and ("wheel" in str(t) or "axle" in str(t) or "chassis" in str(t) or "frame" in str(t) or "susp" in str(t)) for t in o["types"])]
+                  if re.search(r"sedan|steed",n) or "/parts/" in n:
+                      for p,o in slots: print("SLOT",n.split("/")[-1][:60],p[:30],o.get("pos"),"rot",o.get("rot"),[str(t)[:34] for t in o["types"][:3]],"default",o.get("defaultPart"))
+          PY
           true
