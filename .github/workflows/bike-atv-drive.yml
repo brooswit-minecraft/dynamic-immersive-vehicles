@@ -55,7 +55,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', runs: 'base-1,iv-1,base-1@ramp,iv-1@ramp'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', runs: 'new-1,iv-1'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', runs: 'new-1,iv-1'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', runs: 'base-1,iv-1,new-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

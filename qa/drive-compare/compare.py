@@ -241,7 +241,7 @@ def drive(name, base, work, vehicle, neoforge, project):
                 shutil.copy(path, logs)
         text = (logs / "server.log").read_text(encoding="utf-8").splitlines() if (logs / "server.log").is_file() else []
         for line in text:
-            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name in ("base-1", "iv-1", "base-1-ramp")):
+            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name in ("base-1", "iv-1", "base-1-ramp", "new-1")):
                 print(f"DUMP {name} " + line.split("QUAD ", 1)[1][:600])
         for line in [line for line in text if "tipSafeLimit=" in line][-1:]:
             print(f"LIMIT {name} mass=" + line.split("mass=", 1)[-1][:40] + " ... " + line[line.index("tipSafeLimit="):])

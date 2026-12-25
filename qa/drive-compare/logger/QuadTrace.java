@@ -66,7 +66,7 @@ public final class QuadTrace {
             return;
         }
         age++;
-        if (age == 20) {
+        if (age >= 20 && age <= 40 && age % 5 == 0) {
             fit(car);
         }
         String tow = System.getenv("TRY_TRAILER");
@@ -74,7 +74,7 @@ public final class QuadTrace {
             if (age == 50) {
                 bringTrailer(car, tow, server);
             }
-            if (age == 60 && trailer != null) {
+            if (age >= 55 && age <= 70 && age % 5 == 0 && trailer != null) {
                 fit(trailer);
             }
             if (age >= 75 && age <= 200 && age % 5 == 0 && trailer != null && car.towingConnections.isEmpty()) {
@@ -188,39 +188,55 @@ public final class QuadTrace {
         return Double.NaN;
     }
 
-    /** A vehicle from the creative tab may come without parts: add the ones its own pack names as defaults. */
+    /** A vehicle from the creative tab may come without parts: add the ones its own pack names as defaults, also on the parts themselves. */
     private static void fit(EntityVehicleF_Physics car) {
-        for (int slot = 0; slot < car.definition.parts.size(); slot++) {
-            JSONPartDefinition place = car.definition.parts.get(slot);
+        fit(car, car.definition.packID);
+        for (APart part : new java.util.ArrayList<>(car.allParts)) {
+            fit(part, car.definition.packID);
+        }
+    }
+
+    private static void fit(minecrafttransportsimulator.entities.components.AEntityF_Multipart<?> host, String own) {
+        if (host.definition.parts == null) {
+            return;
+        }
+        for (int slot = 0; slot < host.definition.parts.size(); slot++) {
+            JSONPartDefinition place = host.definition.parts.get(slot);
             boolean needed = place.isController || place.types.stream().anyMatch(type -> type.startsWith("ground_") || type.startsWith("engine_"));
-            if (car.partsInSlots.get(slot) != null || !needed) {
+            if (host.partsInSlots.get(slot) != null || !needed && place.defaultPart == null) {
                 continue;
             }
             String name = place.defaultPart;
-            if (name == null || !name.contains(":")) { // a car sold without wheels or seats: the first medium wheel or seat of its own pack that fits
-                AItemPart best = null;
-                for (String pack : List.of(car.definition.packID, "mtsofficialpack")) {
-                    for (AItemPack<?> item : PackParser.getAllItemsForPack(pack, true)) {
-                        if (item instanceof AItemPart part && part.isPartValidForPackDef(place, car.subDefinition, true)
-                                && (best == null || part.definition.systemName.contains("wheelmedium") && !best.definition.systemName.contains("wheelmedium"))) {
-                            best = part;
-                        }
-                    }
-                    if (best != null) {
-                        break;
+            boolean done = false;
+            if (name != null && name.contains(":")) {
+                for (AItemPack<?> item : PackParser.getAllItemsForPack(name.split(":")[0], true)) {
+                    if (!done && item instanceof AItemPart part && part.definition.systemName.equals(name.split(":")[1]) && part.isPartValidForPackDef(place, host.subDefinition, false)) {
+                        done = host.addPartFromStack(part.getNewStack(null), null, slot, false, false) != null;
                     }
                 }
-                boolean fits = best != null && car.addPartFromStack(best.getNewStack(null), null, slot, false, false) != null;
-                say("no default for slot " + slot + " " + place.types + ", chose " + (best == null ? "nothing" : best.definition.systemName) + ": " + fits);
+                say("fitted " + name + " in slot " + slot + " of " + host.definition.systemName + ": " + done);
+            }
+            if (done || !needed) {
                 continue;
             }
-            boolean done = false;
-            for (AItemPack<?> item : PackParser.getAllItemsForPack(name.split(":")[0], true)) {
-                if (!done && item instanceof AItemPart part && part.definition.systemName.equals(name.split(":")[1]) && part.isPartValidForPackDef(place, car.subDefinition, false)) {
-                    done = car.addPartFromStack(part.getNewStack(null), null, slot, false, false) != null;
+            AItemPart best = null; // sold without wheels or seats: the first medium wheel, or else the first part that fits
+            for (String pack : List.of(own, "unuparts", "mtsofficialpack")) {
+                var items = PackParser.getAllItemsForPack(pack, true);
+                if (items == null) {
+                    continue;
+                }
+                for (AItemPack<?> item : items) {
+                    if (item instanceof AItemPart part && part.isPartValidForPackDef(place, host.subDefinition, true)
+                            && (best == null || part.definition.systemName.contains("wheelmedium") && !best.definition.systemName.contains("wheelmedium"))) {
+                        best = part;
+                    }
+                }
+                if (best != null) {
+                    break;
                 }
             }
-            say("fitted " + name + " in slot " + slot + ": " + done);
+            boolean fits = best != null && host.addPartFromStack(best.getNewStack(null), null, slot, false, false) != null;
+            say("no default for slot " + slot + " " + place.types + " of " + host.definition.systemName + ", chose " + (best == null ? "nothing" : best.definition.systemName) + ": " + fits);
         }
     }
 
@@ -257,8 +273,15 @@ public final class QuadTrace {
             if (part instanceof PartEngine engine) {
                 more += " gearRatios=" + engine.definition.engine.gearRatios;
             }
-            say("part " + part.getClass().getSimpleName() + " " + part.definition.systemName + " mass " + part.getMass() + " at " + at.x + " " + at.y + " " + at.z + more);
+            say("part " + part.getClass().getSimpleName() + " " + part.definition.systemName + " mass " + part.getMass() + " at " + at.x + " " + at.y + " " + at.z + " really " + really(car, part) + (part.partOn == null ? "" : " on " + part.partOn.definition.systemName + " turned " + part.partOn.localOrientation.angles) + more);
         }
+    }
+
+    /** Where the part really is in the vehicle's own frame, from the world positions Immersive Vehicles itself draws. */
+    private static String really(EntityVehicleF_Physics car, APart part) {
+        Point3D at = part.position.copy().subtract(car.position);
+        at.reOrigin(car.orientation);
+        return String.format(Locale.ROOT, "%.4f %.4f %.4f", at.x, at.y, at.z);
     }
 
     private static String variables(Object from, Class<?> type) {
