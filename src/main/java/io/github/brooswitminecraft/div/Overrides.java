@@ -1195,13 +1195,19 @@ public final class Overrides {
   * so a vehicle must opt in with every field or get no assist at all, never a silent mix with
   * some other default. */
  public static io.github.brooswitminecraft.div.experimental.SelfRightingAssist.Config selfRightingConfig(Tuning resolved) {
-  if (resolved.selfRightStrength==null || resolved.selfRightDamping==null || resolved.selfRightMaxTorque==null
-    || resolved.selfRightFadeStartDegrees==null || resolved.selfRightFadeEndDegrees==null) {
+  if (!selfRightingSet(resolved)) {
    return io.github.brooswitminecraft.div.experimental.SelfRightingAssist.OFF;
   }
   return new io.github.brooswitminecraft.div.experimental.SelfRightingAssist.Config(
     resolved.selfRightStrength, resolved.selfRightDamping, resolved.selfRightMaxTorque,
     resolved.selfRightFadeStartDegrees, resolved.selfRightFadeEndDegrees);
+ }
+ /** Whether an entry gives all five selfRight* fields, and so decides about roll help itself. Zeros
+  * count: they are how to have none at all, which {@link #selfRightingConfig}'s values alone can't
+  * tell from an entry that says nothing. */
+ static boolean selfRightingSet(Tuning resolved) {
+  return resolved.selfRightStrength!=null && resolved.selfRightDamping!=null && resolved.selfRightMaxTorque!=null
+    && resolved.selfRightFadeStartDegrees!=null && resolved.selfRightFadeEndDegrees!=null;
  }
  /** Review (comment 53184): the shared {@link #FALLBACK} singleton must never be handed out
   * directly - every field on {@code Tuning} is public and mutable (required for Gson), so any
