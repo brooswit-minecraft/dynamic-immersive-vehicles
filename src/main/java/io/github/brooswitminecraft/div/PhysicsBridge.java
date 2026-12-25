@@ -3293,13 +3293,15 @@ public final class PhysicsBridge {
    double[] contactY=new double[wheels.size()];
    for (int i=0;i<contactY.length;i++) contactY[i]=wheels.get(i).localOffset.y-wheels.get(i).getHeight()/2-center.y+comShift;
    var support=RollStability.support(x,contactY,z,halfExtents.x,comShift-halfExtents.y);
-   if (DEBUG_GROUND_CONTACT && !support.equals(loggedRollSupport)) {
-    loggedRollSupport=support;
-    LOGGER.info("[DIV debugGroundContact] rollSupport "+support+" ratio="+support.margin()/support.height());
+   if (DEBUG_GROUND_CONTACT) {
+    String line=String.format(java.util.Locale.ROOT,"margin=%.2f height=%.2f maxBank=%.0f inline=%s narrow=%s",
+      support.margin(),support.height(),Math.toDegrees(support.maxBank()),support.inline(),support.narrow());
+    if (!line.equals(loggedRollSupport)) LOGGER.info("[DIV debugGroundContact] rollSupport "+line);
+    loggedRollSupport=line;
    }
    return support;
   }
-  private RollStability.Support loggedRollSupport;
+  private String loggedRollSupport;
   private static boolean occupied(EntityVehicleF_Physics v) {
    for (var part : v.allParts) if (part instanceof PartSeat seat && seat.rider != null) return true;
    return false;
@@ -4155,7 +4157,7 @@ public final class PhysicsBridge {
     // Every other vehicle: what its own wheels and center of mass call for, which is nothing at
     // all for an ordinary car. An entry's own selfRight* values replace this, never add to it.
     var support=rollSupport(wheels,loadShareX,loadShareZ,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
-    if (support.help() > 0) {
+    if (support.narrow()) {
      double rollTorque=RollStability.torque(support,bodyForward,up,angular,comVelocity.dot(bodyForward),sideTireMoment,
        mass,gravity,aggregateInertiaBody.z,occupied(v),totalNormalLoad);
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact] rollStability support="+support+" sideTireMoment="+sideTireMoment+" torque="+rollTorque);
