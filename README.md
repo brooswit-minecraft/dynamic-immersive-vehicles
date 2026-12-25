@@ -1248,11 +1248,22 @@ unaffected by this check, same as before this ticket.
 
 ### Tapered chassis ends
 
-Optional, per-vehicle `chassisEndTaperLength`, `chassisEndTaperFrontRise`
-and `chassisEndTaperRearRise` (all in blocks). They slant the underside of the
-main chassis collider upward at the front and rear, so a step, a ramp riser or
-a kerb meets a sloped face that lifts the car instead of a vertical corner that
-stops it. Off unless a vehicle sets them, so no other vehicle changes.
+The underside of the main chassis collider slants upward at the front and rear,
+so a step, a ramp riser or a kerb meets a sloped face that lifts the car instead
+of a vertical corner that stops it. A pack draws one box around the whole body,
+bumper to bumper; without this, a car whose nose reaches past its front wheels
+stops at the first slab of a ramp.
+
+DIV works the slant out for every wheeled ground vehicle from its own shape: how
+far the box reaches past the last axle at each end, how high it sits and how big
+the wheels are. An end that already clears a half-block step, and past the tire
+a slope of one slab per block, stays square. So does a vehicle with a single
+axle, or one on tracks or skids. A rise never uses more than 60% of the
+collider's height.
+
+`chassisEndTaperLength`, `chassisEndTaperFrontRise` and
+`chassisEndTaperRearRise` (all in blocks) replace that with your own numbers for
+one vehicle. A length on its own, with no rise, keeps both ends square.
 
 - `chassisEndTaperLength`: how far in from **each** end the slope starts
   (same at both ends, must be greater than 0).

@@ -201,4 +201,56 @@ class ChassisEndTaperTest {
   assertThrows(IllegalArgumentException.class, () -> new ChassisEndTaper.Config(1.0, 0.3, 0.3, -0.01));
   assertThrows(IllegalArgumentException.class, () -> new ChassisEndTaper.Config(1.0, 0.3, 0.3, Double.NaN));
  }
+
+ // --- Ends worked out from the vehicle itself.
+
+ private static double[] d(double... v) { return v; }
+
+ /** A low car, 6 long: nose 1.4 past the front axle, underside .34 off the ground. */
+ private static ChassisEndTaper.Config lowCar(double clearance) {
+  return ChassisEndTaper.derive(-3, 3, clearance, .8, d(1.6, 1.6, -1.8, -1.8), d(0, 0, 0, 0), d(.35, .35, .35, .35));
+ }
+ @Test void aLowLongNoseIsRaisedAsFarAsItsBoxAllows() {
+  var c = lowCar(.34);
+  assertEquals(1.4, c.length(), EPS, "starts at the axle that reaches furthest");
+  assertEquals(ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8, c.frontRise(), EPS);
+  assertEquals(ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8, c.rearRise(), EPS);
+  assertEquals(0, c.undersideRaise(), "the middle stays where it is");
+  ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, c); // fits the box it was worked out for
+ }
+ @Test void aNoseThatClearsTheSlopeStaysSquare() {
+  assertNull(lowCar(1.1));
+  var c = lowCar(.95); // needs 1.025 in front, .925 behind
+  assertEquals(.075, c.frontRise(), EPS);
+  assertEquals(0, c.rearRise());
+ }
+ @Test void wheelsAtTheVeryEndsNeedNothing() {
+  assertNull(ChassisEndTaper.derive(-1, 1, .2, .4, d(1.1, -1), d(0, 0), d(.4, .4)), "a bike's hull ends inside its wheels");
+ }
+ @Test void theHullUnderAWheelsOwnLeadingEdgeStillClearsASlab() {
+  var c = ChassisEndTaper.derive(-.5, 1.6, .36, .44, d(1.25, 1.25, 0, 0), d(0, 0, 0, 0), d(.375, .375, .375, .375));
+  assertEquals(.14, c.frontRise(), EPS);
+  assertTrue(c.length() >= c.frontRise(), "never steeper than 45 degrees");
+ }
+ @Test void aSingleAxleOrNoWheelsDerivesNothing() {
+  assertNull(ChassisEndTaper.derive(-2, 2, .3, .5, d(0, 0), d(0, 0), d(.4, .4)));
+  assertNull(ChassisEndTaper.derive(-2, 2, .3, .5, d(), d(), d()));
+  assertNull(ChassisEndTaper.derive(-2, 2, .3, .5, d(1), d(0), d(.4)));
+ }
+ @Test void everyDerivedTaperFitsItsBox() {
+  for (double half : d(.8, 1.05, 2.2, 3, 6)) for (double height : d(.3, .44, .8, 1.8)) for (double clearance : d(-.2, 0, .1, .4, .9))
+   for (double over : d(.05, .3, .5, .9)) {
+    double axle = half * (1 - over * .7);
+    var c = ChassisEndTaper.derive(-half, half, clearance, height, d(axle, -axle), d(0, 0), d(.4, .4));
+    if (c != null) ChassisEndTaper.plan(new Vector3d(.5, height / 2, half), 400, c);
+   }
+ }
+ @Test void onlyARealDifferenceCountsAsOne() {
+  var c = lowCar(.34);
+  assertFalse(ChassisEndTaper.differs(null, null));
+  assertTrue(ChassisEndTaper.differs(c, null));
+  assertTrue(ChassisEndTaper.differs(null, c));
+  assertFalse(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.length() + .01, c.frontRise(), c.rearRise())));
+  assertTrue(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.length(), c.frontRise() - .1, c.rearRise())));
+ }
 }
