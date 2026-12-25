@@ -2,6 +2,7 @@ package io.github.brooswitminecraft.div;
 import dev.ryanhcode.sable.api.physics.object.box.BoxPhysicsObject;
 import net.minecraft.server.level.ServerLevel;
 import org.joml.Vector3dc;
+import java.util.List;
 
 /**
  * The minimal pose/anchor surface {@code PhysicsBridge.createHitch} needs from EITHER side of a
@@ -23,4 +24,6 @@ interface HitchAnchor {
  ServerLevel level();
  BoxPhysicsObject box();
  Vector3dc center();
+ /** Every solid piece this body is made of, {@link #box} included. */
+ List<BoxPhysicsObject> solids();
 }

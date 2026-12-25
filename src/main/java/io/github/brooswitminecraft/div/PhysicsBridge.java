@@ -1079,7 +1079,8 @@ public final class PhysicsBridge {
   try {
    // MINECRAFT-545: either side can now be a ground/flight/rotor Body or a float-only
    // BuoyantBody - createHitch only needs each side's HitchAnchor surface.
-   hitches.reconcile(v, desired, () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection));
+   hitches.reconcile(v, desired, () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
+     () -> createHitchContactFilters((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v)));
    return true;
   } catch (RuntimeException transientFailure) {
    return false;
@@ -1190,6 +1191,30 @@ public final class PhysicsBridge {
     connectionRotationVehicleLocal(connection.towedEntity, connection.hookupConnection.rot).invert(),
     HitchJoint.lockedAxes(connection.hitchConnection.mounted, connection.hitchConnection.restricted));
   return SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline().addConstraint(towing.box(), trailer.box(), config);
+ }
+ /**
+  * Switches off contacts between two coupled vehicles: a joint without locked axes for every pair
+  * of their solid pieces, the same filter {@link ChassisEndTaperBodies} uses. A fifth-wheel or
+  * gooseneck trailer's nose belongs over the truck's bed, inside the one box that stands for the
+  * whole truck. With contacts on, the solver pushes the two apart as hard as the hitch holds them
+  * together, and the pair throws itself over while it stands still. IV itself never collides a
+  * vehicle with what it tows.
+  */
+ private static List<PhysicsConstraintHandle> createHitchContactFilters(HitchAnchor towing, HitchAnchor trailer) {
+  var pipeline = SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline();
+  var filters = new java.util.ArrayList<PhysicsConstraintHandle>();
+  try {
+   for (var front : towing.solids()) for (var back : trailer.solids()) {
+    PhysicsConstraintHandle filter = pipeline.addConstraint(front, back, new GenericConstraintConfiguration(new Vector3d(), new Vector3d(), new Quaterniond(), new Quaterniond()));
+    if (filter == null || !filter.isValid()) throw new IllegalStateException("hitch contact filter construction failed or returned invalid");
+    filters.add(filter);
+    filter.setContactsEnabled(false);
+   }
+   return filters;
+  } catch (RuntimeException ex) {
+   for (var filter : filters) try { filter.remove(); } catch (RuntimeException alsoFailed) { ex.addSuppressed(alsoFailed); }
+   throw ex;
+  }
  }
  /**
   * A hitch/hookup connection's own {@code pos}, converted to vehicle-root-local: unchanged when
@@ -3203,6 +3228,12 @@ public final class PhysicsBridge {
   // same way it now treats a BuoyantBody.
   public BoxPhysicsObject box() { return box; }
   public Vector3dc center() { return center; }
+  public List<BoxPhysicsObject> solids() {
+   var solids=new java.util.ArrayList<BoxPhysicsObject>(List.of(box));
+   if (upperBox!=null) solids.add(upperBox);
+   if (endTaper!=null) for (var piece : endTaper.pieces()) solids.add(piece.box());
+   return solids;
+  }
   /**
    * MINECRAFT-545/547 (John's comment 55116 - "partial two-body survivor cleanup"): made
    * idempotent and partial-survivor-safe. The single-body branch now skips the native call

@@ -543,4 +543,26 @@ class HitchRegistryTest {
   assertTrue(PhysicsBridge.compensableConnection(false, hitches.isCoherentlyJointedTo("trailer", "truck")),
     "an invalid handle transmits no force at all, even to its own recorded partner - must still contribute");
  }
+
+ @Test void contactFiltersLiveAndDieWithTheJointTheyBelongTo() {
+  for (String released : List.of("trailer", "truck")) {
+   var hitches = new HitchRegistry<String>();
+   boolean[] joint = {false}, first = {false}, second = {false};
+   int[] made = {0};
+   for (int tick = 0; tick < 3; tick++) hitches.reconcile("trailer", "truck", () -> fakeJoint(joint), () -> { made[0]++; return List.of(fakeJoint(first), fakeJoint(second)); });
+   assertEquals(1, made[0]);
+   assertFalse(first[0] || second[0]);
+   hitches.release(released);
+   assertTrue(joint[0] && first[0] && second[0], released);
+  }
+ }
+ @Test void aJointWhoseContactFiltersFailIsTakenBackAndTriedAgain() {
+  var hitches = new HitchRegistry<String>();
+  boolean[] joint = {false}, later = {false};
+  assertThrows(IllegalStateException.class, () -> hitches.reconcile("trailer", "truck", () -> fakeJoint(joint), () -> { throw new IllegalStateException("not this tick"); }));
+  assertTrue(joint[0]);
+  assertFalse(hitches.isJointed("trailer"));
+  hitches.reconcile("trailer", "truck", () -> fakeJoint(later), List::of);
+  assertTrue(hitches.isCoherentlyJointedTo("trailer", "truck"));
+ }
 }

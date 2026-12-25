@@ -1,6 +1,7 @@
 package io.github.brooswitminecraft.div;
 import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -18,6 +19,9 @@ import java.util.function.Supplier;
 final class HitchRegistry<K> {
  private final Map<K, PhysicsConstraintHandle> joints = new IdentityHashMap<>();
  private final Map<K, K> partners = new IdentityHashMap<>();
+ /** Each trailer's contact filters: joints that hold nothing and only switch off contacts between
+  * two solid pieces of the coupled vehicles. They live and die with the trailer's own joint. */
+ private final Map<K, List<PhysicsConstraintHandle>> filters = new IdentityHashMap<>();
  boolean isJointed(K trailer) { return joints.containsKey(trailer); }
  K partnerOf(K trailer) { return partners.get(trailer); }
  /**
@@ -59,12 +63,22 @@ final class HitchRegistry<K> {
   * needed there.
   */
  void reconcile(K trailer, K desired, Supplier<PhysicsConstraintHandle> create) {
+  reconcile(trailer, desired, create, List::of);
+ }
+ /** The same, with the contact filters that go with a new joint. When those fail, the joint they
+  * belong to is taken back and nothing is recorded, like any other failed {@code create}. */
+ void reconcile(K trailer, K desired, Supplier<PhysicsConstraintHandle> create, Supplier<List<PhysicsConstraintHandle>> createFilters) {
   PhysicsConstraintHandle existing = joints.get(trailer);
   if (Objects.equals(desired, partners.get(trailer)) && (existing == null || existing.isValid())) return;
   release(trailer);
   if (desired == null) return;
   PhysicsConstraintHandle created = create.get();
   if (created == null) throw new IllegalStateException("create() returned a null constraint handle");
+  try { filters.put(trailer, createFilters.get()); }
+  catch (RuntimeException ex) {
+   try { created.remove(); } catch (RuntimeException alsoFailed) { ex.addSuppressed(alsoFailed); }
+   throw ex;
+  }
   joints.put(trailer, created);
   partners.put(trailer, desired);
  }
@@ -88,6 +102,7 @@ final class HitchRegistry<K> {
   */
  void release(K key) {
   RuntimeException[] firstFailure = new RuntimeException[1];
+  removeFilters(key, firstFailure);
   PhysicsConstraintHandle own = joints.remove(key);
   if (own != null) {
    try { own.remove(); } catch (RuntimeException ex) { firstFailure[0] = ex; }
@@ -95,6 +110,7 @@ final class HitchRegistry<K> {
   partners.remove(key);
   partners.entrySet().removeIf(e -> {
    if (!Objects.equals(e.getValue(), key)) return false;
+   removeFilters(e.getKey(), firstFailure);
    PhysicsConstraintHandle joint = joints.remove(e.getKey());
    if (joint != null) {
     try { joint.remove(); } catch (RuntimeException ex) { if (firstFailure[0] == null) firstFailure[0] = ex; }
@@ -102,5 +118,11 @@ final class HitchRegistry<K> {
    return true;
   });
   if (firstFailure[0] != null) throw firstFailure[0];
+ }
+ private void removeFilters(K trailer, RuntimeException[] firstFailure) {
+  List<PhysicsConstraintHandle> own = filters.remove(trailer);
+  if (own != null) for (PhysicsConstraintHandle filter : own) {
+   try { if (filter.isValid()) filter.remove(); } catch (RuntimeException ex) { if (firstFailure[0] == null) firstFailure[0] = ex; }
+  }
  }
 }
