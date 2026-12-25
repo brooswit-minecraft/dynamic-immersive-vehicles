@@ -1261,6 +1261,17 @@ public final class PhysicsBridge {
   }
   return thrust;
  }
+ /** Where the hitches that hold {@code v} to its truck or its trailers sit, from {@code center} in its own frame. */
+ private static List<Vector3d> hitchPoints(EntityVehicleF_Physics v, Vector3dc center) {
+  List<Vector3d> points = new java.util.ArrayList<>();
+  TowingConnection towedBy = v.towedByConnection;
+  if (towedBy != null && hitches.isCoherentlyJointedTo(v, towedBy.towingVehicle))
+   points.add(HitchJoint.anchorLocalOffset(center, connectionOffsetVehicleLocal(towedBy.towedEntity, towedBy.hookupConnection.pos), new Vector3d()));
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v))
+    points.add(HitchJoint.anchorLocalOffset(center, connectionOffsetVehicleLocal(connection.towingEntity, connection.hitchConnection.pos), new Vector3d()));
+  return points;
+ }
  /** The mass, in kg, that hangs on {@code v} through joints: each trailer, and what that one tows. */
  private static double jointedTowedMass(EntityVehicleF_Physics v) {
   double mass = 0;
@@ -2666,6 +2677,7 @@ public final class PhysicsBridge {
     EXPERIMENTAL_THROTTLE_RAMP_TICKS>0 ? new io.github.brooswitminecraft.div.experimental.DriveRateLimiter.State() : null;
   /** The slope of the ground under this vehicle, from its wheels' contacts. */
   private final HillForce.Tracker hill = new HillForce.Tracker();
+  private final HitchLoad hitchLoad = new HitchLoad();
   /** The force, in newtons and along the world direction its wheels roll in, that this vehicle's
    * own brakes could put on the ground the last time it was stepped, with the grip it had there. */
   private final Vector3d brakesNow = new Vector3d();
@@ -4158,6 +4170,7 @@ public final class PhysicsBridge {
     workingVelocity.add(new Vector3d(aircraft.linear()).div(mass));
     workingAngular.add(q.transform(inverse.transform(new Vector3d(aircraft.torque())).div(aggregateInertiaBody)));
    }
+   double carried=0;
    for (var h:hits) {
     Vector3d verticalImpulse=new Vector3d(roadPush).mul(h.normal()*DT);
     workingVelocity.add(new Vector3d(verticalImpulse).div(mass));
@@ -4165,6 +4178,12 @@ public final class PhysicsBridge {
     Vector3d torqueBody=inverse.transform(new Vector3d(predictorPoint).cross(verticalImpulse));
     workingAngular.add(q.transform(new Vector3d(torqueBody.x/aggregateInertiaBody.x,torqueBody.y/aggregateInertiaBody.y,torqueBody.z/aggregateInertiaBody.z)));
    }
+   // The hitch holds up what the wheels don't, at its own place: left out, a coupled pair rolls
+   // forward on its brakes.
+   var hitchPoints=hitchPoints(v,center);
+   double onHitch=hitchLoad.follow(-mass*DimensionPhysicsData.getGravity(level).dot(roadPush),carried,!hitchPoints.isEmpty());
+   for (var at:hitchPoints) HitchLoad.push(workingVelocity,workingAngular,new Vector3d(roadPush).mul(onHitch*DT/hitchPoints.size()),
+     q.transform(new Vector3d(at)).add(predictorLeverArmCorrection),mass,aggregateInertiaBody,q,inverse);
    // PER-WHEEL brake magnitude (ticket MINECRAFT-504, comment 53603): the analog handbrake is
    // explicit rear/handbrake-capable-wheel semantics, not just another service brake applied
    // uniformly - a non-steering ("rear") wheel carries max(service,handbrake); a steering
