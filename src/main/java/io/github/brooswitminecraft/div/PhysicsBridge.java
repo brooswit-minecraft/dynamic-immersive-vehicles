@@ -1734,9 +1734,11 @@ public final class PhysicsBridge {
   * isn't in it), and the vehicle's weight. {@code groundSteps} counts those ticks, so a test can
   * tell a fresh reading from an old one. Never read by any production code path. */
  public record DebugWheelLoads(java.util.Map<PartGroundDevice, Double> newtons, double weight, long groundSteps) {}
- /** {@code null} if there is no active Body, or its ground step hasn't run yet. */
+ /** The wheel loads are only recorded with the ground support fixture on. */
+ private static final boolean RECORD_WHEEL_LOADS = Boolean.getBoolean("div.experimentalGroundSupportFixture");
+ /** {@code null} without the fixture, if there is no active Body, or if its ground step hasn't run yet. */
  public static DebugWheelLoads debugWheelLoads(EntityVehicleF_Physics v) {
-  return registry.get(v) instanceof Body body && body.groundSteps>0
+  return RECORD_WHEEL_LOADS && registry.get(v) instanceof Body body && body.groundSteps>0
     ? new DebugWheelLoads(new java.util.IdentityHashMap<>(body.lastWheelLoads), body.lastWeight, body.groundSteps) : null;
  }
  /** True only if a towed vehicle's own {@code towedByConnection} should be released because its
@@ -2703,8 +2705,9 @@ public final class PhysicsBridge {
   // - see debugExecutedStepSnapshot's own doc. Never read by any production code path.
   Stepper lastExecutedStepper;
   long executedStepCount;
-  // Same idea for each wheel's load - see debugWheelLoads. Never read by any production code path.
-  final java.util.Map<PartGroundDevice, Double> lastWheelLoads = new java.util.IdentityHashMap<>();
+  // Same idea for each wheel's load - see debugWheelLoads. Never read by any production code path,
+  // and only kept while the in-game wheel test runs, so an ordinary game doesn't pay for it.
+  final java.util.Map<PartGroundDevice, Double> lastWheelLoads = RECORD_WHEEL_LOADS ? new java.util.IdentityHashMap<>() : null;
   double lastWeight;
   long groundSteps;
   // Non-null only when twoBodyActive - the upper half-body/handle and the fixed joint connecting
@@ -3296,7 +3299,7 @@ public final class PhysicsBridge {
    // runtime (see VERIFICATION.md) - adding a ServerLevel-typed method to the outer class would
    // pull that requirement into every one of its pure-function unit tests.
    double gravity=DimensionPhysicsData.getGravity(level).length();
-   lastWheelLoads.clear(); lastWeight=mass*gravity; groundSteps++;
+   if (RECORD_WHEEL_LOADS) { lastWheelLoads.clear(); lastWeight=mass*gravity; groundSteps++; }
    // The shared drive/brake defaults, lowered for a vehicle light, short or tall enough to be
    // tipped over by them. Read fresh every tick like the tuning itself, so a config reload, a
    // different tire or another dimension's gravity counts at once.
@@ -4058,7 +4061,7 @@ public final class PhysicsBridge {
     if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
       +" appliedPointLocal="+vfull(appliedPointLocal)+" appliedImpulseLocal="+vfull(appliedImpulseLocal));
     owner.handle().applyImpulseAtPoint(appliedPointLocal,appliedImpulseLocal);
-    lastWheelLoads.put(wheel,h.normal());
+    if (RECORD_WHEEL_LOADS) lastWheelLoads.put(wheel,h.normal());
     wheel.contactThisTick=true;
     wheel.animateAsOnGround=true;
     wheel.angularVelocity=speed*DT/(Math.max(.05,h.radius())*2*Math.PI);
