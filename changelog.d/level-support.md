@@ -1,0 +1,6 @@
+release: with-next
+gameplay: untested
+
+### A truck no longer rolls backwards on flat ground
+
+- The ground now pushes a vehicle straight up out of the road, also when its nose stands up on its springs. Before, the push followed the body, so a heavy truck that stands 4 degrees nose-up was pushed backwards harder than its engine pulled.

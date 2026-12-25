@@ -52,6 +52,8 @@ final class HillForce {
  static double unheld(double pull, Vector3d brakes, Vector3d forward) {
   return unheld(pull, Math.abs(brakes.dot(forward)));
  }
+ /** How far the body may stand off the road, as a cosine (30 degrees), and still be driving on it. */
+ static final double MIN_IN_LINE = .866;
  /** What one tick's contacts tell about the ground: how much it rises per block to the world's east
   * ({@code x}) and south ({@code z}). A bike's wheels tell that only along the bike, and then
   * {@code whole} is false and this is that part of it. */
@@ -135,6 +137,27 @@ final class HillForce {
   }
   /** Whether the wheels have told the slope at all, lately. */
   boolean measures() { return measured && unknown <= REMEMBER; }
+  /**
+   * The way the ground pushes a vehicle up through its wheels, as a unit vector.
+   *
+   * <p>Springs push along the body's own {@code up}. A truck whose nose stands 4 degrees up on a
+   * flat road would so be pushed backwards with a fourteenth of its weight, all the time, which is
+   * more than it drives with. A road only pushes straight out of itself. So, along the way the
+   * vehicle points, this follows the ground that the wheels measure and not the body on its
+   * springs. How the body leans sideways stays in it: bikes turn on that.
+   *
+   * @return {@code up} itself while the wheels can't tell the slope: in the air, over a crest for
+   * long, or on one axle as in a wheelie
+   */
+  Vector3d support(Vector3d up, Vector3d forward) {
+   double heading = Math.hypot(forward.x, forward.z);
+   if (!measures() || !(heading > 1e-3)) return new Vector3d(up);
+   double fx = forward.x / heading, fz = forward.z / heading;
+   var road = new Vector3d(fx, x * fx + z * fz, fz).normalize();
+   var support = new Vector3d(up).fma(-up.dot(road), road);
+   // Wheels at both ends touch, so body and road are nearly in line. Whatever isn't, isn't driving.
+   return support.length() > MIN_IN_LINE ? support.normalize() : new Vector3d(up);
+  }
   /** The slope for something that points or pulls along {@code forward}: the vehicle itself, or a
    * truck that turns off in front of its trailer. Zero on the flat, exactly. */
   double grade(Vector3d forward) {

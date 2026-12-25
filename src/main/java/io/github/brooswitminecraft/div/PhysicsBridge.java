@@ -4041,10 +4041,12 @@ public final class PhysicsBridge {
    // inertia). For the single-body path this is exactly today's values (mass/inertiaBody/
    // velocity/angular, zero correction, no change).
    Vector3d workingVelocity=new Vector3d(comVelocity), workingAngular=new Vector3d(angular);
+   // The ground pushes straight out of itself, also under a body that stands nose-up on its springs.
+   Vector3d roadPush=hill.support(up,bodyForward);
    workingVelocity.add(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.gravityAhead(
      DimensionPhysicsData.getGravity(level),DT));
    for (var h:hits) {
-    Vector3d verticalImpulse=new Vector3d(up).mul(h.normal()*DT);
+    Vector3d verticalImpulse=new Vector3d(roadPush).mul(h.normal()*DT);
     workingVelocity.add(new Vector3d(verticalImpulse).div(mass));
     Vector3d predictorPoint=new Vector3d(h.point()).add(predictorLeverArmCorrection);
     Vector3d torqueBody=inverse.transform(new Vector3d(predictorPoint).cross(verticalImpulse));
@@ -4160,7 +4162,7 @@ public final class PhysicsBridge {
     if (wheelGroundContactEvent != null) {
      NeoForge.EVENT_BUS.post(wheelGroundContactEvent);
     }
-    Vector3d force=new Vector3d(up).mul(h.normal()).fma(tire.longitudinal(),forward).fma(tire.lateral(),right);
+    Vector3d force=new Vector3d(roadPush).mul(h.normal()).fma(tire.longitudinal(),forward).fma(tire.lateral(),right);
     // Captured BEFORE the world-frame point/force below are mutated in place into the
     // local-frame values actually passed to applyImpulseAtPoint - "requested" (world-frame,
     // what stepGround computed) vs "applied" (local-frame, what Sable actually receives) per
