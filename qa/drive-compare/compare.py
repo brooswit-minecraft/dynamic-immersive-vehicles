@@ -136,8 +136,13 @@ def drive_step(server, words):
     hold(["w", "d"], 2.5)
     hold(["w"], 1)
     hold(["s"], 9, lambda now: now <= STOPPED)
-    hold(["s"], 3)  # keeps holding: Immersive Vehicles may go into reverse
-    hold(["s", "a"], 2)
+    if os.environ.get("TRY_TRAILER"):
+        hold(["s"], 3)  # keeps holding: Immersive Vehicles may go into reverse
+        hold(["s", "a"], 2)
+    else:  # turns in reverse always at the same speed, then lets go: does it settle?
+        hold(["s"], 6, lambda now: now >= 1, least=1)
+        hold(["s", "a"], 2)
+        hold([], 4)
     if os.environ.get("TRY_TRAILER"):
         apart(server, hold)
     time.sleep(2)

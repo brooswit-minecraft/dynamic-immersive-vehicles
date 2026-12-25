@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # NEW_REF: #77, #78, #79, #81 and four small fixes (slope creep, push out of the road, trailer tail, narrow springs); HOLD_REF is without the last three
-  NEW_REF: c5f0c121a582a1d3482681eb6f4d2875b498d25c
+  NEW_REF: 5b58f2bc9af362091f03071d062f0184d2d526c8
   HOLD_REF: c0c94eef11a9f512057fd18c0183996a5eace23c
 jobs:
   build:
@@ -25,6 +25,8 @@ jobs:
         with: {distribution: temurin, java-version: '21'}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.8'}
+      # Only for this drive: the contact trace starts by itself, as a trailer never has any throttle of its own.
+      - run: sed -i 's/contactTraceWindow.next(v.throttleVar.currentValue>0)/contactTraceWindow.next(v.throttleVar.currentValue>0||v.towedByConnection!=null\&\&v.towedByConnection.towingVehicle.throttleVar.currentValue>0)/' src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java && git diff --stat && test "$(git diff --numstat | cut -f1)" = 1
       - run: gradle --no-daemon jar -x test && ls -l build/libs
       - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/new.jar && sha256sum out/new.jar
       - uses: actions/checkout@v4
@@ -40,16 +42,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', runs: 'new-1,new-1@hill'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', runs: 'new-1,new-1@hill'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', runs: 'hold-1,new-1,new-1@ramp'}
-          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@hill'}
-          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
-          - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_diplomat_sedan, item: auto, mods: unu, trailer: '', air: '', runs: 'new-1,new-1@ramp'}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', air: '', runs: 'new-1,new-1@hill'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', runs: 'new-1@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', runs: 'new-1@hill,new-2@hill'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', runs: 'hold-1,new-1,hold-2,new-2'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
