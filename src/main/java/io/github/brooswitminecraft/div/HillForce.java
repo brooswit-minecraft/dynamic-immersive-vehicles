@@ -37,22 +37,36 @@ final class HillForce {
   if (!(pull > 0)) return base;
   return Math.max(base, Math.min(base + pull, weight * MAX_CLIMB));
  }
- /** Either way along the slope: brakes hold a vehicle that points up as well as one that points down. */
- static double brake(double base, double weight, double grade) {
-  return Math.max(base, HOLD * weight * Math.abs(grade));
+ /** Either way along the slope: brakes hold a vehicle that points up as well as one that points down.
+  * {@code pull} is what the slope takes, in newtons, from everything these brakes have to hold. */
+ static double brake(double base, double pull) {
+  return Math.max(base, HOLD * Math.abs(pull));
  }
+ /** What is left of a slope's pull on a trailer once its own brakes, {@code brakes} newtons, have
+  * taken theirs: the truck has to hold that. */
+ static double unheld(double pull, double brakes) {
+  return Math.copySign(Math.max(0, Math.abs(pull) - Math.max(0, brakes)), pull);
+ }
+ /** What one tick's contacts tell about the ground: how much it rises per block to the world's east
+  * ({@code x}) and south ({@code z}). A bike's wheels tell that only along the bike, and then
+  * {@code whole} is false and this is that part of it. */
+ record Ground(double x, double z, boolean whole) {}
+ /** How far a line of wheels may stand off the way the vehicle points, sideways for each block
+  * along it. More, and the way a road leans sideways reads as a climb. */
+ static final double IN_LINE = .05;
  /**
-  * The slope of the ground under a vehicle along the way it points, as a sine: positive uphill.
-  * Measured between the points where its wheels touch the ground, never from how the body sits on
-  * its springs: a truck that lifts its nose under power on a flat road is still on a flat road.
+  * The slope of the ground under a vehicle, measured between the points where its wheels touch,
+  * never from how the body sits on its springs: a truck that lifts its nose under power on a flat
+  * road is still on a flat road.
   *
   * @param contacts where the wheels touch, in world directions from any one origin
   * @param forward the way the vehicle points, in the world
-  * @return NaN when the contacts can't tell, such as one axle or none
+  * @return null when the contacts can't tell: one axle, none, or only two wheels across from each
+  * other corner to corner, where a climb and a sideways lean look the same
   */
- static double grade(List<Vector3d> contacts, Vector3d forward) {
+ static Ground ground(List<Vector3d> contacts, Vector3d forward) {
   double heading = Math.hypot(forward.x, forward.z);
-  if (contacts.size() < 2 || !(heading > 1e-3)) return Double.NaN;
+  if (contacts.size() < 2 || !(heading > 1e-3)) return null;
   double fx = forward.x / heading, fz = forward.z / heading, n = contacts.size();
   double meanAlong = 0, meanAcross = 0, meanY = 0, low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY;
   for (var c : contacts) {
@@ -60,7 +74,7 @@ final class HillForce {
    meanAlong += along / n; meanAcross += (c.x * fz - c.z * fx) / n; meanY += c.y / n;
    low = Math.min(low, along); high = Math.max(high, along);
   }
-  if (!(high - low >= MIN_REACH)) return Double.NaN;
+  if (!(high - low >= MIN_REACH)) return null;
   // The plane that fits the contacts best, so a road that leans sideways isn't taken for a climb
   // when three of four wheels touch.
   double aa = 0, ac = 0, cc = 0, ay = 0, cy = 0;
@@ -68,32 +82,59 @@ final class HillForce {
    double a = c.x * fx + c.z * fz - meanAlong, b = c.x * fz - c.z * fx - meanAcross, y = c.y - meanY;
    aa += a * a; ac += a * b; cc += b * b; ay += a * y; cy += b * y;
   }
-  double det = aa * cc - ac * ac;
-  // All on one line, as on a bike: the slope of that line.
-  double slope = det > .05 * aa * cc && cc > .01 ? (ay * cc - cy * ac) / det : ay / aa;
-  return Double.isFinite(slope) ? slope / Math.sqrt(1 + slope * slope) : Double.NaN;
+  double det = aa * cc - ac * ac, along, across = 0;
+  boolean whole = det > .05 * aa * cc && cc > .01;
+  if (whole) { along = (ay * cc - cy * ac) / det; across = (cy * aa - ay * ac) / det; }
+  // All on one line. Along the vehicle, as on a bike, it is the slope of that line.
+  else if (Math.abs(ac) <= IN_LINE * aa) along = ay / aa;
+  else return null;
+  double x = along * fx + across * fz, z = along * fz - across * fx;
+  return Double.isFinite(x) && Double.isFinite(z) ? new Ground(x, z, whole) : null;
  }
- /** The slope one vehicle is on, over time. */
+ /** The slope along {@code forward} of ground that rises by {@code x} and {@code z} per block, as a
+  * sine: positive uphill. */
+ private static double along(double x, double z, Vector3d forward) {
+  double heading = Math.hypot(forward.x, forward.z);
+  if (!(heading > 1e-3)) return 0;
+  double slope = (x * forward.x + z * forward.z) / heading;
+  return slope / Math.sqrt(1 + slope * slope);
+ }
+ /** {@link #ground} along the way the vehicle points: NaN when the contacts can't tell. */
+ static double grade(List<Vector3d> contacts, Vector3d forward) {
+  var ground = ground(contacts, forward);
+  return ground == null ? Double.NaN : along(ground.x, ground.z, forward);
+ }
+ /** The slope one vehicle is on, over time. Kept as the slope of the ground in the world, so it
+  * stays where it is while the vehicle turns on it, also with no wheel down to measure it again. */
  static final class Tracker {
-  private double grade;
+  private double x, z;
   private int unknown;
   private boolean measured;
-  private final Vector3d heading = new Vector3d(0, 0, 1);
   /** Takes in this tick's contacts. The next tick's forces use the result. */
   void update(List<Vector3d> contacts, Vector3d forward) {
-   heading.set(forward);
-   double now = HillForce.grade(contacts, forward);
-   if (Double.isFinite(now)) { unknown = 0; measured = true; }
-   else if (++unknown <= REMEMBER) return;
-   else now = 0;
-   grade += (now - grade) * FOLLOW;
+   var now = ground(contacts, forward);
+   double toX = 0, toZ = 0;
+   if (now != null) {
+    unknown = 0; measured = true;
+    toX = now.x; toZ = now.z;
+    if (!now.whole) {
+     // A line of wheels says nothing about the slope across it. What was known of that stays, and
+     // fades over about as long as a slope is remembered.
+     double heading = Math.hypot(forward.x, forward.z), acrossX = forward.z / heading, acrossZ = -forward.x / heading;
+     double across = (x * acrossX + z * acrossZ) * (1 - 1 / (FOLLOW * REMEMBER));
+     toX += across * acrossX; toZ += across * acrossZ;
+    }
+   } else if (++unknown <= REMEMBER) return;
+   x += (toX - x) * FOLLOW;
+   z += (toZ - z) * FOLLOW;
   }
-  /** The slope as something that pulls along {@code forward} meets it, such as a truck that turns
-   * off in front of its trailer. */
-  double gradeAlong(Vector3d forward) { return grade() * heading.dot(forward); }
   /** Whether the wheels have told the slope at all, lately. */
   boolean measures() { return measured && unknown <= REMEMBER; }
-  /** Zero on the flat, exactly. */
-  double grade() { return Math.abs(grade) < FLAT ? 0 : grade; }
+  /** The slope for something that points or pulls along {@code forward}: the vehicle itself, or a
+   * truck that turns off in front of its trailer. Zero on the flat, exactly. */
+  double grade(Vector3d forward) {
+   double grade = along(x, z, forward);
+   return Math.abs(grade) < FLAT ? 0 : grade;
+  }
  }
 }
