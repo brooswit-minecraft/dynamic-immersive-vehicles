@@ -10,8 +10,8 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # NEW_REF: every open branch plus the steady client speed; HOLD_REF: PR #79 alone, which holds #77 and #78
-  NEW_REF: d85a0f41c6b6c27df47af3cecaad8b8f83f765b2
+  # NEW_REF: every open branch plus the steady client speed and the body that is no longer rebuilt while driving; HOLD_REF: PR #79 alone, which holds #77 and #78
+  NEW_REF: 754c019b529aec9fcadc61f466cb841f028b0892
   HOLD_REF: 726e920e896bbc80c571f0bc1e97e04b4a1ede85
 jobs:
   build:
@@ -38,7 +38,23 @@ jobs:
               s=s.replace(a,a+b)
           put('div$streamed.arrived(motion.x, motion.y, motion.z);',' System.out.println("DIVT A "+System.currentTimeMillis()%1000000+" "+(float)motion.z);')
           put('div$streamed.tick();',' System.out.println("DIVT T "+System.currentTimeMillis()%1000000+" "+(float)div$streamed.z);')
-          put('motionApplied.set(vehicle.position).subtract(before);',' System.out.println("DIVT S "+System.currentTimeMillis()%1000000+" "+(float)motionApplied.z+" "+(float)motionApplied.y+" "+(float)(vehicle.motion.z*vehicle.speedFactor));')
+          put('motionApplied.set(vehicle.position).subtract(before).add(div$rebuildMotion);',' System.out.println("DIVT S "+System.currentTimeMillis()%1000000+" "+(float)motionApplied.z+" "+(float)motionApplied.y+" "+(float)(vehicle.motion.z*vehicle.speedFactor));')
+          open(p,'w').write(s)
+          # Every new body, with the reason and the old and new hull.
+          p='src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java'
+          s=open(p).read()
+          a='   pendingInheritedVelocity.stage(v, existingBody.captureReplacementState(v));'
+          assert s.count(a)==1
+          s=s.replace(a,'   existingBody.divtRebuilt(v, rebuildPlan);\n'+a)
+          a='  boolean chassisBoundsChanged(EntityVehicleF_Physics v) {'
+          assert s.count(a)==1
+          s=s.replace(a,'''  void divtRebuilt(EntityVehicleF_Physics v, TickPlan plan) {
+             var b=computeChassisBounds(v); var c=new Vector3d(b[0]).add(b[1]).mul(.5); var h=new Vector3d(b[1]).sub(b[0]).mul(.5);
+             System.out.println("DIVT B "+System.currentTimeMillis()%1000000+" "+v.definition.systemName+" bounds="+chassisBoundsChanged(v)+" two="+(twoBodyActive!=useTwoBody(EXPERIMENTAL_TWO_BODY_CHASSIS,plan))
+               +" eligible="+endTaperEligibilityChanged(plan)+" center="+vfull(center)+"/"+vfull(c)+" half="+vfull(halfExtents)+"/"+vfull(h)
+               +" was="+endTaperConfigAtBuild+" now="+derivedEndTaper(v,center,halfExtents,twoBodyActive)+" wheels="+taperWheels(v).size());
+            }
+          '''+a)
           open(p,'w').write(s)
           PY
       - run: gradle --no-daemon jar -x test && ls -l build/libs
@@ -56,7 +72,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '1', half: '', runs: 'new-1@hill,new-2@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -98,6 +116,10 @@ jobs:
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
             --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --hold build/new/hold.jar --extra build/packs \
             ${{ matrix.air }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
+      - name: Show every new body
+        if: always()
+        run: |
+          for f in $(find build/drive -name '*.log'); do echo "BODIES $f $(grep -c 'DIVT B' "$f")"; grep -hoE 'DIVT B .*' "$f" | head -25; done
       - name: Show the movement stream
         if: always()
         run: find build/drive -name '*.log' -print0 | xargs -0 grep -hoE 'DIVT [ATS] .*' | awk '{split($0,f," "); if (f[4]>.02||f[4]<-.02||z<40) print; z=(f[4]>.02||f[4]<-.02)?0:z+1}' | head -60000
