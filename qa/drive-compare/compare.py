@@ -363,6 +363,9 @@ def drive(name, base, work, vehicle, neoforge, project):
     result, first, end = summarize(name, data)
     result["vehicle"] = vehicle
     print("RESULT " + json.dumps(result), flush=True)
+    if os.environ.get("TRY_AIR") == "1" or STATE.get("air"):
+        for row in [r for r in data if r["x"] not in ("", "0")][:130:3]:
+            print(f"SETTLE {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "speed", "grounded")))
     for row in data[max(0, first - 60):end:2]:
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))
     require(result["vehicles"] == [1], f"{name}: vehicles in the world: {result['vehicles']}")

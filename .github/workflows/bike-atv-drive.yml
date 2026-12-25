@@ -10,7 +10,7 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  NEW_REF: 79217a8664ad9d47da3a0ca1e9cfcf2b8a0bf38d
+  NEW_REF: 5c78ba5938f2d58b662ce35a8f0754169d04a0c1
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,9 +35,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: unucivil, vehicle: unucivil_plane_unu_aurornis, item: auto, mods: 'unu trin belroft', trailer: '', air: '--air', runs: 'iv-1,base-1,new-1'}
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'unu trin belroft', trailer: '', air: '--air', runs: 'iv-1,base-1,new-1'}
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'unu trin belroft', trailer: '', air: '--air', runs: 'iv-1,base-1,new-1'}
+          - {pack: unucivil, vehicle: unucivil_plane_unu_aurornis, item: auto, mods: 'unu trin belroft', trailer: '', air: '--air', runs: 'iv-1,new-1'}
+          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'unu trin belroft', trailer: '', air: '--air', runs: 'iv-1,new-1'}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'unu trin belroft', trailer: '', air: '--air', runs: 'iv-1,new-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
