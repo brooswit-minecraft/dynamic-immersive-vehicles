@@ -32,9 +32,10 @@ import org.joml.Vector3dc;
 public final class ChassisEndTaperBodies {
  private ChassisEndTaperBodies() {}
 
- /** One live end box. {@code upperJoint} is null outside two-body mode. */
+ /** One live end box. {@code upperJoint} is null outside two-body mode, {@code besideJoint} for
+  * everything but the filler box. */
  public record PieceBody(ChassisEndTaper.Piece piece, BoxPhysicsObject box, RigidBodyHandle handle,
-   PhysicsConstraintHandle fixedJoint, PhysicsConstraintHandle upperJoint) {}
+   PhysicsConstraintHandle fixedJoint, PhysicsConstraintHandle upperJoint, PhysicsConstraintHandle besideJoint) {}
 
  /** Everything one tapered chassis adds on top of its target box. */
  public record Assembly(ChassisEndTaper.Plan plan, List<PieceBody> pieces) {
@@ -86,7 +87,18 @@ public final class ChassisEndTaperBodies {
      upperJoint.setContactsEnabled(false);
     }
     handle.addLinearAndAngularVelocity(seedVelocity.apply(new Vector3d(position)), new Vector3d(seedAngularVelocity));
-    built.add(new PieceBody(piece, pieceBox, handle, fixed, upperJoint));
+    built.add(new PieceBody(piece, pieceBox, handle, fixed, upperJoint, null));
+   }
+   if (plan.filler() != null) {
+    // The end box leans back over the filler box beside it. Same contacts-off joint as above.
+    int filler = plan.pieces().indexOf(plan.filler());
+    PieceBody one = built.get(filler), beside = built.get(plan.pieces().indexOf(plan.besideFiller()));
+    var filter = physics.getPipeline().addConstraint(one.box(), beside.box(), new GenericConstraintConfiguration(
+      new Vector3d(), new Vector3d(), new Quaterniond(), new Quaterniond()));
+    if (filter == null || !filter.isValid()) throw new IllegalStateException("chassis end taper contact filter (filler) construction failed or returned invalid");
+    joints.add(filter);
+    filter.setContactsEnabled(false);
+    built.set(filler, new PieceBody(one.piece(), one.box(), one.handle(), one.fixedJoint(), one.upperJoint(), filter));
    }
   } catch (RuntimeException ex) {
    for (int i = joints.size() - 1; i >= 0; i--) removeJoint(joints.get(i));
@@ -103,7 +115,7 @@ public final class ChassisEndTaperBodies {
   if (assembly == null) return;
   var container = SubLevelContainer.getContainer(level);
   if (container == null) return;
-  for (PieceBody p : assembly.pieces()) { removeJoint(p.upperJoint()); removeJoint(p.fixedJoint()); }
+  for (PieceBody p : assembly.pieces()) { removeJoint(p.besideJoint()); removeJoint(p.upperJoint()); removeJoint(p.fixedJoint()); }
   for (PieceBody p : assembly.pieces()) if (p.box().isActive()) removeBox(container.physicsSystem(), p.box());
  }
 

@@ -32,6 +32,18 @@ final class PartPlace {
   return nested(offset, vehicle, new Vector3d(top.position.x, top.position.y, top.position.z),
     new Vector3d(part.position.x, part.position.y, part.position.z));
  }
+ /** Where the part's slot puts it, before any animation: the same every tick, whatever the
+  * suspension is doing. */
+ static Vector3d atRest(APart part) {
+  var pos = part.placementDefinition.pos;
+  var place = new Vector3d(pos.x, pos.y, pos.z);
+  for (APart on = part.partOn; on != null; on = on.partOn) {
+   if (on.placementDefinition.rot != null) HitchJoint.localJointFrame(on.placementDefinition.rot).transform(place);
+   pos = on.placementDefinition.pos;
+   place.add(pos.x, pos.y, pos.z);
+  }
+  return place;
+ }
  /** {@code topOffset} is where the part that sits right on the vehicle is, {@code topPosition} the
   * same point in the world, {@code vehicle} the vehicle's rotation there. */
  static Vector3d nested(Vector3dc topOffset, Quaterniondc vehicle, Vector3dc topPosition, Vector3dc partPosition) {
