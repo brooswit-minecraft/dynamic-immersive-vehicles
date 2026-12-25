@@ -247,4 +247,23 @@ public final class MultiContactFrictionSolver {
   for (int i=0; i<n; i++) results[i]=new FrictionResult(accLong[i],accLat[i]);
   return results;
  }
+ /**
+  * The force these contacts' brakes can really put on the ground, in newtons along the world
+  * direction each wheel rolls in: for each wheel its own brake, but no more than the grip its load,
+  * its tire and the surface leave it beside what already holds it sideways ({@code results}, from
+  * {@link #solveFriction} with the same contacts and values). Nothing for a wheel without load.
+  */
+ public static Vector3d brakeCapacity(FrictionContact[] contacts, FrictionResult[] results,
+     double brakeForcePerWheel, double friction, double lateralGripMultiplier) {
+  Vector3d total=new Vector3d();
+  for (int i=0;i<contacts.length;i++) {
+   var c=contacts[i];
+   double brake=brakeForcePerWheel*c.brakeMagnitude(), grip=c.normal()*friction*c.frictionMultiplier();
+   if (!(brake>0) || !(grip>0)) continue;
+   double sideways=grip*lateralGripMultiplier*c.lateralGripOverrideRatio();
+   double used=sideways>0?Math.min(1,Math.abs(results[i].lateral())/sideways):0;
+   total.fma(Math.min(brake,grip*Math.sqrt(1-used*used)),c.forward());
+  }
+  return total;
+ }
 }
