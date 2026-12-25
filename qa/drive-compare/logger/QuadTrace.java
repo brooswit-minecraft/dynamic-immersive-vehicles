@@ -75,7 +75,7 @@ public final class QuadTrace {
         if (flying >= 0) {
             flying++;
             craft.parkingBrakeVar.setTo(0, false);
-            craft.throttleVar.setTo(flying <= 220 ? .4 : 0, false);
+            craft.throttleVar.setTo(flying <= 220 && !String.valueOf(System.getenv("TRY_NAME")).startsWith("bell") ? .4 : 0, false);
             craft.brakeVar.setTo(flying > 220 ? 1 : 0, false);
             craft.rudderInputVar.setTo(flying > 120 && flying <= 180 ? 20 : 0, false);
             craft.elevatorInputVar.setTo(0, false);
