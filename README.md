@@ -610,6 +610,12 @@ power on a flat road still gets exactly the defaults
 Nothing changes on the flat, or for a vehicle under about 2 tonnes. A force you
 set yourself is still used exactly as written.
 
+Springs push a vehicle straight out of the road it stands on, not along its own body.
+A truck may stand a few degrees nose-up on a flat road, and with the push along the
+body it rolled backwards. Sideways the push still follows the body, because bikes
+turn on their lean, and a vehicle whose wheels can't tell the slope (in the air, on
+one axle) keeps the push along its body.
+
 `marineSteerDegrees` (optional, 0-60 degrees) is an independent steering
 limit for water-propeller thrust direction (float-only hulls, and the water
 side of an amphibious vehicle) - a separate bound from `maxSteerDegrees`,

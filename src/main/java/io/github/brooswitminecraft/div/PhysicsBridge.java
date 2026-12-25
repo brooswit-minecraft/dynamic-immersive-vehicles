@@ -1080,7 +1080,7 @@ public final class PhysicsBridge {
    // MINECRAFT-545: either side can now be a ground/flight/rotor Body or a float-only
    // BuoyantBody - createHitch only needs each side's HitchAnchor surface.
    hitches.reconcile(v, desired, () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
-     filters -> addHitchContactFilters((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), filters));
+     filters -> addHitchContactFilters((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), filters), PhysicsBridge::solidsTouch);
    return true;
   } catch (RuntimeException transientFailure) {
    return false;
@@ -1212,6 +1212,14 @@ public final class PhysicsBridge {
    if (!filter.isValid()) throw new IllegalStateException("hitch contact filter construction returned an invalid handle");
    filter.setContactsEnabled(false);
   }
+ }
+ /** Whether any solid piece of the one reaches into the other's right now, see {@link HitchRegistry#reconcile}. */
+ private static boolean solidsTouch(EntityVehicleF_Physics trailer, EntityVehicleF_Physics towing) {
+  if (!(registry.get(trailer) instanceof HitchAnchor back) || !(registry.get(towing) instanceof HitchAnchor front)) return false;
+  for (var solids : List.of(front.solids(), back.solids())) for (var solid : solids) { if (!solid.isActive()) return false; solid.updatePose(); }
+  for (var a : front.solids()) for (var b : back.solids())
+   if (SolidOverlap.touching(a.getPose().position(), a.getPose().orientation(), a.getHalfExtents(), b.getPose().position(), b.getPose().orientation(), b.getHalfExtents())) return true;
+  return false;
  }
  /**
   * A hitch/hookup connection's own {@code pos}, converted to vehicle-root-local: unchanged when
@@ -4085,10 +4093,12 @@ public final class PhysicsBridge {
    // inertia). For the single-body path this is exactly today's values (mass/inertiaBody/
    // velocity/angular, zero correction, no change).
    Vector3d workingVelocity=new Vector3d(comVelocity), workingAngular=new Vector3d(angular);
+   // The ground pushes straight out of itself, also under a body that stands nose-up on its springs.
+   Vector3d roadPush=hill.support(up,bodyForward);
    workingVelocity.add(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.gravityAhead(
      DimensionPhysicsData.getGravity(level),DT));
    for (var h:hits) {
-    Vector3d verticalImpulse=new Vector3d(up).mul(h.normal()*DT);
+    Vector3d verticalImpulse=new Vector3d(roadPush).mul(h.normal()*DT);
     workingVelocity.add(new Vector3d(verticalImpulse).div(mass));
     Vector3d predictorPoint=new Vector3d(h.point()).add(predictorLeverArmCorrection);
     Vector3d torqueBody=inverse.transform(new Vector3d(predictorPoint).cross(verticalImpulse));
@@ -4204,7 +4214,7 @@ public final class PhysicsBridge {
     if (wheelGroundContactEvent != null) {
      NeoForge.EVENT_BUS.post(wheelGroundContactEvent);
     }
-    Vector3d force=new Vector3d(up).mul(h.normal()).fma(tire.longitudinal(),forward).fma(tire.lateral(),right);
+    Vector3d force=new Vector3d(roadPush).mul(h.normal()).fma(tire.longitudinal(),forward).fma(tire.lateral(),right);
     // Captured BEFORE the world-frame point/force below are mutated in place into the
     // local-frame values actually passed to applyImpulseAtPoint - "requested" (world-frame,
     // what stepGround computed) vs "applied" (local-frame, what Sable actually receives) per

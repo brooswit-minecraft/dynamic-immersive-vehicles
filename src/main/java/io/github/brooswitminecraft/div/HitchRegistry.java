@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -29,6 +30,11 @@ final class HitchRegistry<K> {
   * the two vehicles held together, or passing through each other, for good, so every later
   * {@link #reconcile}, of any vehicle, tries them again until they are gone. */
  private final Map<K, List<PhysicsConstraintHandle>> leftovers = new IdentityHashMap<>();
+ /** Contact filters of trailers that were uncoupled while their solid pieces still reached into the
+  * towing vehicle's, which is where a fifth-wheel trailer's nose always is. With contacts back at
+  * once the solver throws the two apart, so these stay until the two are clear of each other. */
+ private final Map<K, List<Parting<K>>> partings = new IdentityHashMap<>();
+ private record Parting<K>(K towing, List<PhysicsConstraintHandle> filters) {}
  boolean isJointed(K trailer) { return joints.containsKey(trailer); }
  K partnerOf(K trailer) { return partners.get(trailer); }
  /**
@@ -78,14 +84,30 @@ final class HitchRegistry<K> {
  void reconcile(K trailer, K desired, Supplier<PhysicsConstraintHandle> create) {
   reconcile(trailer, desired, create, made -> {});
  }
+ void reconcile(K trailer, K desired, Supplier<PhysicsConstraintHandle> create, Consumer<List<PhysicsConstraintHandle>> createFilters) {
+  reconcile(trailer, desired, create, createFilters, (a, b) -> false);
+ }
  /** The same, with the contact filters that go with a new joint. {@code createFilters} adds each
   * to the list as soon as it exists. When it fails, those and the joint they belong to are taken
-  * back and nothing is recorded, like any other failed {@code create}. */
- void reconcile(K trailer, K desired, Supplier<PhysicsConstraintHandle> create, Consumer<List<PhysicsConstraintHandle>> createFilters) {
+  * back and nothing is recorded, like any other failed {@code create}.
+  *
+  * <p>{@code touching} says whether the solid pieces of a trailer and a towing vehicle reach into
+  * each other right now. A trailer that lets go while they do keeps that pair's filters, and the
+  * first call that finds the two apart removes them. */
+ void reconcile(K trailer, K desired, Supplier<PhysicsConstraintHandle> create, Consumer<List<PhysicsConstraintHandle>> createFilters, BiPredicate<K, K> touching) {
   retryLeftovers();
+  RuntimeException partingFailure = endPartings(trailer, parting -> !touching.test(trailer, parting.towing()));
+  if (partingFailure != null) throw partingFailure;
   PhysicsConstraintHandle existing = joints.get(trailer);
   if (Objects.equals(desired, partners.get(trailer)) && (existing == null || intact(trailer, existing))) return;
-  release(trailer);
+  K old = partners.get(trailer);
+  if (existing != null && old != null && !Objects.equals(desired, old) && filters.containsKey(trailer) && touching.test(trailer, old))
+   partings.computeIfAbsent(trailer, k -> new ArrayList<>()).add(new Parting<>(old, filters.remove(trailer)));
+  // Only this trailer's own hitch: whatever it tows itself stays coupled to it.
+  RuntimeException[] failure = new RuntimeException[1];
+  releaseOwn(trailer, failure);
+  partners.remove(trailer);
+  if (failure[0] != null) throw failure[0];
   if (desired == null) return;
   PhysicsConstraintHandle created = create.get();
   if (created == null) throw new IllegalStateException("create() returned a null constraint handle");
@@ -102,7 +124,27 @@ final class HitchRegistry<K> {
   filters.put(trailer, made);
   joints.put(trailer, created);
   partners.put(trailer, desired);
+  // Coupled again before they were apart: the new filters take over from the old ones.
+  RuntimeException again = endPartings(trailer, parting -> Objects.equals(parting.towing(), desired));
+  if (again != null) throw again;
  }
+ /** Removes the filters of this trailer's partings that are over. Returns the first failure. */
+ private RuntimeException endPartings(K trailer, Predicate<Parting<K>> over) {
+  List<Parting<K>> own = partings.get(trailer);
+  if (own == null) return null;
+  RuntimeException[] first = new RuntimeException[1];
+  own.removeIf(parting -> {
+   if (!over.test(parting)) return false;
+   for (PhysicsConstraintHandle filter : parting.filters()) if (mayBeValid(filter)) {
+    RuntimeException failure = remove(trailer, filter);
+    if (first[0] == null) first[0] = failure;
+   }
+   return true;
+  });
+  if (own.isEmpty()) partings.remove(trailer);
+  return first[0];
+ }
+ boolean isParting(K trailer) { return partings.containsKey(trailer); }
  /**
   * Releases {@code key}'s own joint if it is a trailer, and any joints held by trailers
   * currently jointed TO {@code key} if it is (also) a towing vehicle - without touching any
@@ -124,6 +166,10 @@ final class HitchRegistry<K> {
  void release(K key) {
   RuntimeException[] firstFailure = new RuntimeException[1];
   releaseOwn(key, firstFailure);
+  for (K trailer : new ArrayList<>(partings.keySet())) {
+   RuntimeException failure = endPartings(trailer, parting -> trailer == key || Objects.equals(parting.towing(), key));
+   if (firstFailure[0] == null) firstFailure[0] = failure;
+  }
   partners.remove(key);
   partners.entrySet().removeIf(e -> {
    if (!Objects.equals(e.getValue(), key)) return false;
