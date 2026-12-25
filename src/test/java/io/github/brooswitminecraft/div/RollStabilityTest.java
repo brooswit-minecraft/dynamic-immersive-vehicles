@@ -20,31 +20,39 @@ class RollStabilityTest {
   return RollStability.torque(s, FORWARD, up(lean), angular, speed, sideMoment, MASS, GRAVITY, INERTIA, true, MASS * GRAVITY);
  }
 
- @Test void anOrdinaryCarGetsNothingAtAll() {
-  var car = fourWheels(.9, .9);
-  assertEquals(0, car.help());
+ @Test void aWideCarNeverGetsAnything() {
+  var car = fourWheels(1.2, .9);
+  assertFalse(car.narrow());
   assertEquals(0, torque(car, 8, new Vector3d(0, 1, 2), 15, 4000));
  }
+ @Test void aVehicleIsLeftAloneUpToWhatItsOwnWheelsHold() {
+  // As wide as it is high: 1 g sideways would lift its inner wheels, it is left .8 g of that.
+  var car = fourWheels(1, 1);
+  double weight = MASS * GRAVITY;
+  assertTrue(car.narrow());
+  assertEquals(0, torque(car, 3, new Vector3d(0, 1, 2), 10, .79 * weight));
+  assertEquals(-.2 * weight, torque(car, 3, STILL, 10, weight), 1e-6);
+  assertEquals(.2 * weight, torque(car, 3, STILL, 10, -weight), 1e-6);
+ }
  @Test void aNarrowerTrackGetsMoreHelpWithoutAJump() {
-  double before = 0;
-  for (double track = 1.2; track > .1; track -= .01) {
-   double help = fourWheels(track, 1).help();
-   assertTrue(help >= before && help - before < .03, "track " + track + ": " + before + " to " + help);
+  double before = 0, weight = MASS * GRAVITY;
+  for (double track = 1.4; track > .02; track -= .01) {
+   double help = -torque(fourWheels(track, 1), 0, STILL, 5, weight) / weight;
+   assertTrue(help >= before - 1e-9 && help - before < .03, "track " + track + ": " + before + " to " + help);
    before = help;
   }
-  assertEquals(1, before);
+  assertEquals(1, before, .03);
  }
  @Test void aTrikesMarginIsWhereItsEdgePassesTheCenterOfMass() {
   // One wheel ahead at 1.5, two behind at -.5 and .8 to each side: a quarter of the way back.
   var trike = RollStability.support(new double[]{0, -.8, .8}, all(3, -1), new double[]{1.5, -.5, -.5}, .8, -.5);
   assertEquals(.6, trike.margin(), 1e-9);
   assertFalse(trike.inline());
-  assertTrue(trike.help() > 0 && trike.help() < 1);
+  assertTrue(trike.narrow());
  }
  @Test void aCarMissingOneWheelIsNotANarrowVehicle() {
   var broken = RollStability.support(new double[]{-.9, .9, -.9}, all(3, -.9), new double[]{-.7, -.7, .6}, .9, -.4);
   assertEquals(.9, broken.margin(), .05);
-  assertEquals(0, broken.help());
  }
  @Test void wheelsThatCannotHoldTheVehicleUpGiveNothing() {
   assertSame(RollStability.Support.NONE, RollStability.support(new double[]{0}, all(1, -1), new double[]{0}, .4, -.5));
@@ -53,10 +61,11 @@ class RollStabilityTest {
  }
  @Test void helpForANarrowVehicleIsNeutral() {
   var quad = fourWheels(.375, .9);
-  assertTrue(quad.help() > .7 && !quad.inline());
+  double held = RollStability.WHEELS_HOLD * .375 * MASS * GRAVITY;
+  assertTrue(quad.narrow() && !quad.inline());
   assertEquals(0, torque(quad, 20, STILL, 5, 0), 1e-9, "leaning on a side slope: nothing to take back, nothing to straighten");
-  assertEquals(-1000 * quad.help(), torque(quad, 0, STILL, 5, 1000), 1e-6);
-  assertTrue(torque(quad, 0, new Vector3d(0, 0, 1), 5, 0) < 0, "damps the roll");
+  assertEquals(-1000, torque(quad, 0, STILL, 5, held + 1000), 1e-6);
+  assertTrue(torque(quad, 0, new Vector3d(0, 0, 1), 5, held + 1000) < -1000, "damps the roll");
  }
  @Test void nothingWithoutARiderOrWheelLoadOrOnceItIsFalling() {
   var s = bike();
