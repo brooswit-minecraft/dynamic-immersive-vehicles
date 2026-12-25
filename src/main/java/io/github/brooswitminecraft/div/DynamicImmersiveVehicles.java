@@ -65,6 +65,13 @@ public final class DynamicImmersiveVehicles {
    var overworld = event.getServer().overworld();
    if (overworld != null) io.github.brooswitminecraft.div.experimental.TwoBodyImpulseResponseProbe.maybeRun(overworld);
   });
+  // Opt-in, CI/isolated-host-only tapered-chassis-ends ramp probe - OFF by default, a strict
+  // no-op otherwise. Builds its own disposable test lanes far from spawn and never touches any
+  // real vehicle - see ChassisEndTaperRampProbe's own doc.
+  NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+   var overworld = event.getServer().overworld();
+   if (overworld != null) io.github.brooswitminecraft.div.experimental.ChassisEndTaperRampProbe.maybeRun(overworld);
+  });
   // Opt-in, CI/isolated-host-only real-vehicle ground-support fixture (review comment 53287) -
   // OFF by default, a strict no-op otherwise. Never touches any real vehicle or world content -
   // see GroundSupportFixtureProbe's own doc.

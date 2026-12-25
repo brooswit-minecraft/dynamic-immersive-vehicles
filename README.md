@@ -9,6 +9,38 @@ jars are modified, copied, bundled, or published here.
 > this build to an existing world until the runtime checklist in
 > [VERIFICATION.md](VERIFICATION.md) passes.
 
+## Runtime requirements
+
+DIV refuses to load unless all of these are installed, on both client and server:
+
+| Mod | Loader ID | Supported version | Notes |
+| --- | --- | --- | --- |
+| Immersive Vehicles | `mts` | 24.x (`[24.0.0,25)`) | Pinned for builds as `curse.maven:minecraft-transport-simulator-286703:7926606`. |
+| Sable | `sable` | 2.0.x (`[2.0.5,2.1)`) | |
+| Sable Companion | `sablecompanion` | 1.6.x (`[1.6.0,1.7)`) | |
+| Layered Block Generation | `smoothslopes` | 0.4.0 or newer | [layered-block-generation](https://github.com/brooswit-minecraft/layered-block-generation) releases. |
+| Layered Block Slopes | `layeredblockslopes` | 0.1.0 or newer | The thin add-on from [layered-block-slopes](https://github.com/brooswit-minecraft/layered-block-slopes) releases. It requires Layered Blocks 0.8.0 or newer. |
+
+Layered Blocks (loader ID `layeredslopes`, from
+[layered-blocks](https://github.com/brooswit-minecraft/layered-blocks)) is
+also needed, but DIV does not declare it: Layered Block Generation and Layered
+Block Slopes both require it, so NeoForge names it through them if it is
+missing. DIV uses no code from Layered Blocks, Generation or Slopes; it only
+requires them to be present. None of them depends on DIV, so there is no
+dependency cycle.
+
+The optional DIV erosion compatibility mod and the Layered Block Vanilla
+Immersion (Grading) relationship are unchanged: DIV still declares neither,
+and the erosion mod still lists DIV as optional.
+
+The exact supported stack is pinned in `gradle.properties`
+(`layeredblockgeneration_*`, `layeredblocks_*`, `layeredblockslopes_*`) as
+GitHub release assets with sha512s. `build.gradle` downloads and checks those
+jars and puts them on the dev/CI runtime classpath only (never compiled
+against, never bundled). The release build adds `REQUIRED_DEPENDENCIES.txt`
+with the exact versions, download links and sha512s to attach next to the
+jar.
+
 ## Scope
 
 Companion physics now applies to every eligible IV vehicle **by default**,
@@ -555,6 +587,19 @@ after changes.
 }
 ```
 
+`driveForce` and `brakeForce` (newtons over all wheels, defaults `8000` and
+`12000`) are used exactly as written when you set them, directly or through a
+template. When you leave one out, its default is lowered for a ground vehicle
+that it would tip over: at most 65% of the force that lifts the front or rear
+wheels, worked out from the vehicle's weight, wheelbase and height
+([`TipSafeForce`](src/main/java/io/github/brooswitminecraft/div/TipSafeForce.java)).
+A 450 kg quad gets about 2500 N of each. There is no minimum, so a very short
+or tall vehicle can end up with little push of its own; set the two values if
+you want more than it can take without tipping. (`gearRatioAware`, off by
+default, still scales the drive force per gear afterwards.) An ordinary car, truck or bus is far
+under its limit and keeps the full defaults, and so do trailers, vehicles
+whose wheels are all on one axle, and a plane's or helicopter's thrust.
+
 `marineSteerDegrees` (optional, 0-60 degrees) is an independent steering
 limit for water-propeller thrust direction (float-only hulls, and the water
 side of an amphibious vehicle) - a separate bound from `maxSteerDegrees`,
@@ -995,7 +1040,8 @@ re-reads every tick: `suspensionTravel`, `friction`, `driveForce`,
 `suspensionSpringMultiplierRear`, `suspensionDampingRatioFront`, `suspensionDampingRatioRear`,
 `suspensionDampingRatioCompression`, `suspensionDampingRatioRebound`.
 Fields baked in at vehicle construction - `massKg`,
-`hullFillFactor`, `upperMassFraction`, and every `selfRight*` field - are
+`hullFillFactor`, `upperMassFraction`, every `selfRight*` field and every
+`chassisEndTaper*` field - are
 **not** applied to an already-spawned vehicle; re-enter (or otherwise
 respawn) the vehicle to pick up a changed value for one of those. The
 reload log names exactly which changed fields, if any, fell into this
@@ -1200,6 +1246,76 @@ unaffected by this check, same as before this ticket.
 }
 ```
 
+### Tapered chassis ends
+
+Optional, per-vehicle `chassisEndTaperLength`, `chassisEndTaperFrontRise`
+and `chassisEndTaperRearRise` (all in blocks). They slant the underside of the
+main chassis collider upward at the front and rear, so a step, a ramp riser or
+a kerb meets a sloped face that lifts the car instead of a vertical corner that
+stops it. Off unless a vehicle sets them, so no other vehicle changes.
+
+- `chassisEndTaperLength`: how far in from **each** end the slope starts
+  (same at both ends, must be greater than 0).
+- `chassisEndTaperFrontRise` / `chassisEndTaperRearRise`: how far that end's
+  underside lifts at the bumper (0 or more; leave one out or set it to 0 to keep
+  that end square). At least one rise must be above 0, and a rise without a
+  length is rejected at load.
+- `chassisEndTaperUndersideRaise` (optional, default 0): lifts the bottom of
+  the tapered collider by this much along its whole length, ends included, for
+  a low car that would otherwise rest on the middle of its underside at the top
+  of a ramp. To keep the centre of mass and every joint where they were, the
+  top of that collider comes down by the same amount; on the default two-body
+  chassis that is the lower half, so a gap of the same size opens between the
+  lower and upper halves along the sides. The upper half, wheels, suspension and
+  visuals do not change. It needs a taper (it is rejected without one) and may
+  be at most a quarter of the collider's height (0.1875 for the Mercedes 230's
+  lower half).
+
+How it is built: Sable 2.0.5, DIV's physics backend, only creates plain boxes
+(one cuboid collider per body; no convex hull, wedge or compound shape). So the
+taper is made of real geometry the solver can use, not a raised box: the
+chassis box (the lower half on the default two-body chassis, otherwise the
+single box) is shortened by the taper length at each end, and each end gets its
+own box, **tilted** by `atan(rise / length)` and fixed-jointed to it with
+contacts between the pieces switched off. The tilted box's bottom face is an
+inclined plane to the contact solver, so an edge pushing on it gets a normal
+tipped back by the taper angle, which turns forward drive into lift. The
+middle of the underside stays where it was unless
+`chassisEndTaperUndersideRaise` is set (ground clearance between the wheels is
+otherwise unchanged), the footprint and visuals do not change, the total mass
+and the centre of mass are preserved exactly, and wheels, suspension and grip
+are untouched. Rotational inertia changes slightly (the trimmed corners); the
+log line below reports it next to the plain-box value.
+
+A taper that does not fit a vehicle's collider (longer than the box, taller
+than it, or end boxes that would meet in the middle) is logged once as
+`[DIV chassisEndTaper] ... not applied ... keeping the plain box`, and the
+vehicle keeps its plain box. A taper that is applied logs
+`[DIV chassisEndTaper] applied key=... target=lower|single ...` once, with the
+angles, masses and inertia. Tapered ends are built only for ground vehicles
+without flotation. A changed value needs a respawn.
+
+Example, the Mercedes 230 (its lower half is 0.75 blocks tall and 5.625 long):
+
+```json
+{
+  "vehicles": {
+    "mtsofficialpack:merc230": {
+      "chassisEndTaperLength": 1.0,
+      "chassisEndTaperFrontRise": 0.3,
+      "chassisEndTaperRearRise": 0.3
+    }
+  }
+}
+```
+
+The on-demand `chassis-end-taper-ramp` job in the Diagnostics workflow
+(`gh workflow run diagnostics.yml -f probe=chassis-end-taper-ramp`) compares a
+plain and a tapered Mercedes-sized chassis under the same capped push on gentle
+and steep stepped ramps (nose-first and tail-first), flat ground and a wall. It
+has no wheels, so it checks the collider contact itself, not a drive of the real
+car.
+
 ### Directional water drag (MINECRAFT-535)
 
 Optional, per-vehicle `longitudinalWaterDragMultiplier`/
@@ -1324,9 +1440,32 @@ doesn't understand, no travel-direction evidence at all), `DirectionalGroundSurf
 returns the exact M508 baseline unchanged - see that class's own doc for the
 full fallback contract.
 
+## Body tilt from IV's animations
+
+While DIV drives a vehicle, its pitch and roll come from the rigid body. IV packs can also tilt a
+vehicle's body object from its acceleration and sideways slip (`acceleration`, `slip`, the
+vertical and lateral accelerations, `load_factor`, or a pack variable built from them with
+`variableModifiers`). Those values are frame-to-frame differences of the motion DIV writes, so on a
+DIV vehicle they add a second, jerky tilt on top of a pose that is already physical (PR #64's
+driven Mercedes A/B, review 6472434252).
+
+So on the client, for vehicles DIV is driving, DIV does not draw those motion-derived pitch/roll
+rotations on the vehicle's chassis/body root: a model object named `body` or `chassis` (any case)
+that has no `applyAfter` of its own. Objects attached to it with `applyAfter` follow its corrected
+pose and keep their own animations. Everything else is drawn as IV draws it: gauges, antennas and
+other details even when they use the same motion variables, steering, doors, lights,
+translations, yaw rotations, wheels and other parts, the camera code, and every vehicle DIV is not
+driving. The server never changes, so physics, collision and part
+positions are untouched. The first time a vehicle type renders, the log has one
+`[DIV body tilt]` line naming which object rotations were dropped (or that none were found).
+
+A pack whose chassis object has another name can be covered with
+`-Ddiv.bodyTiltObjects=name1,name2`, which replaces the default `body` and `chassis`. To get IV's
+own tilt back on every vehicle, launch with `-Ddiv.keepIvBodyTilt=true`.
+
 ## Build
 
-CI uses Java 21 and Gradle 8.8 and is split across three workflows
+CI uses Java 21 and Gradle 8.8 and is split across these workflows
 (MINECRAFT-550), each with a different trigger and purpose:
 
 - **`ci.yml`** (every PR and `main` push) - the ordinary regression gate.
@@ -1336,7 +1475,16 @@ CI uses Java 21 and Gradle 8.8 and is split across three workflows
   server with the same pinned dependencies to check that NeoForge starts
   and this addon's Mixins apply; see [VERIFICATION.md](VERIFICATION.md) for
   what it does and does not prove. A newer push to the same PR/branch
-  cancels a still-running older run for it.
+  cancels a still-running older run for it. `required-dependency-pins`
+  checks every required runtime mod pin is filled in, downloads it fresh from
+  its repo with the pinned sha512, and checks DIV's `neoforge.mods.toml`
+  still requires Immersive Vehicles and each directly required mod; it fails
+  if any pin is set back to pending. `missing-required-mod`
+  boots the server once per required mod with that mod left out
+  (`-PdivOmitRequiredMod=<loader ID>`) and passes only if NeoForge refuses to
+  start with a message naming it.
+  `changelog` checks that a pull request which changes what ships adds a
+  `changelog.d` entry, and tests the prerelease tool.
 - **`diagnostics.yml`** (manual - `gh workflow run diagnostics.yml`, or the
   Actions tab) - the investigation-only runtime probes from past reviews
   (`anchor-frame-probe`, `two-body-impulse-probe`, `ground-support-fixture`).
@@ -1344,13 +1492,20 @@ CI uses Java 21 and Gradle 8.8 and is split across three workflows
   they are not ordinary per-PR regression checks, so they run on demand
   instead of on every push, while staying available rather than being
   silently dropped. See VERIFICATION.md for what each one proves.
+- **`auto-prerelease.yml`** (by itself, after `ci.yml` passes on `main`) -
+  publishes `v0.1.0-experimental.N` as a GitHub prerelease when a new
+  `changelog.d` entry asks for one, with the jar, its SHA-256,
+  `REQUIRED_DEPENDENCIES.txt` and `RELEASE_MANIFEST.json`. The notes say per
+  change whether anyone tried it in the game. The rules for entries, versions,
+  reruns and labels are in [changelog.d/README.md](changelog.d/README.md).
+  `release-rehearsal.yml` runs the same packaging on a pull request that
+  changes it, without publishing.
 - **`release.yml`** (manual - `gh workflow run release.yml -f ref=<ref>`) -
   builds the addon jar and its checksum from a chosen branch/tag/commit and
-  attaches them to the workflow run as a downloadable artifact. It does not
-  create or publish a GitHub Release; every existing release on this repo
-  was hand-created with hand-written notes (`gh release list`), and that
-  review/notes step stays manual - download this run's jar, then
-  `gh release create <tag> <jar> <checksum> --notes ...` as before.
+  attaches them to the workflow run as a downloadable artifact. It first runs
+  the same required-pin check (so it cannot package DIV while a required mod
+  has no pinned release) and adds `REQUIRED_DEPENDENCIES.txt` to the
+  artifact. It does not create or publish a GitHub Release.
 
 To run the same compile/test task locally with Gradle 8.8:
 

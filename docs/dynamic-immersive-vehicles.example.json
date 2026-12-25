@@ -28,6 +28,11 @@
       "rotorAngularDampingCoefficient": 2.5,
       "rotorAirDragCoefficient": 0.6
     },
+    "mtsofficialpack:merc230": {
+      "chassisEndTaperLength": 1.0,
+      "chassisEndTaperFrontRise": 0.3,
+      "chassisEndTaperRearRise": 0.3
+    },
     "examplepack:front_biased_car": {
       "brakeForce": 12000.0,
       "brakeBiasFront": 0.7

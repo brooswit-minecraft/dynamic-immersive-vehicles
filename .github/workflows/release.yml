@@ -3,13 +3,12 @@ name: Release build
 # On-demand release packaging (MINECRAFT-550), separated from the ordinary PR/main
 # regression path in ci.yml: this builds the distributable addon jar and its
 # checksum from a chosen ref and attaches them to the workflow run as a
-# downloadable artifact. It does NOT create or publish a GitHub Release itself -
-# every existing release on this repo (see `gh release list`) was created by hand
-# with hand-written release notes, and that review/notes step is not something
-# this workflow invents a substitute for. The existing manual step is: download
-# this run's artifact, then `gh release create <tag> <jar> <checksum> --notes ...`
-# as before. This just removes the need to build that jar from a live, uploaded
-# PR build; it builds clean from the exact ref being released.
+# downloadable artifact. It does NOT create or publish a GitHub Release, and its
+# jar stays 0.1.0-SNAPSHOT. Releases come from auto-prerelease.yml, which publishes
+# an experimental prerelease after CI passes on main; use this one for a build of
+# any other branch, tag or commit.
+# The artifact also carries REQUIRED_DEPENDENCIES.txt: the exact mods, versions, download URLs
+# and sha512s a released DIV jar needs at runtime, to attach to the release alongside the jar.
 on:
   workflow_dispatch:
     inputs:
@@ -57,8 +56,13 @@ jobs:
         with:
           gradle-version: '8.8'
 
+      - name: Check required runtime mod pins
+        # DIV must never be released requiring a mod that has no pinned, downloadable release
+        # (John, Dec 20 2026). Fails if any required pin is PENDING or no longer matches its release.
+        run: bash tools/ci/required-dependency-pins.sh
+
       - name: Compile, test, and package
-        run: gradle --no-daemon --stacktrace clean build
+        run: gradle --no-daemon --stacktrace clean build writeRequiredDependencies
 
       - name: Record the resolved commit and artifact checksum
         # Checksum paths are written relative to `build/`, matching the layout the
@@ -80,3 +84,4 @@ jobs:
             build/libs/*.jar
             build/artifact-checksums.txt
             build/RELEASE_COMMIT.txt
+            build/REQUIRED_DEPENDENCIES.txt

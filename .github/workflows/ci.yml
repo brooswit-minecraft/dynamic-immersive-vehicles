@@ -15,6 +15,30 @@ permissions:
   contents: read
 
 jobs:
+  # A pull request that changes what ships needs a changelog.d entry (see changelog.d/README.md), and
+  # the prerelease planning and publishing code is tested here against a stand-in for GitHub. The plan
+  # it prints is what auto-prerelease.yml would do if this were main; nothing is published from CI.
+  changelog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the prerelease tool
+        run: python3 -m unittest discover -s tools/release -v
+
+      - name: Changes to what ships have a changelog entry
+        # HEAD is the pull request merged into its base, so HEAD^1 is that base.
+        if: github.event_name == 'pull_request'
+        run: python3 tools/release/prerelease.py check --base HEAD^1
+
+      - name: Show the release plan
+        run: python3 tools/release/prerelease.py plan
+
   # Regular PR/main regression check: compile, run the full automated test suite.
   # This no longer packages or uploads the addon jar - that belongs to the
   # on-demand release build (.github/workflows/release.yml), not every PR.
@@ -51,7 +75,10 @@ jobs:
             build/test-results/test/**
 
   # Bounded headless feasibility check (MINECRAFT-491): boots a plain NeoForge dedicated
-  # server with the pinned IV/Sable/Companion runtime present, to observe whether NeoForge
+  # server with the pinned IV/Sable/Companion runtime present, plus the required runtime mods
+  # pinned in gradle.properties (Layered Block Generation, Layered Blocks and, once released, the
+  # Layered Block Slopes add-on; see build.gradle's requiredRuntimeMods). DIV's neoforge.mods.toml
+  # declares them required, so reaching "Done" here also proves the exact supported stack boots, to observe whether NeoForge
   # starts, this addon's Mixins apply, and the mod initializes, without any display/GPU.
   # It uses no vehicle content pack, so it cannot observe vehicle spawn/physics/lifecycle
   # behavior; that remains out of scope for this pass. Failure here is an unsupported-
@@ -130,4 +157,67 @@ jobs:
           retention-days: 14
           path: |
             server.log
+            run/logs/**
+
+  # Required runtime mod pins (John, Dec 20 2026): fails if any required pin is PENDING, and checks each filled-in
+  # pin downloads fresh from its canonical repo path with the pinned sha512, declares the expected
+  # loader ID/version, does not depend on DIV, and has a required entry in DIV's mods.toml. Also
+  # checks the existing Immersive Vehicles (mts) requirement is still there.
+  required-dependency-pins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Check required runtime mod pins
+        run: bash tools/ci/required-dependency-pins.sh
+
+  # Missing required mod check (John, Dec 20 2026): boots the headless dev server once per
+  # required mod with exactly that mod left off the runtime classpath, and passes only if NeoForge
+  # refuses to start with a clear message naming it. Layered Blocks is not declared by DIV itself,
+  # so its row checks the message from Layered Block Generation, which requires it (the Slopes
+  # add-on requires it too).
+  missing-required-mod:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - omit: mts
+            requirer: dynamicimmersivevehicles
+          - omit: smoothslopes
+            requirer: dynamicimmersivevehicles
+          - omit: layeredblockslopes
+            requirer: dynamicimmersivevehicles
+          - omit: layeredslopes
+            requirer: smoothslopes
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.8'
+
+      - name: Boot without ${{ matrix.omit }} and expect a clear refusal
+        run: bash tools/ci/boot-without-required-mod.sh "${{ matrix.omit }}" "${{ matrix.requirer }}"
+
+      - name: Upload missing-mod log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: missing-${{ matrix.omit }}-log-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            missing-${{ matrix.omit }}.log
             run/logs/**
