@@ -126,6 +126,9 @@ import java.util.Set;
 public final class GroundSupportFixtureProbe {
  private GroundSupportFixtureProbe() {}
  private static final boolean ENABLED = Boolean.getBoolean("div.experimentalGroundSupportFixture");
+ /** Runs only the wheel scenario, on a small platform: that vehicle just stands there, so the
+  * ordinary startup check can afford it on every pull request. */
+ private static final boolean WHEELS_ONLY = Boolean.getBoolean("div.experimentalGroundSupportFixtureWheelsOnly");
  private static final String PACK_ID = "divtest";
  private static final int MAX_TERRAIN_WAIT_TICKS = 200; // 10s - real chunk generation at a never-visited location
  // Review 53307: a bounded LOW-SPEED integration scenario, not a high-speed stress test - the
@@ -149,14 +152,14 @@ public final class GroundSupportFixtureProbe {
  // across DRIVE+BRAKE+TURN legitimately exceeds 40 blocks before TURN_TICKS elapses - this is
  // real, bounded low-speed travel, not a runaway/stress case, so the fix is a wider platform
  // (not a smaller TURN_TICKS/throttle target).
- private static final int CHUNK_RADIUS = 5; // a 11x11 chunk square (176 blocks/side) - must cover PLATFORM_RADIUS below
+ private static final int CHUNK_RADIUS = WHEELS_ONLY ? 1 : 5; // a 11x11 chunk square (176 blocks/side) - must cover PLATFORM_RADIUS below
  // Review 53293: real generated terrain is not guaranteed solid or flat at any one chosen column
  // - carve an explicit flat solid platform in this disposable CI world instead, so ground truth
  // is deterministic. Declared early (not inline with buildFlatPlatform below) so the bounded-
  // position thresholds further down can reference PLATFORM_RADIUS without an illegal forward
  // reference.
  private static final int PLATFORM_Y = 100;
- private static final int PLATFORM_RADIUS = 70; // blocks - ample for the bounded low-speed scenario's own real cumulative travel across DRIVE+BRAKE+TURN, within the CHUNK_RADIUS loaded grid
+ private static final int PLATFORM_RADIUS = WHEELS_ONLY ? 14 : 70; // blocks - ample for the bounded low-speed scenario's own real cumulative travel across DRIVE+BRAKE+TURN, within the CHUNK_RADIUS loaded grid
  // TURN_TICKS confirmed live needing to be longer than the others: at bounded low speed
  // (~0.6-0.7 m/s during turning) 60 ticks (3s) produced a real, upright yawDelta of 0.094-0.0999
  // rad - just under TURN_CHECK_MIN_YAW_DELTA_RADIANS=0.1 - an honest near-miss, not a false
@@ -227,7 +230,8 @@ public final class GroundSupportFixtureProbe {
   double yawAtTurnStart;
   double spawnX, spawnZ, spawnSurfaceY;
   int wheelStep = 0;
-  double heightAtRest;
+  double heightAtRest, frontLoadAtRest;
+  long groundStepsAtLastWheelCheck;
   Scenario(String label, String systemName, int chunkX, int chunkZ) {
    this.label = label; this.systemName = systemName; this.chunkX = chunkX; this.chunkZ = chunkZ;
   }
@@ -246,14 +250,19 @@ public final class GroundSupportFixtureProbe {
    quarterScenario = new Scenario("f=0.4", "f0p4", 625, 657); // +512 blocks = +32 chunks, chunk-aligned, far enough apart
    wheelScenario = new Scenario("wheels", WHEELS, 625, 689);
    requestChunkGrid(level, wheelScenario);
+   if (WHEELS_ONLY) {
+    LOGGER.info("[DIV groundSupportFixture] requested the wheel scenario's terrain only");
+    return;
+   }
    requestChunkGrid(level, halfScenario);
    requestChunkGrid(level, quarterScenario);
    LOGGER.info("[DIV groundSupportFixture] requested " + (2 * CHUNK_RADIUS + 1) + "x" + (2 * CHUNK_RADIUS + 1) + " terrain chunk grids around (" + halfScenario.chunkX + "," + halfScenario.chunkZ + ") and (" + quarterScenario.chunkX + "," + quarterScenario.chunkZ + ")");
    return;
   }
+  tick(level, wheelScenario);
+  if (WHEELS_ONLY) return;
   tick(level, halfScenario);
   tick(level, quarterScenario);
-  tick(level, wheelScenario);
  }
 
  private static void requestChunkGrid(ServerLevel level, Scenario s) {
@@ -581,7 +590,7 @@ public final class GroundSupportFixtureProbe {
    if (s.systemName.equals(WHEELS)) {
     // Nothing has switched the wheels on yet: this is the state a vehicle is in before its pack
     // has worked its switches out once, and it must already have come to rest on all four.
-    if (!checkWheels(s, "never switched on", 0, 4)) return;
+    if (!checkWheels(s, AT_REST, 0, 4)) return;
     s.heightAtRest = s.vehicle.position.y;
     s.phase = Phase.WHEELS;
     s.ticksInPhase = 0;
@@ -697,14 +706,18 @@ public final class GroundSupportFixtureProbe {
   }
  }
 
- private static final String WHEELS = "wheels";
+ private static final String WHEELS = "wheels", AT_REST = "never switched on";
  /** Letters, not numbers: IV reads a variable name that ends in _1, _2, ... as "the part in that
   * numbered slot". */
  private static final List<String> WHEEL_SWITCHES = List.of("divtest_wheel_fl", "divtest_wheel_fr", "divtest_wheel_rl", "divtest_wheel_rr");
  private static final int WHEEL_STEP_TICKS = 40;
  private static final double WHEEL_CHECK_MAX_HEIGHT_CHANGE = 0.1; // blocks
+ private static final double WHEEL_CHECK_MIN_VERTICALITY = 0.995; // within ~5.7 degrees of level: standing, not leaning on the hull
+ /** The wheels must carry the vehicle between them, and each axle as much as it did at rest; each
+  * within this share of the vehicle's weight. Standing still, the two only differ by the last bit of bounce. */
+ private static final double WHEEL_CHECK_LOAD_TOLERANCE = 0.1;
  /** One wheel-switch step: which wheels the pack has on (FL, FR, RL, RR). All four must hold the
-  * vehicle up in each: "front off" is how packs mark the undriven wheels of a rear-drive car. */
+  * vehicle up in each, and carry the same loads: "front off" is how packs mark the undriven wheels of a rear-drive car. */
  private record WheelStep(String label, boolean[] on) {
   int active() { int n = 0; for (boolean b : on) if (b) n++; return n; }
  }
@@ -726,7 +739,8 @@ public final class GroundSupportFixtureProbe {
  }
 
  /** Switches the wheels off and on through their pack switches while the vehicle stands, and checks
-  * that it goes on standing on all four, as high as before: the switch is only about drive. */
+  * that it goes on standing on all four, as high and level as before and with the same weight on
+  * each axle: the switch is only about drive. */
  private static void wheels(Scenario s) {
   var step = WHEEL_STEPS.get(s.wheelStep);
   if (s.ticksInPhase++ == 0) {
@@ -744,7 +758,7 @@ public final class GroundSupportFixtureProbe {
   s.ticksInPhase = 0;
   if (++s.wheelStep == WHEEL_STEPS.size()) {
    s.phase = Phase.DONE;
-   LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " COMPLETE - every wheel switch step stood on all four wheels");
+   LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " COMPLETE - every wheel switch step stood level with real load on all four wheels");
   }
  }
 
@@ -752,10 +766,32 @@ public final class GroundSupportFixtureProbe {
   int active = 0;
   for (var part : s.vehicle.allParts) if (part instanceof PartGroundDevice && part.isActiveVar.isActive) active++;
   int contacts = PhysicsBridge.groundContacts(s.vehicle).size();
-  boolean pass = active == expectedActive && contacts == expectedContacts;
-  LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " WHEEL_CHECK " + label + ": switchedOn=" + active + " (expected " + expectedActive + ")"
-    + " used=" + contacts + " (expected " + expectedContacts + ") y=" + s.vehicle.position.y + " upVectorY=" + s.vehicle.orientation.m11 + " result=" + (pass ? "PASS" : "FAIL"));
-  if (!pass) fail(s, "WHEEL_CHECK " + label + ": switchedOn=" + active + " used=" + contacts);
+  // What the ground step really pushed up with at each wheel, not which wheels it would use.
+  var loads = PhysicsBridge.debugWheelLoads(s.vehicle);
+  if (loads == null || loads.groundSteps() <= s.groundStepsAtLastWheelCheck) {
+   fail(s, "WHEEL_CHECK " + label + ": DIV's ground step hasn't run since the last check");
+   return false;
+  }
+  s.groundStepsAtLastWheelCheck = loads.groundSteps();
+  double front = 0, rear = 0, lightest = Double.POSITIVE_INFINITY;
+  int loaded = 0;
+  for (var part : s.vehicle.allParts) if (part instanceof PartGroundDevice wheel) {
+   double newtons = loads.newtons().getOrDefault(wheel, 0.0);
+   if (newtons > 0) loaded++;
+   lightest = Math.min(lightest, newtons);
+   if (wheel.localOffset.z > CHASSIS_CENTER.z) front += newtons; else rear += newtons;
+  }
+  if (label.equals(AT_REST)) s.frontLoadAtRest = front;
+  double tolerance = loads.weight() * WHEEL_CHECK_LOAD_TOLERANCE;
+  boolean carried = loaded == expectedContacts && front > 0 && rear > 0
+    && Math.abs(front + rear - loads.weight()) <= tolerance && Math.abs(front - s.frontLoadAtRest) <= tolerance;
+  boolean level = s.vehicle.orientation.m11 >= WHEEL_CHECK_MIN_VERTICALITY;
+  boolean pass = active == expectedActive && contacts == expectedContacts && carried && level;
+  String reading = "switchedOn=" + active + " (expected " + expectedActive + ") used=" + contacts + " loaded=" + loaded + " (expected " + expectedContacts + ")"
+    + " frontAxleN=" + front + " (at rest " + s.frontLoadAtRest + ") rearAxleN=" + rear + " lightestWheelN=" + lightest + " weightN=" + loads.weight()
+    + " y=" + s.vehicle.position.y + " upVectorY=" + s.vehicle.orientation.m11;
+  LOGGER.info("[DIV groundSupportFixture] scenario=" + s.label + " WHEEL_CHECK " + label + ": " + reading + " result=" + (pass ? "PASS" : "FAIL"));
+  if (!pass) fail(s, "WHEEL_CHECK " + label + ": " + reading);
   return pass;
  }
 }

@@ -1729,6 +1729,16 @@ public final class PhysicsBridge {
     ? new DebugExecutedStepSnapshot(body, body.lastExecutedStepper == null ? null : body.lastExecutedStepper.name(), body.executedStepCount, body.tuning())
     : null;
  }
+ /** What each wheel carried in the last tick the ground step ran, for the in-game tests: the
+  * upward push in newtons that was really applied at each wheel on the ground (a wheel in the air
+  * isn't in it), and the vehicle's weight. {@code groundSteps} counts those ticks, so a test can
+  * tell a fresh reading from an old one. Never read by any production code path. */
+ public record DebugWheelLoads(java.util.Map<PartGroundDevice, Double> newtons, double weight, long groundSteps) {}
+ /** {@code null} if there is no active Body, or its ground step hasn't run yet. */
+ public static DebugWheelLoads debugWheelLoads(EntityVehicleF_Physics v) {
+  return registry.get(v) instanceof Body body && body.groundSteps>0
+    ? new DebugWheelLoads(new java.util.IdentityHashMap<>(body.lastWheelLoads), body.lastWeight, body.groundSteps) : null;
+ }
  /** True only if a towed vehicle's own {@code towedByConnection} should be released because its
   * ANCHOR entity ({@code towedByConnection.towingEntity} - the vehicle itself, or an installed
   * part on it) is no longer valid. This is the SAME condition
@@ -2693,6 +2703,10 @@ public final class PhysicsBridge {
   // - see debugExecutedStepSnapshot's own doc. Never read by any production code path.
   Stepper lastExecutedStepper;
   long executedStepCount;
+  // Same idea for each wheel's load - see debugWheelLoads. Never read by any production code path.
+  final java.util.Map<PartGroundDevice, Double> lastWheelLoads = new java.util.IdentityHashMap<>();
+  double lastWeight;
+  long groundSteps;
   // Non-null only when twoBodyActive - the upper half-body/handle and the fixed joint connecting
   // it to the lower half (box/handle below). Construction/cleanup hold these; stepGround's own
   // owner-resolution logic is what actually targets upperHandle for an upper-owned wheel set.
@@ -3282,6 +3296,7 @@ public final class PhysicsBridge {
    // runtime (see VERIFICATION.md) - adding a ServerLevel-typed method to the outer class would
    // pull that requirement into every one of its pure-function unit tests.
    double gravity=DimensionPhysicsData.getGravity(level).length();
+   lastWheelLoads.clear(); lastWeight=mass*gravity; groundSteps++;
    // The shared drive/brake defaults, lowered for a vehicle light, short or tall enough to be
    // tipped over by them. Read fresh every tick like the tuning itself, so a config reload, a
    // different tire or another dimension's gravity counts at once.
@@ -4043,6 +4058,7 @@ public final class PhysicsBridge {
     if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
       +" appliedPointLocal="+vfull(appliedPointLocal)+" appliedImpulseLocal="+vfull(appliedImpulseLocal));
     owner.handle().applyImpulseAtPoint(appliedPointLocal,appliedImpulseLocal);
+    lastWheelLoads.put(wheel,h.normal());
     wheel.contactThisTick=true;
     wheel.animateAsOnGround=true;
     wheel.angularVelocity=speed*DT/(Math.max(.05,h.radius())*2*Math.PI);

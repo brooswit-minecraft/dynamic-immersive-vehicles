@@ -41,17 +41,26 @@ the run's classpath. The plain `jar` task is unaffected: it still packages
 only this project's own classes/resources, so nothing from IV, Sable, or
 Sable Companion is bundled into the published artifact.
 
-This is a server-boot smoke check only. It watches the server log for the
-vanilla "Done (...)! For help, type help" startup line (success) or a Mixin
-apply failure / fatal exception / crash (failure) within a 10-minute budget,
-then sends `stop` and uploads the full log. A pass means: NeoForge started
-with `dynamicimmersivevehicles`, `mts` (Immersive Vehicles), `sable`, and
-`sable-companion` all present, and this addon's three Mixins
-(`VehicleForcesMixin`, `VehicleMovementMixin`, `WorldAccessor`) applied
-against IV's real classes without error. It uses no vehicle content pack, so
-it cannot observe vehicle spawn, boarding, driving, physics, or lifecycle
-behavior — those remain untested by this job. A failure here is reported as
-a startup/Mixin/dependency hazard, not a code-logic defect.
+This is a startup check, not a drive (`tools/ci/runtime-smoke.sh`). Within a
+10-minute budget it waits for the server to start and for
+`GroundSupportFixtureProbe`'s wheel scenario to finish: one vehicle, made in
+code so that no content pack is needed, stands on its four wheels while its
+front, rear and all wheels are switched off, with real load on every wheel and
+the same weight on each axle. Then it sends `stop`, waits for the server to
+close, and uploads the full log and any crash report. A pass means: NeoForge
+started with `dynamicimmersivevehicles`, `mts` (Immersive Vehicles), `sable`,
+and `sable-companion` all present, this addon's Mixins applied against IV's
+real classes, DIV really stepped a vehicle, and the server closed cleanly. It
+cannot observe boarding, driving, steering or any pack's own vehicle.
+
+`tools/ci/server-ran-clean.sh` decides the last part: a watchdog or other FATAL
+line, a crash report, a failing Gradle exit or a server that never saved and
+closed fails the job, whenever it happened. Its own test
+(`test-server-ran-clean.sh`) runs first. **Before Dec 25 2026 the job stopped
+looking at "Done" and ignored how the server ended**, so it was green although
+the server froze right afterwards and its watchdog killed it, on main too. Its
+passes from before then only show that the server started. The four in-game
+jobs in `diagnostics.yml` ignored it as well and now use the same check.
 
 ## Classification tests (MINECRAFT-492, added 2026-11-08; updated MINECRAFT-495)
 

@@ -78,7 +78,7 @@ jobs:
           done
           printf 'stop\n' >&3
           exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
+          gradle_exit=0; wait "$gradle_pid" 2>/dev/null || gradle_exit=$?
           # Review 53265: print the concise evidence (liveness/drift/runtime-ID lines) directly
           # to job output BEFORE the upload step, so the result is readable from the job log
           # alone even if the artifact upload stalls/fails - this is already everything the
@@ -90,6 +90,7 @@ jobs:
             echo "Anchor-frame probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
           fi
+          bash tools/ci/server-ran-clean.sh server.log "$gradle_exit" || exit 1
 
       - name: Upload anchor-frame probe log
         # Review 53265: short, explicit timeout and non-fatal on failure/hang - the probe's own
@@ -163,7 +164,7 @@ jobs:
           done
           printf 'stop\n' >&3
           exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
+          gradle_exit=0; wait "$gradle_pid" 2>/dev/null || gradle_exit=$?
           echo "=== two-body impulse probe log lines ==="
           grep 'DIV twoBodyImpulseProbe' server.log || true
           echo "=== result: $status ==="
@@ -171,6 +172,7 @@ jobs:
             echo "Two-body impulse probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
           fi
+          bash tools/ci/server-ran-clean.sh server.log "$gradle_exit" || exit 1
 
       - name: Upload two-body impulse probe log
         if: always()
@@ -249,7 +251,7 @@ jobs:
           done
           printf 'stop\n' >&3
           exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
+          gradle_exit=0; wait "$gradle_pid" 2>/dev/null || gradle_exit=$?
           echo "=== ground-support fixture log lines ==="
           grep 'DIV groundSupportFixture' server.log || true
           echo "=== ground contact diagnostics (activation/classification/construction) ==="
@@ -261,6 +263,7 @@ jobs:
             echo "Ground-support fixture did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
           fi
+          bash tools/ci/server-ran-clean.sh server.log "$gradle_exit" || exit 1
           # Review 53291: "native fallback must not count as success" - this probe's own
           # COMPLETE marker only proves the vehicle's externally-observed motion looked right; it
           # cannot by itself distinguish DIV's real Body actually driving that motion from MTS's
@@ -369,7 +372,7 @@ jobs:
           done
           printf 'stop\n' >&3
           exec 3>&-
-          wait "$gradle_pid" 2>/dev/null || true
+          gradle_exit=0; wait "$gradle_pid" 2>/dev/null || gradle_exit=$?
           echo "=== chassis end taper ramp probe log lines ==="
           grep 'DIV chassisEndTaperRampProbe' server.log || true
           echo "=== result: $status ==="
@@ -377,6 +380,7 @@ jobs:
             echo "Chassis end taper ramp probe did not complete cleanly (status=$status) - see server.log." >&2
             exit 1
           fi
+          bash tools/ci/server-ran-clean.sh server.log "$gradle_exit" || exit 1
           if ! grep -q 'chassisEndTaperRampProbe\] SUMMARY result=PASS' server.log; then
             echo "Chassis end taper ramp probe completed but its summary is not PASS - see the lines above." >&2
             exit 1
