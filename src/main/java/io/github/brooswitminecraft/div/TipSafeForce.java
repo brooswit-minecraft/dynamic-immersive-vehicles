@@ -79,4 +79,35 @@ final class TipSafeForce {
   double towing = gravity * MARGIN * Math.min(overRear, overFront) * all / turning;
   return turning > 0 && Double.isFinite(towing) ? Math.max(alone, towing) : alone;
  }
+ /**
+  * {@link #limit} for driving up a slope. {@code pull} is what the slope takes, in newtons, from
+  * everything the wheels have to move. Holding still against that tips a vehicle no further than
+  * its brakes do when it stands there, so it isn't what the margin is for: the margin counts only
+  * for the force on top of it. On the flat, and downhill, exactly the limit it was.
+  */
+ static double onSlope(double limit, double pull) {
+  if (!(pull > 0) || !Double.isFinite(limit)) return limit;
+  double tipsAt = limit / MARGIN;
+  return limit + (1 - MARGIN) * Math.min(pull, tipsAt);
+ }
+ /**
+  * What is left of {@link #limit} once one end of the vehicle is off the ground: 1 while it stands,
+  * 0 where its center of mass is over the wheels it still stands on. A vehicle that already leans
+  * over its front wheels has less weight behind them to hold it down, so the force that was safe
+  * with all wheels down keeps lifting it. {@code lean} is how far it leans over that end, in
+  * radians from the road.
+  *
+  * @param overFront whether it stands on its front wheels, the rear ones lifted
+  */
+ static double leftWhenLifted(double[] wheelZ, double[] contactY, boolean overFront, double lean) {
+  double end = 0, height = 0;
+  for (int i = 0; i < wheelZ.length; i++) {
+   end = Math.max(end, overFront ? wheelZ[i] : -wheelZ[i]);
+   height -= contactY[i] / wheelZ.length;
+  }
+  if (!(lean > 0) || !(end > 0) || !(height > 0)) return 1;
+  double cos = Math.cos(lean), sin = Math.sin(lean);
+  double left = (end * cos - height * sin) / (end * sin + height * cos) * height / end;
+  return Double.isFinite(left) ? Math.max(0, Math.min(1, left)) : 1;
+ }
 }
