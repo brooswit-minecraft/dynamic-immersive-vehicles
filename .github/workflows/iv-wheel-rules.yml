@@ -19,27 +19,7 @@ jobs:
           J=$(ls build/packs/Immersive*.jar)
           M=minecrafttransportsimulator
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
-          show $M.entities.instances.PartEngine addToForceOutput 900 | tail -240
-          show $M.entities.instances.PartEngine update 3000 | grep -n -B14 -A46 "propellerFeedback\|PartPropeller" | head -260
-          show $M.entities.instances.EntityVehicleF_Physics getForcesAndMotions 1500 | grep -n -B10 -A14 "elevator\|LiftCoeff\|trackAngle" | head -330
-          javap -p -cp "$J" $M.entities.instances.PartPropeller | sed "s/^/SIG3 /"
-          javap -p -cp "$J" $M.entities.instances.PartEngine | grep -i "propel\|rpm\|bypass\|jet\|connected\|linked\|public" | sed "s/^/SIG3 /"
-          python3 - <<'P'
-          import json,zipfile,glob,re
-          for j in sorted(glob.glob('build/packs/*.jar')):
-              z=zipfile.ZipFile(j)
-              for n in z.namelist():
-                  if not re.search(r'jsondefs/.*vehicles?/.*\.json$',n): continue
-                  t=z.read(n).decode('utf-8-sig','replace')
-                  if '"isAircraft"' not in t and '"isBlimp"' not in t: continue
-                  t=re.sub(r'(?m)^\s*//.*$','',t)
-                  t=re.sub(r',(\s*[}\]])',r'\1',t)
-                  try: d=json.JSONDecoder(strict=False).decode(t)
-                  except Exception as e:
-                      print('BADAIR',j.split('/')[-1][:14],n,str(e)[:80], re.findall(r'"(?:isAircraft|isBlimp|wingSpan|wingArea|tailDistance|emptyMass)"\s*:\s*[^,\n]*',t)[:8]); continue
-                  m=d.get('motorized') or {}
-                  if not (m.get('isAircraft') or m.get('isBlimp')): continue
-                  lo=min([c['pos'][1]-c['height']/2 for g in d.get('collisionGroups') or [] for c in g.get('collisions') or []] or [99])
-                  P=[(q['pos'],[x for x in q.get('types',[]) if re.match('ground|engine|prop|pontoon|gear',x)][:3],'steer' if q.get('turnsWithSteer') else '', 'switch' if q.get('activeAnimations') else '',q.get('rot')) for q in d.get('parts') or [] if any(re.match('ground|engine|prop',x) for x in q.get('types',[]))]
-                  print('AIR',j.split('/')[-1][:14],n.split('/')[-1],[q.get('subName') for q in d.get('definitions') or []][:2],'lowBox=%.2f'%lo,'mass',m.get('emptyMass'),'wing',m.get('wingSpan'),m.get('wingArea'),'tail',m.get('tailDistance'),'blimp',m.get('isBlimp'),json.dumps(P)[:900],'DEF',[ (q.get('pos'),q.get('defaultPart')) for q in d.get('parts') or [] if q.get('defaultPart')][:12] if 'aurornis' in n else '')
-          P
+          curl -sfLo g.jar https://repo1.maven.org/maven2/com/google/code/gson/gson/2.13.1/gson-2.13.1.jar
+          java -cp g.jar qa/tmp/Air.java build/packs
+          javap -p -cp "$J" $M.entities.instances.PartEngine | grep "Var;" | sed "s/^/SIG4 /"
+          show $M.entities.instances.PartEngine update 3000 | grep -B25 "engineAxialVelocity" | head -60
