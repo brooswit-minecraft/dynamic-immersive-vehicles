@@ -242,8 +242,10 @@ def drive(name, base, work, vehicle, neoforge, project):
             print(f"LIMIT {name} mass=" + line.split("mass=", 1)[-1][:40] + " ... " + line[line.index("tipSafeLimit="):])
         for line in [line for line in text if "driveForce=" in line and "tipSafeLimit" not in line][:1]:
             print(f"BODY {name} " + line[-900:])
-        for line in [line for line in text if "rollSupport Support" in line]:
+        for line in [line for line in text if "rollSupport " in line][:12]:
             print(f"ROLL {name} " + line.split("rollSupport ", 1)[1])
+        for line in [line for line in text if "[DIV chassisEndTaper]" in line][:6]:
+            print(f"TAPER {name} " + line.split("[DIV chassisEndTaper] ", 1)[1][:420])
         shown = 0
         for line in text:  # which part of the box touches which block, whenever that changes
             if "chassisContact tick=" in line and "block=" in line.split("contacts=", 1)[1].split("] wheels=")[0]:
