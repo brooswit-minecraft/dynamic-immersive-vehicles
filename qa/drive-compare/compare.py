@@ -45,7 +45,7 @@ def make_ramp(server, x, layers):
         put(FOOT + 2 * len(steps) + TOP - 1 - k, high, layer)
     for z in range(FOOT + len(steps), FOOT + len(steps) + TOP):
         put(z, RISE, 0)
-STATE = {}
+STATE = {"air": False}
 
 
 def make_ground(server):
@@ -104,6 +104,17 @@ def drive_step(server, words):
                 key("keyup", name)
         said.append(f"{'+'.join(names) or 'none'} {time.monotonic() - began:.1f}s")
         STATE["marks"].append(("+".join(names) or "none", int(rows()[-1]["tick"])))
+    if STATE["air"]:
+        root = STATE["csv"].parent
+        (root / "air-go").write_text("go", encoding="utf-8")
+        until = time.monotonic() + 60
+        while "end " not in (root / "air-phases.txt").read_text(encoding="utf-8"):
+            require(time.monotonic() < until, "the aircraft's schedule didn't end")
+            time.sleep(.2)
+        time.sleep(.5)
+        STATE["marks"] = [(line.split()[0], int(line.split()[1])) for line in (root / "air-phases.txt").read_text(encoding="utf-8").splitlines()]
+        client.DROVE.append(1)
+        return None
     STATE["marks"] = [("start", int(rows()[-1]["tick"]))]
     if STATE["scene"]:
         ramp_script(said)
@@ -302,6 +313,8 @@ def drive(name, base, work, vehicle, neoforge, project):
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
+    for made in ("air-go", "air-phases.txt"):
+        (root / made).unlink(missing_ok=True)
     client.DROVE.clear()
     slow = None
     try:
@@ -370,11 +383,14 @@ def main():
     parser.add_argument("--new", type=Path)
     parser.add_argument("--runs", required=True)
     parser.add_argument("--trailer", default="")
+    parser.add_argument("--air", action="store_true")
     parser.add_argument("--bootstrap", required=True, type=Path)
     parser.add_argument("--installer", required=True, type=Path)
     args = parser.parse_args()
     require(os.environ.get("DISPLAY"), "a client needs a screen; run this under xvfb-run")
     os.environ["TRY_TRAILER"] = args.trailer
+    os.environ["TRY_AIR"] = "1" if args.air else "0"
+    STATE["air"] = args.air
     STATE["pack"] = args.pack
     STATE["jars"] = {"base": args.base and args.base.resolve(), "new": args.new and args.new.resolve()}
     extras = sorted(args.extra.resolve().glob("*.jar")) if args.extra else []
@@ -390,6 +406,15 @@ def main():
     world.check_install(roster, root, "server")
     for jar in extras:
         shutil.copy(jar, root / "mods")
+    if args.air:  # names only: which aircraft the packs hold, and which of them carry a rotor
+        import re, zipfile
+        for jar in (root / "mods").glob("*.jar"):
+            with zipfile.ZipFile(jar) as pack:
+                for entry in pack.namelist():
+                    if "/vehicles/" in entry and entry.endswith(".json"):
+                        said = pack.read(entry).decode("utf-8-sig", "replace")
+                        if re.search(r'"isAircraft"\s*:\s*true', said):
+                            print("AIRCRAFT", entry.split("/")[1], entry.split("/")[-1][:-5], "rotor slots:", len(re.findall(r'"propeller_(?:rotor|heli)[^"]*"', said)), flush=True)
     if args.item == "auto":  # the first colour the pack lists
         import re, zipfile
         for jar in (root / "mods").glob("*.jar"):

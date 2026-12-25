@@ -3,14 +3,14 @@ name: Bike and ATV drive (throwaway)
 # Every game it starts runs and ends inside its job.
 on:
   push:
-    branches: [claude/nested-wheel-check]
+    branches: [claude/air-drive]
 permissions:
   contents: read
 concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  NEW_REF: 177f18ca5bcb8c33746cb6907a418507494bef23
+  NEW_REF: 402cce5c4b6678ef921d760089c618d094cc6381
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,9 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, trailer: '', runs: 'new-1,base-1'}
-          - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, trailer: '', runs: 'new-1,base-1'}
-          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, trailer: '', runs: 'new-1,base-1'}
+          - {pack: unucivil, vehicle: unucivil_plane_unu_aurornis, item: auto, mods: 'unu trin belroft', trailer: '', air: '--air', runs: 'iv-1,base-1,new-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -76,7 +74,7 @@ jobs:
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
             --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --extra build/packs \
-            --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
+            ${{ matrix.air }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"

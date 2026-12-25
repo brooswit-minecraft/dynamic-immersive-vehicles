@@ -41,9 +41,61 @@ public final class QuadTrace {
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::after);
     }
 
+    private final boolean air = "1".equals(System.getenv("TRY_AIR"));
+    private int flying = -1;
+
+    private static void phase(String name, int tick) {
+        try (var file = new java.io.FileWriter("air-phases.txt", true)) {
+            file.write(name + " " + tick + "\n");
+        } catch (IOException error) {
+            throw new java.io.UncheckedIOException(error);
+        }
+    }
+
+    /** An aircraft's own schedule: at rest with the engines off, then a taxi, a turn and a stop. The controls are set here every tick. */
+    private void pilot(EntityVehicleF_Physics craft) {
+        int since = age + 1;
+        if (since >= 120 && since < 380) {
+            craft.throttleVar.setTo(0, false);
+            craft.brakeVar.setTo(0, false);
+            craft.parkingBrakeVar.setTo(since < 280 ? 0 : 1, false);
+        }
+        if (since == 120) phase("start", tick);
+        if (since == 279) phase("rest", tick);
+        if (since == 379) phase("parked", tick);
+        if (flying < 0 && since > 380 && new java.io.File("air-go").exists()) {
+            flying = 0;
+            phase("engines-idle", tick);
+            for (APart part : craft.allParts) {
+                if (part instanceof PartEngine engine) {
+                    say("AIR engine running=" + engine.running + " rpm=" + engine.rpm + " at " + engine.localOffset.x + " " + engine.localOffset.y + " " + engine.localOffset.z);
+                }
+            }
+        }
+        if (flying >= 0) {
+            flying++;
+            craft.parkingBrakeVar.setTo(0, false);
+            craft.throttleVar.setTo(flying <= 220 ? .4 : 0, false);
+            craft.brakeVar.setTo(flying > 220 ? 1 : 0, false);
+            craft.rudderInputVar.setTo(flying > 120 && flying <= 180 ? 20 : 0, false);
+            craft.elevatorInputVar.setTo(0, false);
+            craft.aileronInputVar.setTo(0, false);
+            if (flying == 120) phase("taxi", tick);
+            if (flying == 180) phase("rudder-right", tick);
+            if (flying == 220) phase("straight", tick);
+            if (flying == 380) phase("brake", tick);
+            if (flying == 382) phase("end", tick);
+        }
+    }
+
     private void before(ServerTickEvent.Pre event) {
         before = began;
         began = System.nanoTime();
+        if (air) {
+            for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(event.getServer().overworld()).getEntitiesOfType(EntityVehicleF_Physics.class)) {
+                pilot(found);
+            }
+        }
     }
 
     private void after(ServerTickEvent.Post event) {
@@ -84,7 +136,7 @@ public final class QuadTrace {
                 describe(trailer);
             }
         }
-        if (age == 80) {
+        if (age == (air ? 385 : 80)) {
             seat(car, server);
         }
         if (age == 120) {
@@ -202,7 +254,7 @@ public final class QuadTrace {
         }
         for (int slot = 0; slot < host.definition.parts.size(); slot++) {
             JSONPartDefinition place = host.definition.parts.get(slot);
-            boolean needed = place.isController || place.types.stream().anyMatch(type -> type.startsWith("ground_") || type.startsWith("engine_"));
+            boolean needed = place.isController || place.types.stream().anyMatch(type -> type.startsWith("ground_") || type.startsWith("engine_") || type.startsWith("propeller"));
             if (host.partsInSlots.get(slot) != null || !needed && place.defaultPart == null) {
                 continue;
             }
