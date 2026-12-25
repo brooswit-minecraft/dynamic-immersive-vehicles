@@ -19,11 +19,11 @@ jobs:
           J=$(ls build/packs/Immersive*.jar)
           M=minecrafttransportsimulator
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | cut -c1-170 | head -${3:-60} | sed "s/^/${2} /"; }
-          javap -p -cp "$J" $M.entities.components.AEntityG_Towable $M.entities.components.AEntityG_Towable\$TowingConnection | sed "s/$M\.//g" | cut -c1-260
-          show $M.entities.components.AEntityG_Towable connectAsTowed 80
-          show $M.entities.components.AEntityG_Towable connectTrailer 80
-          show $M.entities.components.AEntityG_Towable checkForTrailerConnection 200
-          show $M.entities.components.AEntityG_Towable getMatchingConnection 120
+          for c in APart PartGroundDevice PartPropeller AEntityD_Definable AEntityE_Interactable; do for d in entities.instances entities.components; do
+            javap -p -c -cp "$J" $M.$d.$c 2>/dev/null | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v c=$c '/^  [a-z].*\(/ {m=$0} /isActiveVar/ && !/^  / {print "ACT " c " | " m " | " $0}' | cut -c1-330; done; done
+          show $M.entities.instances.APart update 200 | grep -v "^update *$" | head -200
+          show $M.entities.instances.PartPropeller addToForceOutput 160
+          show $M.entities.instances.EntityVehicleF_Physics getForcesAndMotions 420
           python3 - <<'P'
           import json,zipfile,glob,re
           for j in sorted(glob.glob('build/packs/*.jar')):
@@ -31,11 +31,12 @@ jobs:
               for n in z.namelist():
                   if not re.search(r'jsondefs/.*vehicles?/.*\.json$',n): continue
                   try: d=json.loads(re.sub(r',(\s*[}\]])',r'\1',z.read(n).decode('utf-8-sig')))
-                  except Exception as e: continue
-                  g=d.get('connectionGroups') or []
-                  t=[]
-                  for i,x in enumerate(g):
+                  except Exception as e:
+                      print('BADJSON',n,str(e)[:80]); continue
+                  for i,x in enumerate(d.get('connectionGroups') or []):
                       for c in x.get('connections') or []:
-                          t.append((i,'hookup' if x.get('isHookup') else '','hitch' if x.get('isHitch') else '',c.get('type'),c.get('pos'),c.get('mounted'),c.get('restricted')))
-                  if t: print('CONN',j.split('/')[-1][:18],n.split('/')[-1],'trailer' if (d.get('motorized') or {}).get('isTrailer') else '',t[:4])
+                          if c.get('type')=='trailer_fifthwheel': print('FIFTH',j.split('/')[-1][:14],n,'hitch' if x.get('isHitch') else 'hookup',c.get('pos'),[q.get('subName') for q in d.get('definitions') or []][:3])
+                  m=d.get('motorized') or {}
+                  if m.get('isAircraft') or 'aurornis' in n.lower() and d.get('motorized'):
+                      print('AIR',j.split('/')[-1][:14],n,[q.get('subName') for q in d.get('definitions') or []][:2],json.dumps({k:v for k,v in m.items() if not isinstance(v,(list,dict))})[:420])
           P
