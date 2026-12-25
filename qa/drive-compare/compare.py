@@ -22,7 +22,7 @@ DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=1600"
 SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
-RUNS = {"iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
+RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
         "new-1": ("new", None), "new-2": ("new", None), "new-bare": ("new", "bare")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "rampsteer": (100, (4, 8, 12, 16), True),
@@ -309,6 +309,14 @@ def drive(name, base, work, vehicle, neoforge, project):
             shutil.copy(STATE["jars"][jar], place / "mods")
         if extra == "bare":  # an existing settings file without the quad's own entry
             (place / "config" / SETTINGS).write_text(json.dumps({"templates": {}, "vehicles": {}, "parts": {}}), encoding="utf-8")
+    if extra == "pack":  # a data pack that speaks about this vehicle, next to a broken file and a tag nobody knows
+        made = root / "world" / "datapacks" / "grouptest"
+        files = made / "data" / "grouptest" / "dynamicimmersivevehicles" / "vehicle_groups"
+        files.mkdir(parents=True)
+        (made / "pack.mcmeta").write_text(json.dumps({"pack": {"pack_format": 48, "description": "test"}}), encoding="utf-8")
+        both = ["dynamicimmersivevehicles:narrow_track", "dynamicimmersivevehicles:single_track"]
+        (files / "good.json").write_text(json.dumps({"format": 1, "vehicles": {f"{STATE['pack']}:{vehicle}": {"add": ["grouptest:unknown"], "remove": both}}}), encoding="utf-8")
+        (files / "broken.json").write_text(json.dumps({"format": 7, "vehicles": {}}), encoding="utf-8")
     trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={STATE['pack']}:{vehicle} -Ddiv.debugChassisContactTicks=900" if scene else ""
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
@@ -340,6 +348,8 @@ def drive(name, base, work, vehicle, neoforge, project):
             print(f"LIMIT {name} mass=" + line.split("mass=", 1)[-1][:40] + " ... " + line[line.index("tipSafeLimit="):])
         for line in [line for line in text if "driveForce=" in line and "tipSafeLimit" not in line][:1]:
             print(f"BODY {name} " + line[-900:])
+        for line in [line for line in text if "[DIV physics groups]" in line][:12]:
+            print(f"GROUPS {name} " + line.split("[DIV physics groups] ", 1)[1][:300])
         for line in [line for line in text if "rollSupport " in line][:12]:
             print(f"ROLL {name} " + line.split("rollSupport ", 1)[1])
         for line in [line for line in text if "[DIV chassisEndTaper]" in line][:6]:

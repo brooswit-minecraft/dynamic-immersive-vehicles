@@ -3,14 +3,14 @@ name: Bike and ATV drive (throwaway)
 # Every game it starts runs and ends inside its job.
 on:
   push:
-    branches: [claude/air-drive]
+    branches: [claude/groups-drive]
 permissions:
   contents: read
 concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  NEW_REF: 402cce5c4b6678ef921d760089c618d094cc6381
+  NEW_REF: 4cf41f2d85a6c2b5d08d1f1d310db8e8057e0ca1
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,7 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: unucivil, vehicle: unucivil_plane_unu_aurornis, item: auto, mods: 'unu trin belroft', trailer: '', air: '--air', runs: 'iv-1,base-1,new-1'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', runs: 'new-1,pack-1'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', runs: 'new-1,pack-1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
