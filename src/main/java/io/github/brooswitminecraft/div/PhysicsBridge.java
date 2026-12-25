@@ -3386,6 +3386,19 @@ public final class PhysicsBridge {
    return support;
   }
   private String loggedRollSupport;
+  /** {@link AntiRoll#derivedStiffness} for the wheels this body stands on right now. */
+  private double derivedAntiRoll(List<PartGroundDevice> wheels, Vector3d[] places, double[] x, double[] z, double[] shares, double[] springMultipliers, double comShift) {
+   double[] height=new double[x.length];
+   for (int i=0;i<height.length;i++) height[i]=center.y-comShift-(places[i].y-wheels.get(i).getHeight()/2);
+   double stiffness=AntiRoll.derivedStiffness(x,z,shares,springMultipliers,height,tuning.suspensionTravel);
+   if (DEBUG_GROUND_CONTACT) {
+    String line=String.format(java.util.Locale.ROOT,"%.2f",stiffness);
+    if (!line.equals(loggedAntiRoll)) LOGGER.info("[DIV debugGroundContact] rollSupport derived anti-roll stiffness="+line);
+    loggedAntiRoll=line;
+   }
+   return stiffness;
+  }
+  private String loggedAntiRoll;
   /** Which way the engine turns the wheels: 1, -1 in reverse, 0 in neutral or without an engine. */
   private static double selectedGearSign(EntityVehicleF_Physics v) {
    double sign=0;
@@ -3877,7 +3890,9 @@ public final class PhysicsBridge {
    // reach is always kept, even at zero load, exactly as before. With anti-roll off nothing changes:
    // every hit already passed the same check before this point.
    if (!hits.isEmpty()) {
-    double antiRollStiffness=tuning.antiRollStiffness!=null?tuning.antiRollStiffness:0;
+    // A set value counts as it is, 0 included; without one the vehicle's own width and height decide.
+    double antiRollStiffness=tuning.antiRollStiffness!=null?tuning.antiRollStiffness
+      :derivedAntiRoll(wheels,wheelPlaces,loadShareX,loadShareZ,loadShares,axleSpringMultipliers,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
     int[] hitWheelIndex=new int[hits.size()];
     double[] hitCompression=new double[hits.size()], hitNormal=new double[hits.size()];
     for (int i=0;i<hits.size();i++) {

@@ -1064,9 +1064,12 @@ details.
 
 ### Axle anti-roll (MINECRAFT-519)
 
-Optional, per-vehicle `antiRollStiffness` - a dimensionless `0.0` (the
-default/fallback, no coupling at all - byte-identical to every vehicle's
-behavior before this feature existed) coupling strength for a genuinely
+`antiRollStiffness` runs from `0.0` (no coupling at all) to `1.0`. Leave it out
+and DIV works it out from the vehicle's own shape: springs hold a wide, low
+vehicle level by themselves, and it gets exactly 0, so ordinary cars, trucks and
+trailers don't change. A narrow, tall one, like a quad, gets as much as it is
+missing (see `AntiRoll.derivedStiffness`). A value you set always counts as it
+is, 0 included. It is the coupling strength for a genuinely
 RESTORING anti-roll bar between a left/right pair of wheels on the SAME
 axle: it amplifies the pair's roll-induced load difference (the same
 direction a stiffer real anti-roll bar does), it does not equalize their

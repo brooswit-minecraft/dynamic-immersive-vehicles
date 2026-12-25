@@ -151,15 +151,13 @@ public final class Overrides {
   public Double lateralGripMultiplier;
   // MINECRAFT-519: optional, bounded axle anti-roll coupling (see AntiRoll's own doc for the
   // geometric pairing and the exact differential-travel transfer math) - a dimensionless 0 ("no
-  // coupling at all", the documented FALLBACK, exact byte-identical default/zero equivalence) to
-  // 1 (the maximum supported restoring-transfer strength) coupling strength. This AMPLIFIES the
+  // coupling at all") to 1 (the maximum supported restoring-transfer strength) coupling strength. This AMPLIFIES the
   // pair's existing roll-induced load difference (a real anti-roll bar's own effect) - it does
   // NOT equalize the two loads, and with unequal calibrated spring rates (an asymmetric axle) it
   // cannot generally equalize them even at 1.0 (review correction, comment 53781: an earlier
-  // version of this doc wrongly described 1.0 as "full equalization"). 0 is the FALLBACK
-  // deliberately (ticket's "default zero/off preserving accepted handling") - unlike
-  // suspensionTravel/friction/etc. this feature did not exist before this ticket, so there is no
-  // prior shared non-zero number to preserve, only "no effect at all" to preserve exactly.
+  // version of this doc wrongly described 1.0 as "full equalization"). There is no flat fallback:
+  // null means the vehicle's own width and height decide (AntiRoll#derivedStiffness), which is 0 for
+  // every wide enough vehicle. A set value counts as it is, 0 included.
   public Double antiRollStiffness;
   // MINECRAFT-521: bounded fixed-wing lift/stall-cap and control-authority tuning, consumed by
   // PhysicsBridge.stepFlight via FlightForces.liftCoefficient/controlSurfaceForce. stallAngleDegrees
@@ -992,7 +990,8 @@ public final class Overrides {
   FALLBACK.upperMassFraction=0.5;
   FALLBACK.lateralGripMultiplier=1.0;
   FALLBACK.angularWaterDrag=0.0;
-  FALLBACK.antiRollStiffness=0.0;
+  // No antiRollStiffness here: without a set value the vehicle's own width and height decide, see
+  // AntiRoll#derivedStiffness. It comes to exactly 0 for every wide enough vehicle.
   FALLBACK.stallAngleDegrees=FlightForces.DEFAULT_STALL_ANGLE_DEGREES;
   FALLBACK.liftSlope=FlightForces.DEFAULT_LIFT_SLOPE;
   FALLBACK.controlSurfaceSlope=FlightForces.DEFAULT_CONTROL_SURFACE_SLOPE;
@@ -1280,12 +1279,12 @@ public final class Overrides {
   * adapters per field, independently of each other, without another signature change here.
   * EVERY field - including {@code enabled} and {@code massKg}, which an earlier version of this
   * method left checking only the operator override - goes through the full chain; {@code
-  * massKg} and {@code enabled} simply have no flat {@link #FALLBACK} entry (massKg's own
+  * massKg}, {@code antiRollStiffness} and {@code enabled} simply have no flat {@link #FALLBACK} entry (massKg's own
   * fallback, the vehicle's own native mass, is vehicle-INSTANCE-dependent and lives in
   * PhysicsBridge, not a flat constant; {@code enabled} absent at every level means "use the
   * default classification-based eligibility", not forced on or off). Always returns a fully
   * non-null Tuning for every field that DOES have a fallback - callers never see a sparse one
-  * for those; {@code enabled}/{@code massKg} can still legitimately come back {@code null}.
+  * for those; {@code enabled}/{@code massKg}/{@code antiRollStiffness} can still legitimately come back {@code null}.
   *
   * <p>{@code packMetadata} and {@code ivAdapted}, if supplied, are validated (comment 53184)
   * before being used - a malformed upstream source must fail loudly here, the same as a
