@@ -1,9 +1,11 @@
 package io.github.brooswitminecraft.div;
+import java.util.Set;
 import org.joml.Vector3d;
 /**
  * What a rider does with their weight on a vehicle too narrow to stay up by itself: a bike banks
  * into its turn, and an ATV or trike resists being tipped out of one. Worked out from where the
- * vehicle's own wheels stand and how high its center of mass is, never from which vehicle it is.
+ * vehicle's own wheels stand and how high its center of mass is, never from which vehicle it is. Those two are
+ * {@link PhysicsGroups#SINGLE_TRACK} and {@link PhysicsGroups#NARROW_TRACK}.
  *
  * <p>The tires push a turning vehicle sideways at the ground, below its center of mass, so every
  * turn also tries to roll it outward. Its wheels stand against that with
@@ -42,12 +44,23 @@ final class RollStability {
  static final double FADE_START_DEGREES = 50, FADE_END_DEGREES = 70;
  /** How fast a bike goes to its lean, and how hard a narrow vehicle's roll is damped (rad/s). */
  static final double BANK_RATE = 5, ROLL_DAMPING_RATE = 4;
- /** How the wheels hold the vehicle up sideways. {@code maxBank} is the steepest lean (radians) a
-  * one-line vehicle is steered to. */
- record Support(double margin, double height, boolean inline, double maxBank) {
-  static final Support NONE = new Support(0, 0, false, 0);
-  /** Whether its tires could tip it over before they slide, so that it is helped at all. */
-  boolean narrow() { return height > 0 && margin < WIDE * height; }
+ /** How the wheels hold the vehicle up sideways. {@code narrow} is whether it is helped at all,
+  * {@code maxBank} the steepest lean (radians) it is steered to where it banks. */
+ record Support(double margin, double height, boolean inline, boolean narrow, double maxBank) {
+  static final Support NONE = new Support(0, 0, false, false, 0);
+  /** The {@link PhysicsGroups} this geometry puts the vehicle in. */
+  Set<String> groups() {
+   return inline ? Set.of(PhysicsGroups.SINGLE_TRACK) : narrow ? Set.of(PhysicsGroups.NARROW_TRACK) : Set.of();
+  }
+  /**
+   * The same wheels with the help its groups call for. One help or the other, never both:
+   * {@code single_track} comes first.
+   */
+  Support in(Set<String> groups) {
+   if (height <= 0) return NONE;
+   boolean banks = groups.contains(PhysicsGroups.SINGLE_TRACK);
+   return new Support(margin, height, banks, banks || groups.contains(PhysicsGroups.NARROW_TRACK), maxBank);
+  }
  }
  /**
   * {@code x}/{@code z} are the wheels' places and {@code contactY} the height of their contact
@@ -73,11 +86,11 @@ final class RollStability {
    }
   }
   if (!between || !(height > 0)) return Support.NONE;
-  if (WheelLoadDistribution.onOneLine(x, z)) {
-   double scrape = Math.atan2(Math.max(0, bodyBottomY + height), bodyHalfWidth);
-   return new Support(0, height, true, Math.min(Math.toRadians(MAX_BANK_DEGREES), BANK_CLEARANCE * scrape));
-  }
-  return new Support(Math.max(right, -left), height, false, 0);
+  double scrape = Math.atan2(Math.max(0, bodyBottomY + height), bodyHalfWidth);
+  double maxBank = Math.min(Math.toRadians(MAX_BANK_DEGREES), BANK_CLEARANCE * scrape);
+  if (WheelLoadDistribution.onOneLine(x, z)) return new Support(0, height, true, true, maxBank);
+  double margin = Math.max(right, -left);
+  return new Support(margin, height, false, margin < WIDE * height, maxBank);
  }
  /**
   * The torque around {@code forward}, in N*m.

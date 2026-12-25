@@ -1450,6 +1450,10 @@ public final class PhysicsBridge {
   VehicleBody body = registry.get(v);
   return body != null ? body.tuning() : null;
  }
+ /** The {@link PhysicsGroups} this vehicle is in right now, empty if it has no body. */
+ static java.util.SortedSet<String> activeGroups(EntityVehicleF_Physics v) {
+  return registry.get(v) instanceof Body body ? body.physicsGroups : java.util.Collections.emptySortedSet();
+ }
  /**
   * Diagnostic/test-only (ticket 53390's explicit "native angular before/after receipt on
   * rotating airborne rebuild remains necessary and cheap"): directly injects a KNOWN angular
@@ -3373,17 +3377,23 @@ public final class PhysicsBridge {
   /** {@link RollStability#support} for the wheels this body stands on right now. {@code comShift}
    * is what the two-body chassis adds to a height above {@link #center} to measure it from the
    * assembly's real center of mass (0 for a single body). */
-  private RollStability.Support rollSupport(List<PartGroundDevice> wheels, Vector3d[] places, double[] x, double[] z, double comShift) {
+  private RollStability.Support rollSupport(String vehicleKey, List<PartGroundDevice> wheels, Vector3d[] places, double[] x, double[] z, double comShift) {
    double[] contactY=new double[wheels.size()];
    for (int i=0;i<contactY.length;i++) contactY[i]=places[i].y-wheels.get(i).getHeight()/2-center.y+comShift;
-   var support=RollStability.support(x,contactY,z,halfExtents.x,comShift-halfExtents.y);
-   if (DEBUG_GROUND_CONTACT) {
-    String line=String.format(java.util.Locale.ROOT,"margin=%.2f height=%.2f maxBank=%.0f inline=%s narrow=%s",
-      support.margin(),support.height(),Math.toDegrees(support.maxBank()),support.inline(),support.narrow());
-    if (!line.equals(loggedRollSupport)) LOGGER.info("[DIV debugGroundContact] rollSupport "+line);
-    loggedRollSupport=line;
+   var geometry=RollStability.support(x,contactY,z,halfExtents.x,comShift-halfExtents.y);
+   var files=PhysicsGroups.current();
+   if (!geometry.equals(rollGeometry) || files!=rollFiles) {
+    rollGeometry=geometry; rollFiles=files;
+    physicsGroups=PhysicsGroups.of(files,vehicleKey,geometry.groups());
+    rollSupport=geometry.in(physicsGroups);
+    if (DEBUG_GROUND_CONTACT) {
+     String line=String.format(java.util.Locale.ROOT,"margin=%.2f height=%.2f maxBank=%.0f inline=%s narrow=%s groups=%s",
+       rollSupport.margin(),rollSupport.height(),Math.toDegrees(rollSupport.maxBank()),rollSupport.inline(),rollSupport.narrow(),physicsGroups);
+     if (!line.equals(loggedRollSupport)) LOGGER.info("[DIV debugGroundContact] rollSupport "+line);
+     loggedRollSupport=line;
+    }
    }
-   return support;
+   return rollSupport;
   }
   private String loggedRollSupport;
   /** Which way the engine turns the wheels: 1, -1 in reverse, 0 in neutral or without an engine. */
@@ -3392,6 +3402,10 @@ public final class PhysicsBridge {
    for (var part : v.allParts) if (part instanceof PartEngine engine && engine.running) sign=Math.signum(engine.currentGearVar.currentValue);
    return sign;
   }
+  private RollStability.Support rollGeometry, rollSupport;
+  private PhysicsGroups.Contributions rollFiles;
+  /** What {@code /div tuning} shows. Empty until the vehicle first stood on its wheels. */
+  private java.util.SortedSet<String> physicsGroups=new java.util.TreeSet<>();
   private static boolean occupied(EntityVehicleF_Physics v) {
    for (var part : v.allParts) if (part instanceof PartSeat seat && seat.rider != null) return true;
    return false;
@@ -4261,7 +4275,7 @@ public final class PhysicsBridge {
     // Every other vehicle: what its own wheels and center of mass call for, which is nothing
     // unless its tires are about to tip it over. An entry's own selfRight* values replace this,
     // never add to it, and all five given with a strength, damping and torque of 0 turn it off.
-    var support=rollSupport(wheels,wheelPlaces,loadShareX,loadShareZ,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
+    var support=rollSupport(v.definition.packID+":"+v.definition.systemName,wheels,wheelPlaces,loadShareX,loadShareZ,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y);
     if (support.narrow()) {
      double rollTorque=RollStability.torque(support,bodyForward,up,angular,comVelocity.dot(bodyForward),tireRollMoment,
        mass,gravity,aggregateInertiaBody.z,occupied(v),totalNormalLoad);

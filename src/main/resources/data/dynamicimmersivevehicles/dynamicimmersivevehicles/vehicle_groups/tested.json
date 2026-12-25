@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "vehicles": {
+    "belroftmotors:silver": { "add": ["dynamicimmersivevehicles:single_track"] },
+    "mtsofficialpack:quad": { "add": ["dynamicimmersivevehicles:narrow_track"] }
+  }
+}
