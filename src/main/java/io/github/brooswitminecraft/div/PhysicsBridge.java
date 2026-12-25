@@ -702,19 +702,26 @@ public final class PhysicsBridge {
   });
   return new ReloadReport(configResult, updatedCount[0], pendingFields);
  }
- /** Any ground-contact device (wheel or track) the generalized suspension/friction solver can drive. */
- private static List<PartGroundDevice> groundContacts(EntityVehicleF_Physics v) {
-  return v.allParts.stream().filter(p -> p instanceof PartGroundDevice g && g.definition != null
-      && Classification.isDrivableGroundDevice(g.definition.ground))
+ /** Every installed wheel, track, skid or float that is part of the running vehicle. The one place
+  * that leaves spares out: they carry no hull/ground support of their own (MTS's own
+  * VehicleGroundDeviceBox excludes them from support the same way), so a spare must not hold the
+  * vehicle up, take a share of its weight, drive or brake it, or make it eligible. */
+ static List<PartGroundDevice> installedGroundParts(EntityVehicleF_Physics v) {
+  return v.allParts.stream().filter(p -> p instanceof PartGroundDevice g && !g.isSpare && g.definition != null)
     .map(p -> (PartGroundDevice)p).toList();
  }
- /** Every currently-installed, non-spare ground device's JSON definition, recomputed fresh from
-  * the vehicle's current parts each time it is called. Spares carry no hull/ground support of
-  * their own (MTS's own VehicleGroundDeviceBox excludes them from support the same way); a
-  * spare must not count toward either domain's eligibility. */
+ /** Any ground-contact device (wheel or track) the generalized suspension/friction solver can
+  * drive this tick: installed, not a spare, and not switched off by its own pack (IV's own
+  * {@code isActiveVar}, false for e.g. a wheel that belongs to the vehicle's other mode). A flat
+  * wheel is still a wheel. */
+ private static List<PartGroundDevice> groundContacts(EntityVehicleF_Physics v) {
+  return Classification.operational(installedGroundParts(v).stream()
+    .filter(g -> Classification.isDrivableGroundDevice(g.definition.ground)).toList(), g -> g.isActiveVar.isActive);
+ }
+ /** The JSON definition of every {@link #installedGroundParts} entry, recomputed fresh from the
+  * vehicle's current parts each time it is called. */
  private static List<JSONPart.JSONPartGroundDevice> installedGroundDevices(EntityVehicleF_Physics v) {
-  return v.allParts.stream().filter(p -> p instanceof PartGroundDevice g && !g.isSpare && g.definition != null)
-    .map(p -> ((PartGroundDevice)p).definition.ground).toList();
+  return installedGroundParts(v).stream().map(g -> g.definition.ground).toList();
  }
  /** Every currently-installed, non-spare propeller's JSON definition, recomputed fresh from the
   * vehicle's current parts each time it is called - never cached, so a rotor added/removed/

@@ -508,9 +508,7 @@ final class BuoyantForces {
   * mounting location and dilute volumePerFloat away from the floats actually holding the hull
   * up. */
  private static List<PartGroundDevice> floats(EntityVehicleF_Physics v) {
-  return v.allParts.stream().filter(p -> p instanceof PartGroundDevice g && !g.isSpare && g.definition != null
-      && Classification.isFloatDevice(g.definition.ground))
-    .map(p -> (PartGroundDevice) p).toList();
+  return PhysicsBridge.installedGroundParts(v).stream().filter(g -> Classification.isFloatDevice(g.definition.ground)).toList();
  }
 
  /** Excludes any spare propeller (same reasoning as {@link #floats}) and any installed rotor

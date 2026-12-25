@@ -85,10 +85,39 @@ class WheelLoadDistributionTest {
    assertEquals(0.25, s, 1e-9, "a fully degenerate (zero-spread) layout must fall back to the even split");
   }
  }
- @Test void collinearSingleTrackLayoutFallsBackToTheEvenSplit() {
+ @Test void bikeWithAnOffCentreMassCarriesMoreOnTheNearWheel() {
+  // Moments about the COM: 0.3 * 1.4 = 0.7 * 0.6. This used to come out 50/50.
+  assertArrayEquals(new double[]{.3, .7}, WheelLoadDistribution.shares(new double[]{0, 0}, new double[]{1.4, -.6}), 1e-12);
+  // Three wheels in a row: they carry the whole weight and balance about the COM.
+  double[] z = {1.6, .4, -.5};
+  double[] shares = WheelLoadDistribution.shares(new double[3], z);
+  assertEquals(1, sum(shares), 1e-12);
+  assertEquals(0, shares[0] * z[0] + shares[1] * z[1] + shares[2] * z[2], 1e-12);
+ }
+ @Test void theLineMayPointAnyWayAndSitBesideTheCom() {
+  double c = Math.cos(.7), s = Math.sin(.7);
+  double[] x = {1.4 * c + .2 * s, -.6 * c + .2 * s}, z = {1.4 * s - .2 * c, -.6 * s - .2 * c};
+  assertArrayEquals(new double[]{.3, .7}, WheelLoadDistribution.shares(x, z), 1e-12);
+  assertArrayEquals(new double[]{.3, .7}, WheelLoadDistribution.shares(new double[]{1.4, -.6}, new double[2]), 1e-12);
+ }
+ @Test void aHairOfSidewaysOffsetDoesNotChangeABikesShares() {
+  double[] z = {1.4, 1.4, -.6};
+  double[] straight = WheelLoadDistribution.shares(new double[3], z);
+  assertArrayEquals(straight, WheelLoadDistribution.shares(new double[]{.004, -.002, .003}, z), 1e-3);
+ }
+ @Test void bikeWhoseMassIsOutsideItsWheelsStillGetsUsableSprings() {
+  assertArrayEquals(new double[]{.5, .5}, WheelLoadDistribution.shares(new double[2], new double[]{1.4, .1}), 1e-12);
+ }
+ @Test void aTrikeIsNotALine() {
+  // Two rear wheels .73 out, one front wheel: moment about the COM is zero both ways.
+  double[] x = {.73, -.73, 0}, z = {-1.2, -1.2, 1.5};
+  double[] shares = WheelLoadDistribution.shares(x, z);
+  assertEquals(0, shares[0] * z[0] + shares[1] * z[1] + shares[2] * z[2], 1e-9);
+  assertEquals(shares[0], shares[1], 1e-12);
+ }
+ @Test void collinearSingleTrackLayoutBalancedOnTheComSplitsEvenly() {
   // Every wheel on one straight line along z (x always 0, e.g. a motorcycle/single-track
-  // vehicle) - the 3x3 system is singular (every x-term is zero), so this must not throw, NaN,
-  // or silently divide by zero; it must fall back to a safe even split.
+  // vehicle), its middle on the COM.
   double[] x = {0,0,0};
   double[] z = {1.0, 0.0, -1.0};
   double[] shares = WheelLoadDistribution.shares(x, z);
