@@ -99,12 +99,14 @@ public final class WheelLoadDistribution {
   for (int i = 0; i < n; i++) result[i] /= sum;
   return result;
  }
- /** Shares for wheels that all stand on one horizontal line, or {@code null} when they don't.
-  * Only the balance ALONG the line is solved ({@code F_i = 1/n + b*t_i}, {@code t} measured along
-  * the line from the wheels' own middle, moment about the COM's projection onto the line = 0). A
-  * COM beside the line has no static balance at all there; that part is what holds a bike up, not
-  * how its two wheels share the weight. */
- private static double[] lineShares(double[] x, double[] z, double[] evenShares) {
+ /** Whether the wheels all stand on one horizontal line, like a bike's (see {@link #LINE_RATIO_SQUARED}). */
+ static boolean onOneLine(double[] x, double[] z) {
+  double[] line = line(x, z);
+  return line != null && line[4] <= line[3] * LINE_RATIO_SQUARED;
+ }
+ /** The wheels' middle (x, z), the direction they are spread in most (radians, from +x) and their
+  * squared spread along and across it, or {@code null} when they are all at one point. */
+ private static double[] line(double[] x, double[] z) {
   int n = x.length;
   double middleX = 0, middleZ = 0;
   for (int i = 0; i < n; i++) { middleX += x[i] / n; middleZ += z[i] / n; }
@@ -115,15 +117,26 @@ public final class WheelLoadDistribution {
   }
   double half = (xx + zz) / 2, spread = Math.hypot((xx - zz) / 2, xz);
   double along = half + spread, across = half - spread;
-  if (!Double.isFinite(along) || along < 1e-9) return evenShares;
-  if (across > along * LINE_RATIO_SQUARED) return null;
-  double angle = Math.atan2(2 * xz, xx - zz) / 2;
-  double lineX = Math.cos(angle), lineZ = Math.sin(angle);
-  double com = -(middleX * lineX + middleZ * lineZ);
+  if (!Double.isFinite(along) || along < 1e-9) return null;
+  return new double[]{middleX, middleZ, Math.atan2(2 * xz, xx - zz) / 2, along, across};
+ }
+ /** Shares for wheels that all stand on one horizontal line, or {@code null} when they don't.
+  * Only the balance ALONG the line is solved ({@code F_i = 1/n + b*t_i}, {@code t} measured along
+  * the line from the wheels' own middle, moment about the COM's projection onto the line = 0). A
+  * COM beside the line has no static balance at all there; that part is what holds a bike up, not
+  * how its two wheels share the weight. */
+ private static double[] lineShares(double[] x, double[] z, double[] evenShares) {
+  int n = x.length;
+  double[] line = line(x, z);
+  if (line == null) return evenShares;
+  double along = line[3];
+  if (line[4] > along * LINE_RATIO_SQUARED) return null;
+  double lineX = Math.cos(line[2]), lineZ = Math.sin(line[2]);
+  double com = -(line[0] * lineX + line[1] * lineZ);
   double[] result = new double[n];
   double sum = 0;
   for (int i = 0; i < n; i++) {
-   double t = (x[i] - middleX) * lineX + (z[i] - middleZ) * lineZ;
+   double t = (x[i] - line[0]) * lineX + (z[i] - line[1]) * lineZ;
    double s = 1.0 / n + com * t / along;
    if (!Double.isFinite(s) || s <= 0) return evenShares;
    result[i] = s;
