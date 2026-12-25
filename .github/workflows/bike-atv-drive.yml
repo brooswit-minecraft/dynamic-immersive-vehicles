@@ -10,7 +10,7 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  NEW_REF: claude/coupled-bodies
+  NEW_REF: claude/ramp-end-taper
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -55,9 +55,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', runs: 'new-1,new-1@ramp'}
-          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: 'belroft', trailer: '', runs: 'new-1,new-1@ramp'}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', runs: 'new-1,new-1@ramp'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', runs: 'new-1,new-1@ramp,new-1@rampsteer'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', runs: 'new-1,new-1@ramp,new-1@rampsteer'}
+          - {pack: belroftmotors, vehicle: nugget, item: auto, mods: belroft, trailer: '', runs: 'new-1,new-1@rampsteer'}
+          - {pack: belroftmotors, vehicle: keeper, item: auto, mods: belroft, trailer: '', runs: 'new-1,new-1@ramp'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', runs: 'new-1,new-1@steep'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
