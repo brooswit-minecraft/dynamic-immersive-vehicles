@@ -15,6 +15,30 @@ permissions:
   contents: read
 
 jobs:
+  # A pull request that changes what ships needs a changelog.d entry (see changelog.d/README.md), and
+  # the prerelease planning and publishing code is tested here against a stand-in for GitHub. The plan
+  # it prints is what auto-prerelease.yml would do if this were main; nothing is published from CI.
+  changelog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the prerelease tool
+        run: python3 -m unittest discover -s tools/release -v
+
+      - name: Changes to what ships have a changelog entry
+        # HEAD is the pull request merged into its base, so HEAD^1 is that base.
+        if: github.event_name == 'pull_request'
+        run: python3 tools/release/prerelease.py check --base HEAD^1
+
+      - name: Show the release plan
+        run: python3 tools/release/prerelease.py plan
+
   # Regular PR/main regression check: compile, run the full automated test suite.
   # This no longer packages or uploads the addon jar - that belongs to the
   # on-demand release build (.github/workflows/release.yml), not every PR.

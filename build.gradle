@@ -4,7 +4,15 @@ plugins {
 }
 
 group = 'io.github.brooswitminecraft'
-version = '0.1.0-SNAPSHOT'
+// Ordinary, CI and manual release.yml builds stay 0.1.0-SNAPSHOT. The automatic prerelease workflow
+// passes the version and commit it planned (tools/release/prerelease.py), so a published jar's name,
+// neoforge.mods.toml and manifest all say which release it is.
+def divReleaseVersion = findProperty('divReleaseVersion')
+def divReleaseCommit = findProperty('divReleaseCommit')
+if ((divReleaseVersion == null) != (divReleaseCommit == null)) {
+ throw new GradleException('Set divReleaseVersion and divReleaseCommit together, or neither')
+}
+version = divReleaseVersion ?: '0.1.0-SNAPSHOT'
 base { archivesName = 'dynamic-immersive-vehicles' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
@@ -88,12 +96,23 @@ resolvedRequiredMods.each { mod ->
   }
  }
 }
+// Immersive Vehicles, Sable and Sable Companion, exactly as this build compiled and booted with them.
+def publisherMods = [
+ [modId: 'mts', name: 'Immersive Vehicles', version: 'CurseForge file 7926606',
+  maven: 'curse.maven:minecraft-transport-simulator-286703:7926606'],
+ [modId: 'sable', name: 'Sable', version: '2.0.5',
+  maven: 'dev.ryanhcode.sable:sable-neoforge-1.21.1:2.0.5'],
+ [modId: 'sablecompanion', name: 'Sable Companion', version: '1.6.0',
+  maven: 'dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0'],
+]
 // Plain-text list of the mods DIV requires at runtime, with exact pinned versions, download URLs
 // and sha512s, for the release artifact (so whoever installs a released DIV jar gets the exact
 // supported stack). Fails while any required pin is PENDING.
 tasks.register('writeRequiredDependencies') {
  def out = layout.buildDirectory.file('REQUIRED_DEPENDENCIES.txt')
- outputs.file(out)
+ // The same pins for tools; the automatic prerelease puts them in RELEASE_MANIFEST.json.
+ def json = layout.buildDirectory.file('REQUIRED_DEPENDENCIES.json')
+ outputs.files(out, json)
  doLast {
   def pending = requiredRuntimeMods.findAll { isPendingPin(it) }
   if (!pending.isEmpty()) {
@@ -109,6 +128,9 @@ tasks.register('writeRequiredDependencies') {
    lines << "- ${mod.name} (loader ID ${mod.modId}) ${mod.version}${via}: ${requiredModUrl(mod)} sha512 ${mod.sha512}"
   }
   out.get().asFile.text = lines.join('\n') + '\n'
+  def pins = publisherMods.collect { [id: it.modId, name: it.name, version: it.version, maven: it.maven] } +
+   requiredRuntimeMods.collect { [id: it.modId, name: it.name, version: it.version, url: requiredModUrl(it), sha512: it.sha512] }
+  json.get().asFile.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(pins)) + '\n'
  }
 }
 
@@ -352,12 +374,12 @@ dependencies {
  // -PdivOmitRequiredMod=mts check moves it to compileOnly, so DIV still compiles but the server run
  // genuinely lacks it.
  if (omitRequiredMod == 'mts') {
-  compileOnly('curse.maven:minecraft-transport-simulator-286703:7926606') { transitive = false }
+  compileOnly(publisherMods[0].maven) { transitive = false }
  } else {
-  implementation('curse.maven:minecraft-transport-simulator-286703:7926606') { transitive = false }
+  implementation(publisherMods[0].maven) { transitive = false }
  }
- implementation('dev.ryanhcode.sable:sable-neoforge-1.21.1:2.0.5') { transitive = false }
- implementation('dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0') { transitive = false }
+ implementation(publisherMods[1].maven) { transitive = false }
+ implementation(publisherMods[2].maven) { transitive = false }
  // Required runtime mods pinned above (Layered Block Generation, Layered Blocks and, once
  // released, the Layered Block Slopes add-on): runtimeOnly, so the dev/CI server run and the unit
  // test runtime both satisfy neoforge.mods.toml without DIV compiling against or bundling them.
@@ -380,4 +402,16 @@ test { useJUnitPlatform() }
 
 jar {
  from('LICENSE', 'THIRD_PARTY_NOTICES.md')
+ if (divReleaseVersion != null) {
+  manifest { attributes('Implementation-Version': divReleaseVersion, 'DIV-Commit': divReleaseCommit) }
+ }
+}
+
+if (divReleaseVersion != null) {
+ processResources {
+  inputs.property('divReleaseVersion', divReleaseVersion)
+  filesMatching('META-INF/neoforge.mods.toml') {
+   filter { line -> line == 'version="0.1.0-SNAPSHOT"' ? "version=\"${divReleaseVersion}\"".toString() : line }
+  }
+ }
 }
