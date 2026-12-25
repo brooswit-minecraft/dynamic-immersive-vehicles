@@ -2792,7 +2792,7 @@ class OverridesTest {
   assertNull(Overrides.chassisEndTaperConfig(lengthOnly), "a length with no rise leaves both ends square");
   var frontOnly = new Overrides.Tuning(); frontOnly.chassisEndTaperLength = 1.0; frontOnly.chassisEndTaperFrontRise = 0.3;
   var config = Overrides.chassisEndTaperConfig(frontOnly);
-  assertEquals(1.0, config.length()); assertEquals(0.3, config.frontRise()); assertEquals(0.0, config.rearRise());
+  assertEquals(1.0, config.frontLength()); assertEquals(1.0, config.rearLength()); assertEquals(0.3, config.frontRise()); assertEquals(0.0, config.rearRise());
   assertEquals(0.0, config.undersideRaise(), "no underside raise unless it is set");
  }
 
@@ -2827,7 +2827,7 @@ class OverridesTest {
    var other = new Overrides.Tuning(); other.friction = 1.1;
    Overrides.setForTest(java.util.Map.of("taper-base", template), java.util.Map.of("mtsofficialpack:merc230", merc, "packid:other_car", other), java.util.Map.of());
    var config = Overrides.chassisEndTaperConfig(Overrides.resolved("mtsofficialpack:merc230"));
-   assertEquals(1.0, config.length()); assertEquals(0.3, config.frontRise()); assertEquals(0.2, config.rearRise());
+   assertEquals(1.0, config.frontLength()); assertEquals(1.0, config.rearLength()); assertEquals(0.3, config.frontRise()); assertEquals(0.2, config.rearRise());
    assertNull(Overrides.chassisEndTaperConfig(Overrides.resolved("packid:other_car")), "another vehicle keeps its plain box");
   } finally {
    Overrides.setForTest(java.util.Map.of(), java.util.Map.of(), java.util.Map.of());
