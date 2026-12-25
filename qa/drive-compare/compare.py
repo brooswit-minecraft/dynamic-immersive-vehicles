@@ -7,7 +7,7 @@ then hold S until it stands still. Uses the drive test kept in the Sickos reposi
 """
 from __future__ import annotations
 
-import argparse, csv, json, os, re, shutil, subprocess, sys, time, traceback
+import argparse, csv, json, os, re, shutil, subprocess, sys, threading, time, traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -176,7 +176,12 @@ def ramp_script(said):
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         press("park", ["Shift_R", "s"], lambda data: data[-1]["parked"] in ("1", "true"), 1.5)
         press("stand", [], lambda data: False, 6)
-        press("unpark", ["Shift_R", "s"], lambda data: data[-1]["parked"] not in ("1", "true"), 1.5)
+        for turn in range(8):  # the key is a toggle and one short press can get lost
+            press("unpark", ["Shift_R", "s"], lambda data: data[-1]["parked"] not in ("1", "true"), .35)
+            time.sleep(.5)
+            if rows()[-1]["parked"] not in ("1", "true"):
+                break
+        require(rows()[-1]["parked"] not in ("1", "true"), "the parking brake never came off")
         cruise("start again", None, lambda z: z > crest + 9, 15)
         press("brake on top", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         cruise("back down", None, lambda z: False, 1, go="s")
@@ -236,6 +241,38 @@ def summarize(name, data):
     return out, first, end
 
 
+def stacks():
+    """What a server that takes long to stop is doing."""
+    log = STATE["logs"] / "server.log"
+    if log.is_file():
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]:
+            print("STOPPING " + line[:230], flush=True)
+    for line in subprocess.run(["jps", "-l"], capture_output=True, text=True).stdout.splitlines():
+        pid, _, what = line.partition(" ")
+        if "jps" in what.lower() or "gradle" in what.lower():
+            continue
+        dump = subprocess.run(["jstack", pid], capture_output=True, text=True, timeout=30).stdout
+        for block in dump.split("\n\n"):
+            if re.match(r'"(Server thread|main|DestroyJavaVM|Thread-\d|Physics|Sable|IO-Worker|Server Watchdog|SIG)', block) or ("github.brooswit" in block) or ("sable" in block) or ('daemon' not in block.split("\n")[0] and "java.lang.Thread.State" in block):
+                print("STACK " + "\nSTACK ".join(each[:170] for each in block.splitlines()[:32]), flush=True)
+
+
+for kind in [each for each in vars(world).values() if isinstance(each, type) and "shutdown" in vars(each)]:
+    def shutdown(self, _original=kind.shutdown):
+        timers = [threading.Timer(after, stacks) for after in (45, 100)]
+        for timer in timers:
+            timer.daemon = True
+            timer.start()
+        began = time.monotonic()
+        try:
+            return _original(self)
+        finally:
+            for timer in timers:
+                timer.cancel()
+            print(f"      server took {time.monotonic() - began:.0f}s to stop", flush=True)
+    kind.shutdown = shutdown
+
+
 def drive(name, base, work, vehicle, neoforge, project):
     build, _, scene = name.partition("@")
     jar, extra = RUNS[build]
@@ -244,6 +281,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     name = name.replace("@", "-")
     logs, root, game = work / "logs" / name, base / "server", work / name
     logs.mkdir(parents=True)
+    STATE["logs"] = logs
     for folder in ("world", "config", "mods", "logs", "crash-reports"):
         shutil.rmtree(root / folder, ignore_errors=True)
     for folder in ("world", "config", "mods"):
@@ -262,8 +300,11 @@ def drive(name, base, work, vehicle, neoforge, project):
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
     client.DROVE.clear()
+    slow = None
     try:
         world.boot(root, "server", logs, lambda server: client.play(server, game, project, neoforge, logs / "client.log"))
+    except subprocess.TimeoutExpired as error:  # it drove, but the server didn't stop in time: show the drive, then fail
+        slow = error
     finally:
         for path in (STATE["csv"], root / "config" / SETTINGS, game / "sickos-drive.json"):
             if path.is_file():
@@ -310,6 +351,8 @@ def drive(name, base, work, vehicle, neoforge, project):
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))
     require(result["vehicles"] == [1], f"{name}: vehicles in the world: {result['vehicles']}")
     shutil.rmtree(game)
+    if slow:
+        raise slow
     return result
 
 

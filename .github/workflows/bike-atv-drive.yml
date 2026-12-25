@@ -3,7 +3,7 @@ name: Bike and ATV drive (throwaway)
 # Every game it starts runs and ends inside its job.
 on:
   push:
-    branches: [claude/bike-atv-drive, claude/trailer-drive, claude/pair-drive]
+    branches: [claude/bike-atv-drive, claude/trailer-drive, claude/pair-drive, claude/combo-drive]
 permissions:
   contents: read
 concurrency:
@@ -55,8 +55,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', runs: 'new-1,base-1'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', runs: 'new-1'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', runs: 'new-1,new-2'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
