@@ -1080,7 +1080,7 @@ public final class PhysicsBridge {
    // MINECRAFT-545: either side can now be a ground/flight/rotor Body or a float-only
    // BuoyantBody - createHitch only needs each side's HitchAnchor surface.
    hitches.reconcile(v, desired, () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
-     () -> createHitchContactFilters((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v)));
+     filters -> addHitchContactFilters((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), filters));
    return true;
   } catch (RuntimeException transientFailure) {
    return false;
@@ -1197,23 +1197,20 @@ public final class PhysicsBridge {
   * of their solid pieces, the same filter {@link ChassisEndTaperBodies} uses. A fifth-wheel or
   * gooseneck trailer's nose belongs over the truck's bed, inside the one box that stands for the
   * whole truck. With contacts on, the solver pushes the two apart as hard as the hitch holds them
-  * together, and the pair throws itself over while it stands still. IV itself never collides a
-  * vehicle with what it tows.
+  * together, and the pair throws itself over while it stands still.
+  *
+  * <p>IV itself goes further: it never collides a vehicle with anything it tows, however far down
+  * the chain. Here only a vehicle and the one hitched directly to it pass through each other. In a
+  * chain A-B-C, A and C still collide, as either does with every other vehicle.
   */
- private static List<PhysicsConstraintHandle> createHitchContactFilters(HitchAnchor towing, HitchAnchor trailer) {
+ private static void addHitchContactFilters(HitchAnchor towing, HitchAnchor trailer, List<PhysicsConstraintHandle> filters) {
   var pipeline = SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline();
-  var filters = new java.util.ArrayList<PhysicsConstraintHandle>();
-  try {
-   for (var front : towing.solids()) for (var back : trailer.solids()) {
-    PhysicsConstraintHandle filter = pipeline.addConstraint(front, back, new GenericConstraintConfiguration(new Vector3d(), new Vector3d(), new Quaterniond(), new Quaterniond()));
-    if (filter == null || !filter.isValid()) throw new IllegalStateException("hitch contact filter construction failed or returned invalid");
-    filters.add(filter);
-    filter.setContactsEnabled(false);
-   }
-   return filters;
-  } catch (RuntimeException ex) {
-   for (var filter : filters) try { filter.remove(); } catch (RuntimeException alsoFailed) { ex.addSuppressed(alsoFailed); }
-   throw ex;
+  for (var front : towing.solids()) for (var back : trailer.solids()) {
+   PhysicsConstraintHandle filter = pipeline.addConstraint(front, back, new GenericConstraintConfiguration(new Vector3d(), new Vector3d(), new Quaterniond(), new Quaterniond()));
+   if (filter == null) throw new IllegalStateException("hitch contact filter construction returned null");
+   filters.add(filter);
+   if (!filter.isValid()) throw new IllegalStateException("hitch contact filter construction returned an invalid handle");
+   filter.setContactsEnabled(false);
   }
  }
  /**
@@ -2131,7 +2128,7 @@ public final class PhysicsBridge {
  }
  public static void unload(Object level) {
   removeIndependentResources(
-    new java.util.function.BooleanSupplier[]{ () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true },
+    new java.util.function.BooleanSupplier[]{ () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true },
     new Runnable[]{
       () -> registry.removeIf((v, b) -> b.level() == level, PhysicsBridge::cleanupOneRegisteredBody),
       // Review 53399: same independent sweep as cleanup() above, matched on the unloading level
@@ -2144,7 +2141,8 @@ public final class PhysicsBridge {
       () -> hPatternTargetByEngine.keySet().removeIf(engine -> ((WorldAccessor)engine.world).div$level() == level),
       () -> hPatternLastUpdateTick.keySet().removeIf(engine -> ((WorldAccessor)engine.world).div$level() == level),
       () -> hPatternTrackers.keySet().removeIf(engine -> ((WorldAccessor)engine.world).div$level() == level),
-      () -> wheelAuxOwner.keySet().removeIf(v -> ((WorldAccessor)v.world).div$level() == level) });
+      () -> wheelAuxOwner.keySet().removeIf(v -> ((WorldAccessor)v.world).div$level() == level),
+      () -> hitches.forgetLeftovers(v -> ((WorldAccessor)v.world).div$level() == level) });
  }
  private static Vec3 vec(Vector3d v) { return new Vec3(v.x,v.y,v.z); }
  /**
