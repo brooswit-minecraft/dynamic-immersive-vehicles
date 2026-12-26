@@ -43,7 +43,7 @@ package io.github.brooswitminecraft.div;
  * skid-steer/centered wheel at {@code x==0}, two wheels on the SAME side) is an unsupported layout
  * for THAT group and is left completely uncoupled - conservative by construction, never guessed.
  *
- * <p><b>Bounded and conserved.</b> {@code stiffness<=0} (the documented default/FALLBACK) returns
+ * <p><b>Bounded and conserved.</b> {@code stiffness<=0} (what every wide enough vehicle gets, see {@link #derivedStiffness}) returns
  * exactly zero transfer - exact zero/default equivalence, not merely close. The one computed
  * transfer is capped at the actual donor side's own current LOAD (never below zero) - never an
  * independent per-side clamp; the SAME single amount is added to one side and subtracted from the
@@ -88,6 +88,35 @@ public final class AntiRoll {
    }
   }
   return partner;
+ }
+ /** How many times the springs' own righting torque has to exceed what gravity tips a leaning body
+  * with, before a vehicle counts as stiff enough across its width. Every car, truck and trailer
+  * driven for this stood at 3.9 or more and came back level by itself; the official quad stood at
+  * 1.1 and stayed leaning on its springs' stops after a turn. */
+ public static final double DERIVED_ROLL_RATIO = 2.5;
+ /**
+  * The stiffness a vehicle needs when nobody set one, from its own shape. Springs are calibrated to
+  * carry the weight at half their travel, so how well they resist leaning goes only by how far
+  * apart the wheels are (squared) against how high the center of mass sits. A wide car has plenty
+  * and gets exactly 0, so nothing about it changes. A narrow, tall one gets the share of a bar on
+  * its paired axles that is missing to {@link #DERIVED_ROLL_RATIO}, at most 1. With no paired axle,
+  * like a bike, it is 0.
+  *
+  * @param x,z each wheel's anchor from the center of mass; {@code share} its part of the weight;
+  *        {@code springMultiplier} its own spring multiplier; {@code comHeight} how high the center
+  *        of mass is above that wheel's contact with the ground, all in blocks
+  */
+ public static double derivedStiffness(double[] x, double[] z, double[] share, double[] springMultiplier, double[] comHeight, double suspensionTravel) {
+  double tipping = 0, springs = 0, paired = 0;
+  int[] partner = pairPartners(x, z);
+  for (int i = 0; i < x.length; i++) {
+   tipping += share[i] * comHeight[i];
+   double righting = share[i] * springMultiplier[i] * x[i] * x[i] / (suspensionTravel * .5);
+   springs += righting;
+   if (partner[i] >= 0) paired += righting;
+  }
+  if (!(tipping > 0 && paired > 0) || !Double.isFinite(springs)) return 0;
+  return Math.max(0, Math.min(1, (DERIVED_ROLL_RATIO * tipping - springs) / paired));
  }
  /**
   * The bounded, differential-travel-driven restoring transfer (see class doc) - the amount to ADD
