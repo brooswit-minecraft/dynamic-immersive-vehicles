@@ -8,6 +8,7 @@ and fails it when something went wrong. `trailer_path.py` tells a trailer that f
     python3 tools/drive/judge.py --need-joint < job.log      # also fail when the log doesn't show the hitch joint through the whole drive
     python3 tools/drive/trailer_path.py < job.log            # the trailer's course next to one that only rolls
     python3 tools/drive/flight.py < job.log                  # an aircraft's flight, by its own limits
+    python3 tools/drive/flight.py --tail-wall=980,4.75 < job.log   # an aircraft's tail against a wall instead
     python3 -m unittest discover -s tools/drive -v           # their own tests, also run by CI
 
 This folder only judges. The drives themselves run a real server and client with vehicle packs we may not redistribute, so
@@ -94,6 +95,20 @@ only says what the pilot was trying to do, and the rows of that phase have to sh
 | Rows are missing or contradict each other | a row every second tick | nobody measured it, so it hasn't passed |
 
 It prints what it measured beside the faults: the ticks in the air, the height, how fast it was sinking, how far it rolled.
+
+### A tail against a wall
+
+`--tail-wall=FACE,TAIL` judges something else: an aircraft that looks along +z and rolls back into a wall whose near face stands at
+z = FACE. TAIL is how far behind the aircraft's place its hull ends, taken from the hull and not from the drive. Only the phase
+`back-into-the-wall` counts, and a road judge's red lines about the phases before it say nothing about the tail.
+
+| Fault | Limit | Why there |
+| --- | --- | --- |
+| It never gets there, or only touches the wall | less than 0.1 blocks a tick | 2 m/s. A tail that leans on a wall shows nothing |
+| Its tail goes into the wall | more than 0.25 blocks | without a solid tail it rolls on until the cabin hits, blocks farther |
+| It turns back before the wall | more than its way in one row and 0.25 blocks | then something else stopped it |
+| The wall throws it back | faster than it came, or more than 0.5 blocks up | |
+| It tips over, or stands differently afterwards | up vector below 0.7, fewer wheels down, nose or roll off by more than 5° | as for a landing |
 
 ## What a log holds
 

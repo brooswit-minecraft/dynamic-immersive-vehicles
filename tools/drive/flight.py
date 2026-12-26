@@ -3,6 +3,8 @@
 
     python3 tools/drive/flight.py < job.log                 fails when any flight in the log has a fault
     python3 tools/drive/flight.py --expect-fault < job.log  for a build known to be bad: fails when a flight has none
+    python3 tools/drive/flight.py --tail-wall=980,4.75 < job.log
+        for an aircraft that rolls back into a wall instead of flying: whether the end of its tail stops there
 
 Reads the same `RESULT {...}` and `ROW ...` lines as judge.py. Everything is judged by the rows: a phase only says what the
 pilot was trying to do, never that it worked. How it feels to fly is for a person to say.
@@ -30,6 +32,9 @@ FLIES = .5        # share of its own pace as it left the ground that a plane has
 SLIDES = .1       # blocks a tick, 2 m/s, over the ground as a helicopter sets down
 RISES = 1         # block it has to climb or come down in a phase that says so
 LEVEL = 5         # degrees by which it may stand differently at the end than before it left
+BACKS = "back-into-the-wall"  # the phase in which it rolls tail first into a wall
+HITS = .1         # blocks a tick, 2 m/s, at which it has to roll into the wall: a touch shows nothing
+INTO = .25        # blocks the end of its tail may reach into the wall
 ON, LEVELS, HOLDS, UP, DOWN = "on the ground", "at one height", "over one place", "climbing", "coming down"
 # What each phase has to show, in the order flown. The first and last begin or end on the ground, so only their far end counts.
 PLANE = (("run-up", ON), ("climb", UP), ("level", LEVELS), ("descend", DOWN), ("roll-out", ON))
@@ -164,7 +169,51 @@ def faults(result, rows):
                    f"touches down sinking {sink * 20:.2f} m/s, rolls {dist(rows[touch][1:4], after[1:4]):.1f} blocks, moves {crept:.3f} in the last {AT_REST} ticks")
 
 
-def main(lines, options=()):
+def tail_faults(result, rows, face, tail):
+    """As faults, for a craft that looks along +z and rolls back into a wall. face: the wall's z. tail: from its place to the tail's end."""
+    spans, why = phase_spans(result)
+    span = next((span for span in spans or () if called(span[0]) == BACKS), None)
+    if not span:
+        return [why or f"it never got to '{BACKS}'"], ""
+    rows = [rows[tick] for tick in sorted(rows or ()) if span[1] <= tick <= span[2]]
+    ticks = [span[1], *(int(row[0]) for row in rows), span[2]]
+    gap = next(((a, b) for a, b in zip(ticks, ticks[1:]) if b - a > EVERY), None)
+    if gap or len(rows) < 3:
+        return [f"no rows between tick {gap[0]} and {gap[1]}" if gap else "no rows show it"], ""
+    room = [row[3] - tail - face for row in rows]  # between the end of its tail and the wall
+    hit = min(range(len(rows)), key=room.__getitem__)
+    if hit in (0, len(rows) - 1):
+        return [f"it never rolls into the wall and stops there: {room[hit]:.2f} blocks of room at the least"], ""
+    found = []
+    paces = [(b[3] - a[3]) / (b[0] - a[0]) for a, b in zip(rows, rows[1:])]
+    pace = max(0, -paces[hit - 1])
+    if pace < HITS:
+        found.append(f"it only touches the wall, at {pace * 20:.1f} m/s")
+    if room[hit] < -INTO:
+        found.append(f"its tail goes {-room[hit]:.2f} blocks into the wall")
+    if room[hit] > pace * EVERY + INTO:  # between two rows it may have come nearer than either shows
+        found.append(f"it turns back {room[hit]:.2f} blocks before the wall")
+    back = max(paces[hit:])
+    if back > pace:
+        found.append(f"the wall throws it back at {back * 20:.1f} m/s, and it came at {pace * 20:.1f}")
+    after = rows[hit:]
+    hop = max(row[2] for row in after) - rows[hit - 1][2]
+    if hop > BOUNCE:
+        found.append(f"it hops {hop:.2f} blocks up at the wall")
+    worst = min(after, key=upright)
+    if upright(worst) < UPRIGHT:
+        found.append(f"it tips over at tick {int(worst[0])}: nose {worst[4]:.0f}, roll {worst[5]:.0f} degrees")
+    before, end = rows[hit - 1], rows[-1]
+    if end[12] < before[12]:
+        found.append(f"it ends on {int(end[12])} of the {int(before[12])} wheels it came on")
+    for column, what in ((4, "nose"), (5, "roll")):
+        if abs(end[column] - before[column]) > LEVEL:
+            found.append(f"it ends with its {what} at {end[column]:.1f} degrees, and came with it at {before[column]:.1f}")
+    return found, (f"its tail meets the wall at tick {int(rows[hit][0])} with {pace * 20:.1f} m/s, {room[hit]:.2f} blocks from it in that row, "
+                   f"comes back at {back * 20:.1f} m/s, least upright {upright(worst):.3f}")
+
+
+def main(lines, options=(), wall=None):
     lines = [line.rstrip("\n") for line in lines]
     results = [json.loads(line[line.index("RESULT {") + 7:]) for line in lines if "RESULT {" in line]
     if not results:
@@ -173,15 +222,24 @@ def main(lines, options=()):
     failed = False
     for result in results:
         same = all(other == result for other in results if other["run"] == result["run"])
-        found, measured = faults(result, path(lines, result["run"]) if same else None)
+        rows = path(lines, result["run"]) if same else None
+        found, measured = tail_faults(result, rows, *wall) if wall else faults(result, rows)
         failed |= bool(found) != ("--expect-fault" in options)
         print(f"{result['run']} {result.get('vehicle', '')}: " + ("; ".join(found) or "no fault found"))
         if measured:
-            print(f"   flight: {measured}")
+            print(f"   {'wall' if wall else 'flight'}: {measured}")
     print("Not judged here: how it feels to fly.")
     return int(failed)
 
 
 if __name__ == "__main__":
-    unknown = set(sys.argv[1:]) - {"--expect-fault"}
-    sys.exit(f"unknown: {', '.join(sorted(unknown))}" if unknown else main(sys.stdin, sys.argv[1:]))
+    told, place = sys.argv[1:], None
+    for word in [word for word in told if word.startswith("--tail-wall=")]:
+        try:
+            face, tail = map(float, word.split("=", 1)[1].split(","))
+        except ValueError:
+            sys.exit(f"{word}: say where the wall stands and how far behind its place the tail ends, as in --tail-wall=980,4.75")
+        place = face, tail
+        told.remove(word)
+    unknown = set(told) - {"--expect-fault"}
+    sys.exit(f"unknown: {', '.join(sorted(unknown))}" if unknown else main(sys.stdin, told, place))

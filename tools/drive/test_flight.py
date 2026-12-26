@@ -50,10 +50,10 @@ def at(first, last=10**9, **columns):
     return change
 
 
-def said(lines, *options):
+def said(lines, *options, wall=None):
     out = io.StringIO()
     with redirect_stdout(out):
-        code = flight.main(lines, options)
+        code = flight.main(lines, options, wall)
     return code, out.getvalue()
 
 
@@ -147,6 +147,31 @@ class FlightTest(unittest.TestCase):
         self.fails("they contradict each other", [lines[300].replace(",0.0,", ",7.0,", 1), *lines])
         result = json.loads(lines[-1][7:])
         self.fails("don't make up the drive", [*lines[:-1], "RESULT " + json.dumps({**result, "1:run-up": {"ticks": 3}})])
+
+    def test_a_tail_stops_at_a_wall(self):
+        def roll(turn=984.8, pace=.2, back=.12, last=0, **columns):
+            """Rolls back until its place is at turn, and comes off the wall again."""
+            rows = [[100 + 2 * i, 0., 161., turn + (20 - i) * 2 * pace, 1., 0., 0., pace, 0., 0., 1, 0, 3, 0.] for i in range(20)]
+            tick = hit = 140
+            for step in range(60):
+                rows.append([tick, 0., 161., turn + step * 2 * back, 1., 0., 0., back, 0., 0., 1, 0, 3, 0.])
+                tick += 2
+            change = at(hit + last, **columns)
+            result = {"run": "new", "vehicle": "craft", judge.TICKS: [100, tick], "0:back-into-the-wall": {"ticks": tick - 100}}
+            return ["ROW new " + ",".join(map(str, change(row))) for row in rows] + ["RESULT " + json.dumps(result)]
+
+        wall = {"wall": (980, 4.75)}
+        self.assertEqual(0, said(roll(), **wall)[0], said(roll(), **wall)[1])
+        for words, lines in (("into the wall", roll(turn=982.5)), ("before the wall", roll(turn=986)), ("only touches", roll(pace=.05, back=.02)),
+                             ("throws it back", roll(back=.3)), ("tips over", roll(roll=80)), ("hops", roll(y=162)),
+                             ("ends on 1 of the 3", roll(last=60, wheels=1)), ("ends with its nose", roll(last=60, nose=12)),
+                             ("into the wall", roll(back=-.2)), ("never rolls into the wall", roll(turn=990, back=-.02)), ("never got to", fly())):
+            code, text = said(lines, **wall)
+            self.assertIn(words, text)
+            self.assertEqual(1, code)
+            self.assertEqual(0, said(lines, "--expect-fault", **wall)[0])
+        some = roll()
+        self.assertIn("no rows between", said(some[:20] + some[30:], **wall)[1])
 
     def test_a_bad_build_has_to_be_caught(self):
         self.assertEqual(said(fly(), "--expect-fault")[0], 1)
