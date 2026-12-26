@@ -29,7 +29,9 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
-          "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
+          "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True),
+          # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
+          "steepfull": (245, (8, 16), False), "steepnear": (245, (8, 16), False)}
 FOOT, RISE, TOP = 1000, int(os.environ.get("RAMP_RISE") or 3), int(os.environ.get("RAMP_TOP") or 20)  # the ramp's first block, its height, the length of its flat top
 
 
@@ -209,6 +211,8 @@ def ramp_script(said):
     crest = FOOT + RISE * len(layers)
 
     def cruise(name, turn, until, limit, top=0.2, go="w"):
+        if STATE["scene"] in ("steepfull", "steepnear") and go == "w":
+            top = 9
         began, down = time.monotonic(), False
         if turn:
             key("keydown", turn)
@@ -507,7 +511,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     jar, extra = RUNS[build]
     STATE["scene"] = scene
     STATE["reload"] = extra if extra and extra.startswith("reload") else ""
-    os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 985 0 1" if scene else "171 160 985 0 1"
+    os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 {994 if scene == 'steepnear' else 985} 0 1" if scene else "171 160 985 0 1"
     name = name.replace("@", "-")
     logs, root, game = work / "logs" / name, base / "server", work / name
     logs.mkdir(parents=True)

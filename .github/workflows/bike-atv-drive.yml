@@ -163,12 +163,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: gmcbrig, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepnear,new-1@steepnear', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepfull,iv-1@steepfull', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepnear,new-1@steepnear', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepfull,iv-1@steepfull', expect: '', judge: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
