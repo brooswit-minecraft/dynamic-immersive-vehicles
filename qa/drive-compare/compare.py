@@ -448,6 +448,13 @@ def drive(name, base, work, vehicle, neoforge, project):
     result["vehicle"] = vehicle
     result["client"] = {k: v for k, v in seen.items() if k.startswith("client")}
     print("CLIENT " + name + " " + json.dumps(result["client"]), flush=True)
+    said = (logs / "server.log").read_text(encoding="utf-8").splitlines()
+    print(f"REBUILT {name} " + str(sum("DIVT B " in line for line in said)))
+    rest = {line.split("DIVP ", 1)[1].split()[1]: line.split("DIVP ", 1)[1] for line in said if "DIVP " in line}
+    for line in rest.values():
+        print(f"REST {name} server {line}")
+    for line in seen.get("clientRest", []):
+        print(f"REST {name} client {line}")
     print("RESULT " + json.dumps(result), flush=True)
     for row in data[max(0, first - 60):end:2]:
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))

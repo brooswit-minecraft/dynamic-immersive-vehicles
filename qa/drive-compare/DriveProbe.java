@@ -164,6 +164,12 @@ final class DriveProbe {
                 }
                 if (age == longest - 40 || age > 300 && new java.io.File(game.gameDirectory, "qa-done").exists()) {
                     seen.put("moved", away);
+                    java.util.List<String> rest = new java.util.ArrayList<>(); // where the client shows every vehicle now that it stands
+                    for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(game.level).getEntitiesOfType(EntityVehicleF_Physics.class)) {
+                        rest.add(found.definition.systemName + String.format(Locale.ROOT, " %.3f %.3f %.3f %.2f %.2f %.2f", found.position.x, found.position.y, found.position.z,
+                                found.orientation.angles.x, found.orientation.angles.y, found.orientation.angles.z));
+                    }
+                    seen.put("clientRest", rest);
                     seen.put("clientTicksRolling", rolling);
                     seen.put("clientReadsStanding", readAsStanding);
                     seen.put("clientReadsDouble", readAsDouble);
