@@ -1302,15 +1302,19 @@ stops at the first slab of a ramp.
 DIV works the slant out for every wheeled ground vehicle from its own shape: how
 far the box reaches past the last axle at each end, how high it sits and how big
 the wheels are. An end that already clears a half-block step, and past the tire
-a slope of one slab per block, stays square. So does a vehicle on tracks or
-skids. A rise never uses more than 60% of the collider's height.
+a slope of one slab per block, stays square. It has to clear them with 0.15
+blocks to spare, because the springs give that much when a wheel runs into the
+slope and the car hasn't tipped up yet. A vehicle on tracks or skids keeps
+square ends as well. A rise never uses more than 85% of the collider's height.
 
 A low, long car also gets its whole underside raised. Between axles that far
 apart, the edge at the top of a ramp would lift it off its wheels and it would
 lie there on its belly. The raise is what that edge needs on the same slope of
 one slab per block, with 0.05 blocks to spare, and never more than a quarter of
 the collider's height. A vehicle whose underside clears the edge already keeps
-it where it was, and so does a trailer with its axles close together.
+it where it was, and so does a trailer with its axles close together. The
+slanted ends still start from the collider's own underside, so that raising a
+small car's middle doesn't cost its nose the height it needs.
 
 A trailer's axles usually sit close together behind its middle. Its nose is what
 it rests on when it is let go, so the nose stays square; its tail, which would
