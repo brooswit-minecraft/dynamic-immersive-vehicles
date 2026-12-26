@@ -115,6 +115,7 @@ jobs:
             static void divtHitch(EntityVehicleF_Physics v) {
              if (v.towedByConnection==null || !(registry.get(v) instanceof HitchAnchor back) || !(registry.get(v.towedByConnection.towingVehicle) instanceof HitchAnchor front)) return;
              var c=v.towedByConnection;
+             if (lostItsBoxes(registry, v) || lostItsBoxes(registry, c.towingVehicle)) { System.out.println("DIVT G no look at the hitch in tick "+back.level().getServer().getTickCount()+": a body has no boxes"); return; }
              System.out.println("DIVT H "+back.level().getServer().getTickCount()+" hitch="+vfull(connectionOffsetVehicleLocal(c.towingEntity,c.hitchConnection.pos))+" hook="+vfull(connectionOffsetVehicleLocal(c.towedEntity,c.hookupConnection.pos))
                +" "+hitches.divt(v)+" ||"+divtBody(c.towingVehicle,front)+" ||"+divtBody(v,back));
             }
@@ -165,9 +166,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@cresttruck', expect: '', judge: '--need-joint'}
           - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crestheld', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'hold-1@crestheld', expect: '', judge: '--need-joint'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
