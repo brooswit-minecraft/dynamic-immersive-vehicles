@@ -46,10 +46,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steep,new-1@steep', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepfull,new-1@steepfull', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steep,new-1@steep', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepfull,new-1@steepfull', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepfoot,new-1@steepfoot', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepfoot,new-1@steepfoot', expect: '', judge: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
