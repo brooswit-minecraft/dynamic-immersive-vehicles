@@ -65,6 +65,36 @@ jobs:
               System.out.println(line);
              }
           '''+a)
+          # Where both coupled bodies and all their solid pieces really are, and what the joint carries.
+          a='  boolean chassisBoundsChanged(EntityVehicleF_Physics v) {'
+          assert s.count(a)==1
+          s=s.replace(a,'''  static String divtBody(EntityVehicleF_Physics v, HitchAnchor b) {
+             var line=new StringBuilder(" "+v.definition.systemName+" at="+vfull(new Vector3d(v.position.x,v.position.y,v.position.z))+" center="+vfull(new Vector3d(b.center())));
+             for (var solid : b.solids()) { solid.updatePose(); var p=solid.getPose(); line.append(" ["+vfull(new Vector3d(p.position()))+" q="+qfull(p.orientation())+" half="+vfull(new Vector3d(solid.getHalfExtents()))+"]"); }
+             return line.toString();
+            }
+            static void divtHitch(EntityVehicleF_Physics v) {
+             if (v.towedByConnection==null || !(registry.get(v) instanceof HitchAnchor back) || !(registry.get(v.towedByConnection.towingVehicle) instanceof HitchAnchor front)) return;
+             var c=v.towedByConnection;
+             System.out.println("DIVT H "+back.level().getServer().getTickCount()+" hitch="+vfull(connectionOffsetVehicleLocal(c.towingEntity,c.hitchConnection.pos))+" hook="+vfull(connectionOffsetVehicleLocal(c.towedEntity,c.hookupConnection.pos))
+               +" "+hitches.divt(v)+" ||"+divtBody(c.towingVehicle,front)+" ||"+divtBody(v,back));
+            }
+          '''+a)
+          a='   if (level.getServer().getTickCount()%5==0) {'
+          assert s.count(a)==1
+          s=s.replace(a,'   if (level.getServer().getTickCount()%10==0) divtHitch(v);\n'+a)
+          open(p,'w').write(s)
+          p='src/main/java/io/github/brooswitminecraft/div/HitchRegistry.java'
+          s=open(p).read()
+          a=' boolean isJointed(K trailer)'
+          assert s.count(a)==1
+          s=s.replace(a,''' String divt(K trailer) {
+            var own=joints.get(trailer); if (own==null) return "no joint";
+            var l=new org.joml.Vector3d(); var t=new org.joml.Vector3d(); own.getJointImpulses(l,t);
+            var f=filters.getOrDefault(trailer,List.of()); int good=0; for (var x : f) if (x.isValid()) good++;
+            return "valid="+own.isValid()+" impulse="+l+" turn="+t+" filters="+good+"/"+f.size();
+           }
+          '''+a)
           open(p,'w').write(s)
           p='src/main/java/io/github/brooswitminecraft/div/HitchLoad.java'
           s=open(p).read()
@@ -86,8 +116,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill,new-2@hill'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill,new-2@hill'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '', half: '', runs: 'new-1@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -135,7 +167,7 @@ jobs:
           for f in $(find build/drive -name '*.log'); do echo "BODIES $f $(grep -c 'DIVT B' "$f")"; grep -hoE 'DIVT B .*' "$f" | head -25; done
       - name: Show the movement stream
         if: always()
-        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT F .*' $r/server.log | head -4000; done
+        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT F .*' $r/server.log | head -4000; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"
