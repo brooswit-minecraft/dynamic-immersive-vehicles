@@ -58,7 +58,7 @@ jobs:
           # Once a trailer was let go: every tick, each body with its mass, inertia, pose, velocity, shape and joint.
           a='   Vector3d velocity=handle.getLinearVelocity(new Vector3d()), angular=handle.getAngularVelocity(new Vector3d());\n   if (!FinitePose'
           assert s.count(a)==1
-          s=s.replace(a,a.replace('   if (!FinitePose','')+'''   if (new java.io.File("qa-uncouple").exists())
+          s=s.replace(a,a.replace('   if (!FinitePose','')+'''   if (new java.io.File("qa-watch").exists())
               System.out.println("DIVT K "+level.getServer().getTickCount()+" "+v.definition.systemName+" body="+System.identityHashCode(this)+" mass="+(float)mass+" inertia="+vfull(inertiaBody)
                +" at="+vfull(new Vector3d(v.position.x,v.position.y,v.position.z))+" q="+qfull(q)+" v="+vfull(velocity)+" w="+vfull(angular)
                +" ends="+endTaperConfigAtBuild+" hook="+endTaperSource.hookZ()+" towed="+(v.towedByConnection!=null)+" parting="+hitches.isParting(v)+" "+hitches.divt(v));
@@ -124,8 +124,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

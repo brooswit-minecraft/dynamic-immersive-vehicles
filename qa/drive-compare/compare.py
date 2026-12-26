@@ -279,6 +279,7 @@ def ramp_script(said):
     if steer == "crest":  # stop with the hitch over the crest, let go, take it again, change the hook, drive on
         cruise("over the crest", None, lambda z: z > crest + 4, 20)
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        (STATE["csv"].parent / "qa-watch").write_text("now", encoding="utf-8")
         press("stand", [], lambda data: False, 3)
         for what, seconds in (("qa-uncouple", 4), ("qa-recouple", 4), ("qa-rehook", 4)):
             (STATE["csv"].parent / what).write_text("now", encoding="utf-8")
@@ -436,7 +437,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
-    for made in ("air-go", "air-phases.txt", "qa-uncouple", "qa-recouple", "qa-rehook"):
+    for made in ("air-go", "air-phases.txt", "qa-watch", "qa-uncouple", "qa-recouple", "qa-rehook"):
         (root / made).unlink(missing_ok=True)
     STATE["game"] = game
     (game / "qa-done").unlink(missing_ok=True)
