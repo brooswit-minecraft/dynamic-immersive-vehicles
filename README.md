@@ -1498,6 +1498,59 @@ doesn't understand, no travel-direction evidence at all), `DirectionalGroundSurf
 returns the exact M508 baseline unchanged - see that class's own doc for the
 full fallback contract.
 
+## Physics groups, for content pack developers
+
+Some of DIV's physics applies only to one kind of vehicle: a bike has to lean into its turns, a
+car must not. DIV sorts vehicles into groups for that, by itself, from where a vehicle's own
+wheels stand and how high its center of mass is. **A pack needs to do nothing**, and there is no
+list a new vehicle has to be on.
+
+| Group | What puts a vehicle in it | What it does |
+|---|---|---|
+| `dynamicimmersivevehicles:single_track` | all wheels on one line | leans into its turns and stands up straight again out of them |
+| `dynamicimmersivevehicles:narrow_track` | more than one track, but narrow for its height, like an ATV, a trike or a tall truck | its own tires no longer tip it over in a turn: the narrower it is and the harder the turn, the more help. It doesn't lean, and it can still be rolled over |
+
+A vehicle in neither, like any ordinary car, is left alone. Both work only with a rider on and
+wheels on the ground, and only on the roll.
+
+Where the geometry says the wrong thing (a bike with twin rear wheels, a tall van that is meant
+to tip), a content pack or a data pack can say so, in any number of files at
+
+`data/<your namespace>/dynamicimmersivevehicles/vehicle_groups/<any name>.json`
+
+```json
+{
+  "format": 1,
+  "vehicles": {
+    "mypack:chopper_twin_rear": { "add": ["dynamicimmersivevehicles:single_track"] },
+    "mypack:tall_van": { "remove": ["dynamicimmersivevehicles:narrow_track"] }
+  }
+}
+```
+
+A vehicle's name is `packID:systemName`, the same as in the settings file. The file is plain data
+in your own jar: it needs no dependency on DIV and no code, and without DIV nothing reads it. A
+server's data packs work the same way, and `/reload` applies a change to vehicles that are already
+standing in the world.
+
+What happens when several files speak about one vehicle never depends on which is found first:
+
+1. The groups its geometry puts it in.
+2. DIV's own list of vehicles that were tested (`data/dynamicimmersivevehicles/...`).
+3. Every other file, all together: yours counts over DIV's list.
+
+Within one step, naming a group twice is the same as naming it once, and a removal wins over an
+addition (the log names the vehicle). A vehicle can be in several groups; no help is ever given
+twice, and in both of the groups above it leans. Groups DIV doesn't know, such as your own or a
+later version's, are ignored. A file with a mistake in it is left out as a whole and named in the
+log; all others still count. As with any data pack, a file at the very same path replaces the one
+below it.
+
+Groups never carry numbers. Numbers are for a server's own settings file, and those win: a vehicle
+with its own `selfRight...` values there gets exactly those, whatever its groups say.
+
+`/div tuning <vehicle>` shows the groups a vehicle is in.
+
 ## Body tilt from IV's animations
 
 While DIV drives a vehicle, its pitch and roll come from the rigid body. IV packs can also tilt a
