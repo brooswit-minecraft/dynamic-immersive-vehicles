@@ -3424,7 +3424,7 @@ public final class PhysicsBridge {
    double grade=hill.grade(bodyForward);
    double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,
      (mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v));
-   double hillBrakeForce=HillForce.brake(groundBrakeForce,
+   double hillBrakeForce=HillForce.brake(HeavyBrakes.force(groundBrakeForce,mass*gravity),
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
    if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));

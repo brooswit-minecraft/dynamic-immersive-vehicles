@@ -597,8 +597,13 @@ A 450 kg quad gets about 2500 N of each. There is no minimum, so a very short
 or tall vehicle can end up with little push of its own; set the two values if
 you want more than it can take without tipping. (`gearRatioAware`, off by
 default, still scales the drive force per gear afterwards.) An ordinary car, truck or bus is far
-under its limit and keeps the full defaults on the flat, and so do trailers, vehicles
+under its limit and keeps at least the full defaults on the flat, and so do trailers, vehicles
 whose wheels are all on one axle, and a plane's or helicopter's thrust.
+
+Above about 2.7 tonnes the brake default grows with the vehicle's own weight, to
+40% of it: 12000 N stop a car well, but not a truck. A trailer has its own
+brakes, by its own weight
+([`HeavyBrakes`](src/main/java/io/github/brooswitminecraft/div/HeavyBrakes.java)).
 
 On a slope a heavy vehicle gets more than the defaults, because 8000 N holds
 only about 3 tonnes on a 1-in-4 ramp: its own weight's pull (and that of a
