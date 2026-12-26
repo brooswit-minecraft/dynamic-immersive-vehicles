@@ -4246,22 +4246,31 @@ public final class PhysicsBridge {
     boxes.add(new TracedBox(piece.piece().label().equals("front") ? "taperFront" : "taperRear", piece.box()));
    for (var traced : boxes) {
     var traceBox=contactTraceBox(traced.box());
+    if (traceBox==null) {
+     LOGGER.info("[DIV debugChassisContact] "+ChassisContactTrace.unknownPoseLine(String.valueOf(v.uniqueUUID),key,tick,traced.label(),throttle,localVelocity,wheelStates));
+     continue;
+    }
     var terrain=scanResidentTerrain(traceBox);
     var contacts=ChassisContactTrace.contacts(traceBox,terrain.blocks());
     LOGGER.info("[DIV debugChassisContact] "+ChassisContactTrace.line(String.valueOf(v.uniqueUUID),key,tick,traced.label(),throttle,localVelocity,contacts,wheelStates,terrain.unloadedChunks()));
    }
    if (contactTraceWindow.finished()) LOGGER.info("[DIV debugChassisContact] chassisContactTraceEnd entity="+v.uniqueUUID+" key="+key+" ticks="+(tick+1));
   }
-  /** The box's live Sable pose as a plain oriented box (center, world axes of local x/y/z, half extents). */
-  private static ChassisContactTrace.Box contactTraceBox(BoxPhysicsObject b) {
+  /**
+   * Where Sable has this box right now, or {@code null} when it can't say. {@code getPose()} by itself
+   * is a copy that only {@code updatePose()} brings up to date, and {@link #step} does that for the
+   * reference box alone: the upper half and the tapered ends would still read as where they were built.
+   */
+  private static Pose3d livePose(BoxPhysicsObject b) {
+   if (!b.isActive()) return null;
+   b.updatePose();
    var pose=b.getPose();
-   Vector3d c=pose.transformPosition(new Vector3d(), new Vector3d());
-   Vector3d ax=pose.transformPosition(new Vector3d(1,0,0), new Vector3d()).sub(c).normalize();
-   Vector3d ay=pose.transformPosition(new Vector3d(0,1,0), new Vector3d()).sub(c).normalize();
-   Vector3d az=pose.transformPosition(new Vector3d(0,0,1), new Vector3d()).sub(c).normalize();
-   Vector3d half=new Vector3d(b.getHalfExtents());
-   return new ChassisContactTrace.Box(new double[]{c.x,c.y,c.z},
-     new double[][]{{ax.x,ax.y,ax.z},{ay.x,ay.y,ay.z},{az.x,az.y,az.z}}, new double[]{half.x,half.y,half.z});
+   return pose.position().isFinite() && pose.orientation().isFinite() ? new Pose3d(pose) : null;
+  }
+  /** The box's live Sable pose as a plain oriented box, {@code null} when it isn't known. */
+  private static ChassisContactTrace.Box contactTraceBox(BoxPhysicsObject b) {
+   var pose=livePose(b);
+   return pose==null ? null : ChassisContactTrace.Box.at(pose.position(), pose.orientation(), new Vector3d(b.getHalfExtents()));
   }
   /**
    * Collision boxes of blocks near the box, read from resident chunks only. A chunk column is
@@ -4333,7 +4342,13 @@ public final class PhysicsBridge {
    for (var entry : entries) {
     String label = entry.label();
     BoxPhysicsObject thisBox = entry.box();
-    var pose = thisBox.getPose();
+    var pose = livePose(thisBox);
+    if (pose == null) { // where this box is isn't known: say so rather than measure at an old place
+     if (!first) { boxesFull.append("; "); boxesDiscrete.append("; "); }
+     boxesFull.append(label).append("=poseUnknown"); boxesDiscrete.append(label).append("=poseUnknown");
+     first = false;
+     continue;
+    }
     Vector3d half = new Vector3d(thisBox.getHalfExtents());
     StringBuilder cornersFull = new StringBuilder("["), cornersDiscrete = new StringBuilder("[");
     for (int i = 0; i < 4; i++) {

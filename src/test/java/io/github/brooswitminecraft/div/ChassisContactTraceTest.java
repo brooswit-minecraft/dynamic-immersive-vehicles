@@ -7,6 +7,8 @@ import io.github.brooswitminecraft.div.ChassisContactTrace.Contact;
 import io.github.brooswitminecraft.div.ChassisContactTrace.Face;
 import io.github.brooswitminecraft.div.ChassisContactTrace.Verdict;
 import io.github.brooswitminecraft.div.ChassisContactTrace.WheelState;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -343,5 +345,64 @@ class ChassisContactTraceTest {
   List<WheelState> out = new ArrayList<>();
   for (double[] a : anchors) out.add(new WheelState(a[0], 0, a[1], 0.33, true, 0.15, 4000, 0, 139, 0));
   return out;
+ }
+
+ // --- a chassis of several boxes that moves ------------------------------------------------
+
+ private static final double LOWER_HALF_HEIGHT = HALF[1] / 2;
+ /** Every box of a two-body chassis with tapered ends whose lower half is at {@code center}, pitched by {@code pitch}. */
+ private static Map<String, Box> chassisAt(Vector3d center, double pitch) {
+  var plan = ChassisEndTaper.plan(new Vector3d(HALF[0], LOWER_HALF_HEIGHT, HALF[2]), 823.5, new ChassisEndTaper.Config(1.03, .64, .64));
+  var q = new Quaterniond().rotateX(-pitch);
+  var boxes = new java.util.LinkedHashMap<String, Box>();
+  boxes.put("lower", Box.at(center, q, plan.centralHalfExtents()));
+  boxes.put("upper", Box.at(q.transform(new Vector3d(0, 2 * LOWER_HALF_HEIGHT, 0)).add(center), q, new Vector3d(HALF[0], LOWER_HALF_HEIGHT, HALF[2])));
+  for (var piece : plan.pieces()) boxes.put(piece.label(), Box.at(ChassisEndTaper.pieceWorldPosition(center, q, piece), ChassisEndTaper.pieceWorldOrientation(q, piece), piece.halfExtents()));
+  return boxes;
+ }
+ /** Front end of a box: the largest world Z any of its corners has. */
+ private static double foremost(Box b) {
+  double z = b.center()[2];
+  for (int k = 0; k < 3; k++) z += b.half()[k] * Math.abs(b.axes()[k][2]);
+  return z;
+ }
+
+ @Test
+ void eachBoxOfAMovingChassisIsMeasuredWhereItIsNow() {
+  // A wall of blocks 1.5 high, its face at z=20, met by a car whose underside is .17 off the ground.
+  var wall = List.of(new BlockBox(-3, GROUND_Y, 20, 3, GROUND_Y + 1.5, 21, 0, 140, 20));
+  double y = GROUND_Y + .17 + LOWER_HALF_HEIGHT;
+  var built = chassisAt(new Vector3d(0, y, 10), 0);
+  boolean upperTouched = false;
+  for (double z = 10; z < 17.4; z += .2) {
+   var now = chassisAt(new Vector3d(0, y, z), 0);
+   for (var box : now.entrySet()) {
+    boolean reaches = foremost(box.getValue()) >= 20 - ChassisContactTrace.CONTACT_GAP;
+    var contacts = ChassisContactTrace.contacts(box.getValue(), wall);
+    assertEquals(reaches, !contacts.isEmpty(), box.getKey() + " with the car at " + z);
+    if (reaches && box.getKey().equals("upper")) { upperTouched = true; assertTrue(contacts.get(0).horizontal()); assertEquals(Face.PLUS_Z, contacts.get(0).face()); }
+   }
+  }
+  assertTrue(upperTouched, "the upper half's front face is what meets a wall first");
+  assertTrue(ChassisContactTrace.contacts(built.get("upper"), wall).isEmpty(), "at the place it was built it touches nothing, which is what an old pose reports");
+ }
+
+ @Test
+ void aPitchedChassisKeepsItsBoxesTogether() {
+  var flat = chassisAt(new Vector3d(), 0);
+  var nosedUp = chassisAt(new Vector3d(), Math.toRadians(20));
+  assertTrue(nosedUp.get("front").center()[1] > flat.get("front").center()[1] + .5, "the nose comes up");
+  assertTrue(nosedUp.get("rear").center()[1] < flat.get("rear").center()[1] - .5);
+  for (String label : flat.keySet()) {
+   double[] a = flat.get(label).center(), b = nosedUp.get(label).center();
+   assertEquals(Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), Math.sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]), 1e-9, label);
+  }
+ }
+
+ @Test
+ void aBoxWhosePlaceCannotBeReadIsNeverReportedClear() {
+  String line = ChassisContactTrace.unknownPoseLine(UUID, KEY, 3, "upper", 1, new double[]{0, 0, 5}, List.of());
+  assertTrue(line.contains("box=upper verdict=POSE_UNKNOWN terrain=unread"), line);
+  assertFalse(line.contains("NONE"), line);
  }
 }
