@@ -3650,6 +3650,22 @@ public final class PhysicsBridge {
   }
   /** Where each wheel is along the vehicle, from its center of mass. */
   private double[] wheelsAlong(Vector3d[] places) { return java.util.Arrays.stream(places).mapToDouble(place -> place.z-center.z).toArray(); }
+  private String loggedAxleLevel;
+  /** {@link AxleLevel} for the wheels this body stands on right now. */
+  private double[] leveled(List<PartGroundDevice> wheels, Vector3d[] places, double[] x, double[] z, double[] shares, double[] springMultipliers, double gravity, double comShift, int[] hitWheel, double[] compression, double[] normal) {
+   double[] height=new double[z.length];
+   for (int i=0;i<height.length;i++) height[i]=center.y-comShift-(places[i].y-wheels.get(i).getHeight()/2);
+   double stiffness=AxleLevel.stiffness(x,z,shares,springMultipliers,height,tuning.suspensionTravel);
+   if (DEBUG_GROUND_CONTACT) {
+    String line=String.format(java.util.Locale.ROOT,"%.2f",stiffness);
+    if (!line.equals(loggedAxleLevel)) LOGGER.info("[DIV debugGroundContact] axleLevel stiffness="+line);
+    loggedAxleLevel=line;
+   }
+   if (!(stiffness>0)) return normal;
+   double[] rate=new double[z.length];
+   for (int i=0;i<rate.length;i++) rate[i]=suspensionSpringForShare(mass,shares[i],tuning.suspensionTravel,gravity,springMultipliers[i]);
+   return AxleLevel.level(z,hitWheel,compression,normal,rate,stiffness);
+  }
   /** {@link RollStability#support} for the wheels this body stands on right now. {@code comShift}
    * is what the two-body chassis adds to a height above {@link #center} to measure it from the
    * assembly's real center of mass (0 for a single body). */
@@ -4224,6 +4240,8 @@ public final class PhysicsBridge {
     for (int i=0;i<hits.size();i++) {
      hitWheelIndex[i]=hits.get(i).wheelIndex(); hitCompression[i]=hits.get(i).compression(); hitNormal[i]=hits.get(i).normal();
     }
+    // A plane has to lift its nose off its gear; everything else that is short and tall stands level.
+    if (!Classification.isFlightVehicle(v.definition)) hitNormal=leveled(wheels,wheelPlaces,loadShareX,loadShareZ,loadShares,axleSpringMultipliers,gravity,inverse.transform(new Vector3d(predictorLeverArmCorrection)).y,hitWheelIndex,hitCompression,hitNormal);
     int[] pairPartner=null;
     double[] wheelRate=null;
     if (antiRollStiffness > 0) {
