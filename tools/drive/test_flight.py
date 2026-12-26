@@ -94,6 +94,16 @@ class FlightTest(unittest.TestCase):
         self.fails("'4:level' is over before it can show anything: 38 ticks", fly(level(0, ticks=40)))
         self.assertIn("no fault found", said(fly(level(.01, down=-.075)))[1])
 
+    def test_a_plane_flies_on_while_level(self):
+        words = "it doesn't fly on in 'level'"
+        still = [part if part[0] not in ("climb", "level", "descend") else (*part[:3], 0, part[4]) for part in PLANE]
+        self.fails(words, fly(still))
+        self.fails(words, fly((*PLANE[:4], ("level", 100, 0, 0, 2), *PLANE[5:])))  # it stops only at the end of the phase
+        straight_up = [(*part[:3], 0, part[4]) for part in PLANE]
+        self.fails(words, fly(straight_up))
+        slower = fly((*PLANE[:4], ("level", 100, 0, .6, 2), *PLANE[5:]))
+        self.assertEqual(said(slower)[0], 0, said(slower)[1])
+
     def test_a_hover_stays_in_its_place(self):
         self.fails("it doesn't stay in its place in '3:hover'", fly((*ROTOR[:3], ("hover", 100, 0, .3, 1), ("let-down", 100, -.065, .3, 1), *ROTOR[5:])))
         self.fails("it doesn't stay in its place in '3:hover'", fly(ROTOR, change=at(340, 440, x=lambda x, t: .02 * t)))

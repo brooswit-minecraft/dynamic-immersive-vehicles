@@ -26,6 +26,7 @@ STILL = .1        # blocks it may move in them
 DWELL = 60        # ticks at the end of "level" and "hover" in which it has to hold what the phase is named for: 3 seconds
 KEEPS = 1         # block by which its height may differ in them: level flight that climbs or sinks at .4 m/s fails
 HOVERS = 1        # block by which it may move over the ground in them while it hovers
+FLIES = .5        # share of its own pace as it left the ground that a plane has to keep in them: at half of it wings carry a quarter
 SLIDES = .1       # blocks a tick, 2 m/s, over the ground as a helicopter sets down
 RISES = 1         # block it has to climb or come down in a phase that says so
 LEVEL = 5         # degrees by which it may stand differently at the end than before it left
@@ -123,6 +124,15 @@ def faults(result, rows):
     change, tick = max((dist(a, b) / (after[0] - row[0]), int(row[0])) for a, b, row, after in zip(steps, steps[1:], rows[1:], rows[2:]))
     if change > THROWN:
         found.append(f"its movement changes by {change:.2f} blocks a tick at once at tick {tick}")
+
+    level = next((span for span in spans if called(span[0]) == "level"), None)
+    if plan == PLANE and level:
+        paces = [(row[0], hypot(*step[::2])) for row, step in zip(rows[1:], steps)]  # the pace it came to each row with
+        left = next(pace for tick, pace in paces if tick >= off)
+        held = [pace for tick, pace in paces if max(level[1], level[2] - DWELL) < tick <= level[2]]
+        # a craft that rises straight up has no such pace: it still has to go farther than one that hovers may
+        if held and min(held) < max(FLIES * left, HOVERS / DWELL):
+            found.append(f"it doesn't fly on in 'level': down to {min(held) * 20:.1f} m/s, and it left the ground at {left * 20:.1f}")
 
     down = [i for i, row in enumerate(rows) if row[0] > landed]
     if not down:
