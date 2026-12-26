@@ -913,7 +913,10 @@ public final class PhysicsBridge {
   // reconcileOrRollBack/rollBackOnHitchFailure and HitchRegistry.isCoherentlyJointedTo for why
   // that, not alreadyActive or mere joint-map membership, is the fact that actually matters.
   EntityVehicleF_Physics desired = towingVehicleActive ? towedByConnection.towingVehicle : null;
-  return reconcileOrRollBack(registry, hitches, v, hitches.isCoherentlyJointedTo(v, desired), () -> reconcileHitch(v, towedByConnection), VehicleBody::remove);
+  return reconcileOrRollBack(registry, hitches, v, hitches.isCoherentlyJointedTo(v, desired, coupling(towedByConnection)), () -> reconcileHitch(v, towedByConnection), VehicleBody::remove);
+ }
+ private static HitchRegistry.Coupling coupling(TowingConnection c) {
+  return c == null ? null : new HitchRegistry.Coupling(c.towingEntity, c.hitchConnection, c.towedEntity, c.hookupConnection);
  }
  /** Whether the given towing vehicle's own active VehicleBody exposes {@link HitchAnchor} - a
   * ground/flight/rotor {@code Body} or (MINECRAFT-545) a float-only {@link BuoyantBody} - rather
@@ -1079,7 +1082,7 @@ public final class PhysicsBridge {
   try {
    // MINECRAFT-545: either side can now be a ground/flight/rotor Body or a float-only
    // BuoyantBody - createHitch only needs each side's HitchAnchor surface.
-   hitches.reconcile(v, desired, () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
+   hitches.reconcile(v, desired, coupling(connection), () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
      (towing, filters) -> addHitchContactFilters((HitchAnchor)registry.get(towing), (HitchAnchor)registry.get(v), filters), PhysicsBridge::solidsTouch);
    return true;
   } catch (RuntimeException transientFailure) {

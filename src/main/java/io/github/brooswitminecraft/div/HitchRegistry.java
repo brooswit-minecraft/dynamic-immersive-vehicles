@@ -24,6 +24,17 @@ import java.util.function.Supplier;
 final class HitchRegistry<K> {
  private final Map<K, PhysicsConstraintHandle> joints = new IdentityHashMap<>();
  private final Map<K, K> partners = new IdentityHashMap<>();
+ /** Which hitch and which hook each trailer's joint was made for. A joint keeps the anchor points it
+  * was made with, so the same two vehicles coupled by another hitch or hook need a new one. */
+ private final Map<K, Object> couplings = new IdentityHashMap<>();
+ /** The two connection points of one coupling, by identity: which entity each is on, the vehicle
+  * itself or one of its parts, and which of its connections it is. */
+ record Coupling(Object towingEntity, Object hitch, Object towedEntity, Object hook) {
+  @Override public boolean equals(Object other) {
+   return other instanceof Coupling c && towingEntity == c.towingEntity && hitch == c.hitch && towedEntity == c.towedEntity && hook == c.hook;
+  }
+  @Override public int hashCode() { return System.identityHashCode(hitch) * 31 + System.identityHashCode(hook); }
+ }
  /** Each trailer's contact filters: joints that hold nothing and only switch off contacts between
   * two solid pieces of the coupled vehicles. They live and die with the trailer's own joint. */
  private final Map<K, List<PhysicsConstraintHandle>> filters = new IdentityHashMap<>();
@@ -56,6 +67,10 @@ final class HitchRegistry<K> {
  boolean isCoherentlyJointedTo(K trailer, K desired) {
   PhysicsConstraintHandle existing = joints.get(trailer);
   return existing != null && intact(trailer, existing) && Objects.equals(partners.get(trailer), desired);
+ }
+ /** The same, and the joint was made for exactly this {@code coupling}. */
+ boolean isCoherentlyJointedTo(K trailer, K desired, Object coupling) {
+  return isCoherentlyJointedTo(trailer, desired) && Objects.equals(couplings.get(trailer), coupling);
  }
  /** Without one of its filters a pair pushes itself apart again, however good its joint is. */
  private boolean intact(K trailer, PhysicsConstraintHandle joint) {
@@ -99,15 +114,22 @@ final class HitchRegistry<K> {
   * first call that finds the two apart removes them. {@code createFilters} is told which towing
   * vehicle the filters are for, because those of an uncoupled one may have to be made again. */
  void reconcile(K trailer, K desired, Supplier<PhysicsConstraintHandle> create, BiConsumer<K, List<PhysicsConstraintHandle>> createFilters, BiPredicate<K, K> touching) {
+  reconcile(trailer, desired, null, create, createFilters, touching);
+ }
+ /** The same for a pair that can be coupled in more than one way. When {@code coupling} is another
+  * one than the joint was made for, the trailer lets go and is coupled anew, all in this call, also
+  * when it stays with the same towing vehicle. */
+ void reconcile(K trailer, K desired, Object coupling, Supplier<PhysicsConstraintHandle> create, BiConsumer<K, List<PhysicsConstraintHandle>> createFilters, BiPredicate<K, K> touching) {
   retryLeftovers();
   RuntimeException partingFailure = endPartings(trailer, parting -> !touching.test(trailer, parting.towing()));
   if (partingFailure != null) throw partingFailure;
   for (Parting<K> parting : partings.getOrDefault(trailer, List.of()))
    if (parting.filters().isEmpty() && !Objects.equals(parting.towing(), desired)) parting.filters().addAll(makeFilters(trailer, parting.towing(), createFilters));
   PhysicsConstraintHandle existing = joints.get(trailer);
-  if (Objects.equals(desired, partners.get(trailer)) && (existing == null || intact(trailer, existing))) return;
   K old = partners.get(trailer);
-  if (existing != null && old != null && !Objects.equals(desired, old) && filters.containsKey(trailer) && touching.test(trailer, old))
+  boolean recoupled = !Objects.equals(desired, old) || existing != null && !Objects.equals(coupling, couplings.get(trailer));
+  if (!recoupled && (existing == null || intact(trailer, existing))) return;
+  if (existing != null && old != null && recoupled && filters.containsKey(trailer) && touching.test(trailer, old))
    partings.computeIfAbsent(trailer, k -> new ArrayList<>()).add(new Parting<>(old, filters.remove(trailer)));
   // Only this trailer's own hitch: whatever it tows itself stays coupled to it.
   RuntimeException[] failure = new RuntimeException[1];
@@ -127,6 +149,7 @@ final class HitchRegistry<K> {
   filters.put(trailer, made);
   joints.put(trailer, created);
   partners.put(trailer, desired);
+  couplings.put(trailer, coupling);
   // Coupled again before they were apart: the new filters take over from the old ones.
   RuntimeException again = endPartings(trailer, parting -> Objects.equals(parting.towing(), desired));
   if (again != null) throw again;
@@ -234,6 +257,7 @@ final class HitchRegistry<K> {
   List<PhysicsConstraintHandle> contacts = filters.remove(trailer);
   if (contacts != null) for (PhysicsConstraintHandle filter : contacts) if (mayBeValid(filter)) own.add(filter);
   PhysicsConstraintHandle joint = joints.remove(trailer);
+  couplings.remove(trailer);
   if (joint != null) own.add(joint);
   for (PhysicsConstraintHandle handle : own) {
    RuntimeException failure = remove(trailer, handle);
