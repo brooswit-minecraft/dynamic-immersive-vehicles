@@ -2,6 +2,14 @@ package io.github.brooswitminecraft.div;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import minecrafttransportsimulator.baseclasses.Point3D;
+import minecrafttransportsimulator.jsondefs.JSONAnimationDefinition;
+import minecrafttransportsimulator.jsondefs.JSONCollisionBox;
+import minecrafttransportsimulator.jsondefs.JSONCollisionGroup;
+import minecrafttransportsimulator.jsondefs.JSONVehicle;
 import org.joml.Matrix3d;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
@@ -45,5 +53,82 @@ class BodyRangeTest {
  @Test void aHullWithoutASizeIsLeftToTheBodysOwnCheck() {
   assertTrue(BodyRange.whole(new Vector3d(Double.POSITIVE_INFINITY), new Vector3d(Double.NEGATIVE_INFINITY),
     new Matrix3d(), new Vector3d(), (x, z) -> false));
+ }
+
+ private static final Vector3d[] VISIBLE = {new Vector3d(-1, 0, -1), new Vector3d(1, 1, 1)};
+
+ private static boolean keeps(Vector3d[] box, double x) {
+  return BodyRange.keeps(() -> box, new Matrix3d(), new Vector3d(x, 64, 8), WEST);
+ }
+
+ /** Tayne's case: a hidden group reaches 8 blocks out. A ground body leaves it out, a floating one doesn't. */
+ @Test void eachKindOfBodyIsJudgedByTheBoxItGets() {
+  assertTrue(keeps(VISIBLE, 10), "a ground body ends at 11, and 13 is still simulated");
+  assertFalse(keeps(BuoyantBody.hullBounds(boatWithAHiddenGroup()), 10), "a floating one ends at 18, in the next chunk");
+  assertTrue(keeps(BuoyantBody.hullBounds(boatWithAHiddenGroup()), 5.9), "and here at 13.9");
+ }
+
+ @Test void aFloatingHullCountsEveryGroupThePackNames() {
+  var box = BuoyantBody.hullBounds(boatWithAHiddenGroup());
+  assertEquals(new Vector3d(-1, 0, -1), box[0]);
+  assertEquals(new Vector3d(8, 1, 1), box[1]);
+ }
+
+ private static JSONVehicle boatWithAHiddenGroup() {
+  var boat = new JSONVehicle();
+  boat.collisionGroups = new ArrayList<>(List.of(group(0, null), group(7, "cover_open")));
+  return boat;
+ }
+
+ private static JSONCollisionGroup group(double x, String shownBy) {
+  var box = new JSONCollisionBox();
+  box.pos = new Point3D(x, .5, 0);
+  box.width = 2;
+  box.height = 1;
+  var group = new JSONCollisionGroup();
+  group.collisions = new ArrayList<>(List.of(box));
+  if (shownBy != null) {
+   var shown = new JSONAnimationDefinition();
+   shown.animationType = JSONAnimationDefinition.AnimationComponentType.VISIBILITY;
+   shown.variable = shownBy;
+   group.animations = new ArrayList<>(List.of(shown));
+  }
+  return group;
+ }
+
+ @Test void theBoxIsOnlyAskedForWhereTheVehiclesOwnChunkIsSimulated() {
+  assertFalse(BodyRange.keeps(() -> fail("not needed"), new Matrix3d(), new Vector3d(17, 64, 8), WEST));
+ }
+
+ @Test void aBoxThatCantBeWorkedOutIsLeftToTheBodysOwnCheck() {
+  assertTrue(BodyRange.keeps(() -> { throw new IllegalStateException("every group is hidden"); }, new Matrix3d(), new Vector3d(4, 64, 8), WEST));
+ }
+
+ /** The last player leaves, a body goes with the ground under it, and the player comes back. */
+ @Test void aVehicleGetsNoNewBodyUntilSomebodyIsBack() {
+  boolean[] near = {true};
+  int built = 0;
+  boolean body = false;
+  for (int tick = 0; tick < 300; tick++) {
+   near[0] = tick < 100 || tick >= 200;
+   if (!near[0]) body = false; // Sable takes it
+   boolean had = body;
+   if (!BodyRange.waits("plane", v -> null, v -> had || near[0]) && !body) { body = true; built++; }
+   assertEquals(near[0], body, "tick " + tick);
+  }
+  assertEquals(2, built, "one at the start and one for the return");
+ }
+
+ @Test void aPairWaitsTogether() {
+  Map<String, String> towedBy = Map.of("trailer", "truck", "last", "trailer");
+  assertTrue(BodyRange.waits("trailer", towedBy::get, v -> !v.equals("truck")), "it has its own body, but nothing holds it");
+  assertTrue(BodyRange.waits("last", towedBy::get, v -> !v.equals("truck")), "nor the one behind it");
+  assertFalse(BodyRange.waits("truck", towedBy::get, v -> !v.equals("trailer")), "a truck doesn't wait for its trailer");
+  assertTrue(BodyRange.waits("trailer", towedBy::get, v -> !v.equals("trailer")));
+  assertFalse(BodyRange.waits("last", towedBy::get, v -> true));
+ }
+
+ @Test void twoThatNameEachOtherDontHoldTheGameUp() {
+  assertFalse(BodyRange.waits("a", v -> v.equals("a") ? "b" : "a", v -> true));
  }
 }

@@ -1,5 +1,8 @@
 package io.github.brooswitminecraft.div;
 
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.joml.Matrix3dc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -19,12 +22,41 @@ final class BodyRange {
   */
  static final double ROOM = 2;
 
+ /** How many vehicles of a train are looked at, so that two that name each other can't hold the game up. */
+ private static final int LONGEST_TRAIN = 16;
+
  interface Chunks { boolean simulated(int x, int z); }
 
  private BodyRange() {}
 
  /** The chunk the vehicle's own position is in: a cheap first look, enough for nearly every vehicle that waits. */
  static boolean middle(double x, double z, Chunks chunks) { return chunks.simulated(chunk(x), chunk(z)); }
+
+ /**
+  * Whether Sable would keep a body with this box.
+  *
+  * @param box the lowest and highest corner of the box the body would get. Only asked for where the
+  *            vehicle's own chunk is simulated.
+  */
+ static boolean keeps(Supplier<? extends Vector3dc[]> box, Matrix3dc turn, Vector3dc position, Chunks chunks) {
+  if (!middle(position.x(), position.z(), chunks)) return false;
+  Vector3dc[] bounds;
+  try { bounds = box.get(); } catch (RuntimeException broken) { return true; } // the body's own constructor judges that
+  return whole(bounds[0], bounds[1], turn, position, chunks);
+ }
+
+ /**
+  * Whether a vehicle has to wait for a player: it stands where it can't have a body, or a vehicle ahead
+  * of it in the same train does. A pair waits together, or the one behind would be left standing loose.
+  *
+  * @param towing the vehicle that tows this one, or null
+  * @param stands whether a vehicle has a body now, or would keep one
+  */
+ static <V> boolean waits(V vehicle, UnaryOperator<V> towing, Predicate<V> stands) {
+  V at = vehicle;
+  for (int i = 0; at != null && i < LONGEST_TRAIN; i++, at = towing.apply(at)) if (!stands.test(at)) return true;
+  return false;
+ }
 
  /**
   * Whether every chunk under the hull is simulated, and those within {@link #ROOM} of it.
