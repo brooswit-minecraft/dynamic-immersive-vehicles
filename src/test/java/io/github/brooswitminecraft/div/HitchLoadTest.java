@@ -33,7 +33,7 @@ class HitchLoadTest {
     double normal = (i < 2 ? front : rear) / 2;
     Vector3d at = road.transform(new Vector3d(i % 2 == 0 ? .8 : -.8, -1.1, i < 2 ? frontZ : rearZ));
     contacts[i] = new MultiContactFrictionSolver.FrictionContact(at, forward, right, normal, 1, 1, 1, 1, 1, 1);
-    stands.add(new HitchLoad.Wheel(at, normal));
+    stands.add(new HitchLoad.Wheel(at, normal, out));
    }
    // The very code the game runs, so that a hitch that doesn't hear of the wheels' load shows here.
    load.support(working, turning, stands, counted ? List.of(road.transform(new Vector3d(0, -.4, hitchZ))) : List.of(), out, weight, DT, MASS, inertia, q, inverse);
