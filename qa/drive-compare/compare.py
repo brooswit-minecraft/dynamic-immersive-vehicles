@@ -28,7 +28,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-bare": ("new", "bare"),
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
-SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
+SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
 FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
 
@@ -274,7 +274,7 @@ def ramp_script(said):
                 key("keyup", each)
         said.append(f"{name} {time.monotonic() - began:.1f}s{' STOPPED AT THE EDGE' if edge else ''}")
         STATE["marks"].append((name, int(rows()[-1]["tick"])))
-    def back_straight(name, until, limit, top=.1):
+    def back_straight(name, until, limit, top=.1, most=9):
         """Backs up as a driver would: steers the truck after the trailer before the angle grows."""
         began, held = time.monotonic(), set()
         turn = lambda a, b: (b - a + 180) % 360 - 180
@@ -290,6 +290,8 @@ def ramp_script(said):
                 want = {"d"} if miss > 1.5 else {"a"} if miss < -1.5 else set()
                 if speed(data, len(data) - 1) < top:
                     want.add("s")
+                elif speed(data, len(data) - 1) > most:  # down a slope: brakes, which is the other key in reverse
+                    want.add("w")
                 for each in held - want:
                     key("keyup", each)
                 for each in want - held:
@@ -365,14 +367,17 @@ def ramp_script(said):
         time.sleep(1.5)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
-    if steer == "hill":  # stop on the slope, stand there, start again, then back down it
+    if steer in ("hill", "hillcare"):  # stop on the slope, stand there, start again, then back down it
         cruise("up to the middle", None, lambda z: z > FOOT + 7, 12)
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         press("stand", [], lambda data: False, 6)  # with no key Immersive Vehicles brakes a standing vehicle by itself
         cruise("start again", None, lambda z: z > crest + 9, 15)
         press("brake on top", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         begun = time.monotonic()  # one phase: the first second of gas only gets it into reverse
-        cruise("back down", None, lambda z: z < FOOT + 5, 20, top=lambda: 9 if time.monotonic() - begun < 1 else .15, go="s")
+        if steer == "hillcare":  # a short trailer needs a driver who steers after it, as on level ground
+            back_straight("back down", lambda z: z < FOOT + 5, 45, top=.08, most=.12)
+        else:
+            cruise("back down", None, lambda z: z < FOOT + 5, 20, top=lambda: 9 if time.monotonic() - begun < 1 else .15, go="s")
         press("brake backing down", ["w"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         time.sleep(1.5)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))

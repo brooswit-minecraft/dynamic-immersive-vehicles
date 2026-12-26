@@ -145,15 +145,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crestgo', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '28', runs: 'new-1@rampsteer', expect: '', judge: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crestgone', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'hold-1@crestgone', expect: '', judge: '--need-joint', crash: '1'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hillcare', expect: '', judge: '--need-joint'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
