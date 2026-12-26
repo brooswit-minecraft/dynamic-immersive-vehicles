@@ -3,6 +3,8 @@ import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
+import java.util.List;
+
 /**
  * The part of a coupled body's weight that rests on its hitch, in newtons along the way the ground
  * pushes: a trailer's hitch holds its nose up (positive), and its truck carries that on top of its
@@ -30,6 +32,28 @@ final class HitchLoad {
   // Off the ground nothing is measured: a pair in the air doesn't rest on its hitch.
   if (carried > 0 && Double.isFinite(weight - carried)) load += (weight - carried - load) * FOLLOW;
   return load;
+ }
+
+ /** A wheel on the ground: where it touches, seen from the middle of the mass, and what it carries. */
+ record Wheel(Vector3dc point, double normal) {}
+
+ /**
+  * Adds a tick of everything that holds a body up: its wheels, and its hitch for what they don't
+  * carry. Both in one place, so that the hitch always hears of the wheels' load.
+  * @param hitches where it is coupled, seen from the middle of the mass
+  * @param push the way the ground pushes
+  * @param weight what the body presses on the road with, alone and at rest
+  */
+ void support(Vector3d velocity, Vector3d angular, List<Wheel> wheels, List<? extends Vector3dc> hitches, Vector3dc push, double weight,
+   double dt, double mass, Vector3dc inertiaBody, Quaterniondc orientation, Quaterniondc inverseOrientation) {
+  double carried = 0;
+  for (Wheel wheel : wheels) {
+   carried += wheel.normal();
+   push(velocity, angular, new Vector3d(push).mul(wheel.normal() * dt), wheel.point(), mass, inertiaBody, orientation, inverseOrientation);
+  }
+  double held = follow(weight, carried, !hitches.isEmpty());
+  for (Vector3dc hitch : hitches)
+   push(velocity, angular, new Vector3d(push).mul(held * dt / hitches.size()), hitch, mass, inertiaBody, orientation, inverseOrientation);
  }
 
  /** Adds what {@code impulse} at {@code point}, seen from the middle of the mass, does to a body's motion. */
