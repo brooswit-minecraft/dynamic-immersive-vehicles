@@ -10,150 +10,31 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # JUDGE_REF: main, whose tools/drive/judge.py judges every drive as it stands.
-  # NEW_REF: the 19 open pull requests with the higher belly, the stronger slope drive and safe angles
-  NEW_REF: e3a827e208e69f7479addb37d9b21ee353bc61a5
-  JUDGE_REF: ff4f17d62afd16e9142b01411e96eb197fa2244a
+  # JUDGE_REF: #100, whose tools/drive/judge.py judges every drive as it stands.
+  JUDGE_REF: 2a82a5bbdb3185ebbbbd452d7b1923fb6928d266
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - {name: parent, ref: 2610728b1fe7004f286ed2f4f96c11af8ff55874}
+          - {name: child, ref: 44affceca4d7356a586225e2ebc781e8812826da}
     steps:
       - uses: actions/checkout@v4
-        with: {ref: '${{ env.NEW_REF }}', persist-credentials: false}
-      - run: git rev-parse HEAD
+        with: {path: own, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.ref }}', path: src, persist-credentials: false}
+      - run: cd src && git rev-parse HEAD
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.8'}
-      # Only for this drive: the contact trace starts by itself, as a trailer never has any throttle of its own.
-      - run: sed -i 's/contactTraceWindow.next(v.throttleVar.currentValue>0)/contactTraceWindow.next(v.throttleVar.currentValue>0||v.towedByConnection!=null\&\&v.towedByConnection.towingVehicle.throttleVar.currentValue>0)/' src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java && git diff --stat && test "$(git diff --numstat | cut -f1)" = 1
-      # Only for this drive, in both builds: takes a vehicle's boxes away as the engine does when its ground is unloaded.
-      - run: |
-          cat > /tmp/lose.txt <<'TXT'
-           public static String divtLoseBoxes(EntityVehicleF_Physics v) {
-            if (!(registry.get(v) instanceof Body body)) return "no body";
-            body.remove();
-            return v.definition.systemName+" body="+System.identityHashCode(body)+" active="+body.isActive();
-           }
-          TXT
-      # Only for this drive, in both builds: the truck's boxes go just before the trailer's first turn on the hitch.
-      - run: |
-          cat > /tmp/truckgone.py <<'PY'
-          p='src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java'
-          s=open(p).read()
-          def put(a,b):
-              global s
-              assert s.count(a)==1,a
-              s=s.replace(a,a+b)
-          put('  if (lostItsBoxes(registry, v)) return true;\n','''  if (!isClient && towed && divtTruck<0 && new java.io.File("qa-truckgone").exists()) { divtTruck=0; System.out.println("DIVT G truck's boxes gone: "+divtLoseBoxes(towedByConnection.towingVehicle)); }
-            if (!isClient && towed && divtTruck>=0 && divtTruck<12) { divtTruck++; var truck=registry.get(towedByConnection.towingVehicle);
-             System.out.println("DIVT G trailer's turn "+divtTruck+": truck's body="+(truck==null?"none":System.identityHashCode(truck)+" boxes="+truck.isActive())+" own boxes="+(registry.get(v)!=null&&registry.get(v).isActive())+" hitched="+hitches.isJointed(v)); }
-          ''')
-          a=' private static PhysicsConstraintHandle createHitch(HitchAnchor towing, HitchAnchor trailer, TowingConnection connection) {\n'
-          put(a,'  if (divtTruck>=0) System.out.println("DIVT G makes a hitch, truck\'s boxes="+towing.box().isActive());\n')
-          i=s.index(' private static boolean reconcileHitch('); a='  } catch (RuntimeException transientFailure) {\n'; j=s.index(a,i)+len(a)
-          s=s[:j]+'   if (divtTruck>=0 && divtTruck<12) System.out.println("DIVT G hitch attempt failed: "+transientFailure+" at "+java.util.Arrays.stream(transientFailure.getStackTrace()).limit(5).map(e->e.getFileName()+":"+e.getMethodName()+":"+e.getLineNumber()).toList());\n'+s[j:]
-          s=s.replace(' public static boolean active(EntityVehicleF_Physics v) {',' private static int divtTruck=-1;\n public static boolean active(EntityVehicleF_Physics v) {',1)
-          open(p,'w').write(s)
-          PY
-      # Only for this drive: one short line per packet, client tick and server tick, to see why the client reads zero.
-      - run: |
-          python3 - <<'PY'
-          p='src/main/java/io/github/brooswitminecraft/div/mixin/VehicleMovementMixin.java'
-          s=open(p).read()
-          def put(a,b):
-              global s
-              assert s.count(a)==1,a
-              s=s.replace(a,a+b)
-          put('div$streamed.arrived(motion.x, motion.y, motion.z);',' System.out.println("DIVT A "+System.currentTimeMillis()%1000000+" "+(float)motion.z);')
-          put('div$streamed.tick();',' System.out.println("DIVT T "+System.currentTimeMillis()%1000000+" "+(float)div$streamed.z);')
-          put('motionApplied.set(vehicle.position).subtract(before).add(div$rebuildMotion);',' System.out.println("DIVT S "+System.currentTimeMillis()%1000000+" "+(float)motionApplied.z+" "+(float)motionApplied.y+" "+(float)(vehicle.motion.z*vehicle.speedFactor));')
-          open(p,'w').write(s)
-          # Every new body, with the reason and the old and new hull.
-          p='src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java'
-          s=open(p).read()
-          a='   pendingInheritedVelocity.stage(v, existingBody.captureReplacementState(v));'
-          assert s.count(a)==1
-          s=s.replace(a,'   existingBody.divtRebuilt(v, rebuildPlan);\n'+a)
-          a='  boolean chassisBoundsChanged(EntityVehicleF_Physics v) {'
-          assert s.count(a)==1
-          s=s.replace(a,'''  void divtRebuilt(EntityVehicleF_Physics v, TickPlan plan) {
-             var b=computeChassisBounds(v); var c=new Vector3d(b[0]).add(b[1]).mul(.5); var h=new Vector3d(b[1]).sub(b[0]).mul(.5);
-             System.out.println("DIVT B "+System.currentTimeMillis()%1000000+" "+v.definition.systemName+" bounds="+chassisBoundsChanged(v)+" two="+(twoBodyActive!=useTwoBody(EXPERIMENTAL_TWO_BODY_CHASSIS,plan))
-               +" eligible="+endTaperEligibilityChanged(plan)+" center="+vfull(center)+"/"+vfull(c)+" half="+vfull(halfExtents)+"/"+vfull(h)
-               +" was="+endTaperConfigAtBuild+" now="+derivedEndTaper(v,center,halfExtents,twoBodyActive)+" wheels="+taperSource(v).wheels().size()+" hook="+taperSource(v).hookZ()+"/"+endTaperSource.hookZ());
-            }
-          '''+a)
-          # Once a trailer was let go: every tick, each body with its mass, inertia, pose, velocity, shape and joint.
-          a='   Vector3d velocity=handle.getLinearVelocity(new Vector3d()), angular=handle.getAngularVelocity(new Vector3d());\n   if (!FinitePose'
-          assert s.count(a)==1
-          s=s.replace(a,a.replace('   if (!FinitePose','')+'''   if (new java.io.File("qa-watch").exists())
-              System.out.println("DIVT K "+level.getServer().getTickCount()+" "+v.definition.systemName+" body="+System.identityHashCode(this)+" mass="+(float)mass+" inertia="+vfull(inertiaBody)
-               +" at="+vfull(new Vector3d(v.position.x,v.position.y,v.position.z))+" q="+qfull(q)+" v="+vfull(velocity)+" w="+vfull(angular)
-               +" ends="+endTaperConfigAtBuild+" hook="+endTaperSource.hookZ()+" towed="+(v.towedByConnection!=null)+" parting="+hitches.isParting(v)+" "+hitches.divt(v));
-          '''+'   if (!FinitePose')
-          # What the wheels are asked for and what they really give, every fifth tick.
-          a='   if (!wheels.isEmpty()) brakesNow.set('
-          assert s.count(a)==1
-          s=s.replace(a,'''   if (level.getServer().getTickCount()%5==0) {
-              var line=new StringBuilder("DIVT F "+level.getServer().getTickCount()+" "+v.definition.systemName+String.format(java.util.Locale.ROOT," v=%.3f grade=%.4f pull=%.0f mass=%.0f drive=%.0f brake=%.0f/%.2f tip=%.0f dl=%.0f bl=%.0f hd=%.0f hb=%.0f nose=%.3f stands=%b/%b hitch=%.0f mu=%.2f |",
-                velocity.dot(bodyForward),grade,hillPull,mass,drive,groundBrakeForce,brakeMagnitude,tipSafeLimit,TipSafeForce.onSlope(tipSafeLimit,hillPull),tipSafeLimit,hillDriveForce,hillBrakeForce,Math.asin(Math.max(-1,Math.min(1,bodyForward.y)))-Math.asin(grade),true,true,hitchLoad.now(),tuning.friction));
-              for (int i=0;i<hits.size();i++) line.append(String.format(java.util.Locale.ROOT," %.1f:%.0f:%.0f:%.0f",wheelPlaces[hits.get(i).wheelIndex()].z-center.z,hits.get(i).normal(),results[i].longitudinal(),results[i].lateral()));
-              System.out.println(line);
-             }
-          '''+a)
-          # Where both coupled bodies and all their solid pieces really are, and what the joint carries.
-          a='  boolean chassisBoundsChanged(EntityVehicleF_Physics v) {'
-          assert s.count(a)==1
-          s=s.replace(a,'''  static String divtBody(EntityVehicleF_Physics v, HitchAnchor b) {
-             var line=new StringBuilder(" "+v.definition.systemName+" at="+vfull(new Vector3d(v.position.x,v.position.y,v.position.z))+" center="+vfull(new Vector3d(b instanceof Body whole ? whole.center : b.boxCenter())));
-             for (var solid : b.solids()) { solid.updatePose(); var p=solid.getPose(); line.append(" ["+vfull(new Vector3d(p.position()))+" q="+qfull(p.orientation())+" half="+vfull(new Vector3d(solid.getHalfExtents()))+"]"); }
-             return line.toString();
-            }
-            static void divtHitch(EntityVehicleF_Physics v) {
-             if (v.towedByConnection==null || !(registry.get(v) instanceof HitchAnchor back) || !(registry.get(v.towedByConnection.towingVehicle) instanceof HitchAnchor front)) return;
-             var c=v.towedByConnection;
-             if (lostItsBoxes(registry, v) || lostItsBoxes(registry, c.towingVehicle)) { System.out.println("DIVT G no look at the hitch in tick "+back.level().getServer().getTickCount()+": a body has no boxes"); return; }
-             System.out.println("DIVT H "+back.level().getServer().getTickCount()+" hitch="+vfull(connectionOffsetVehicleLocal(c.towingEntity,c.hitchConnection.pos))+" hook="+vfull(connectionOffsetVehicleLocal(c.towedEntity,c.hookupConnection.pos))
-               +" "+hitches.divt(v)+" ||"+divtBody(c.towingVehicle,front)+" ||"+divtBody(v,back));
-            }
-          '''+a)
-          a='   if (level.getServer().getTickCount()%5==0) {'
-          assert s.count(a)==1
-          s=s.replace(a,'   if (level.getServer().getTickCount()%10==0) divtHitch(v);\n'+a)
-          a=' public static void step(EntityVehicleF_Physics vehicle) {'
-          assert s.count(a)==1
-          s=s.replace(a,open('/tmp/lose.txt').read()+a)
-          open(p,'w').write(s)
-          a='   drawings.put(connection.towedVehicle,'
-          assert s.count(a)==1
-          s=s.replace(a,'   System.out.println("DIVT D "+towing.level().getGameTime()+" drawn from "+draw.point()+" to "+hookupOffset);\n'+a)
-          a='  if (there) drawings.remove(v);'
-          assert s.count(a)==1
-          s=s.replace(a,'  if (there) System.out.println("DIVT D "+now+" at the hitch");\n'+a)
-          open(p,'w').write(s)
-          p='src/main/java/io/github/brooswitminecraft/div/HitchRegistry.java'
-          s=open(p).read()
-          a=' boolean isJointed(K trailer)'
-          assert s.count(a)==1
-          s=s.replace(a,''' String divt(K trailer) {
-            var own=joints.get(trailer); if (own==null) return "no joint";
-            var l=new org.joml.Vector3d(); var t=new org.joml.Vector3d(); own.getJointImpulses(l,t);
-            var f=filters.getOrDefault(trailer,List.of()); int good=0; for (var x : f) if (x.isValid()) good++;
-            return "joint="+System.identityHashCode(own)+" valid="+own.isValid()+" impulse="+l+" turn="+t+" filters="+good+"/"+f.size();
-           }
-          '''+a)
-          open(p,'w').write(s)
-          p='src/main/java/io/github/brooswitminecraft/div/HitchLoad.java'
-          s=open(p).read()
-          s=s.replace(' private double load;',' private double load;')
-          open(p,'w').write(s)
-          PY
-      - run: python3 /tmp/truckgone.py && gradle --no-daemon jar -x test && ls -l build/libs
-      - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/new.jar && sha256sum out/new.jar
+      - run: cd src && python3 ../own/qa/drive-compare/patch_turns.py && python3 ../own/qa/drive-compare/patch_life.py && gradle --no-daemon jar -x test && ls -l build/libs
+      - run: mkdir -p out && cp "$(ls src/build/libs/*.jar | grep -v sources | head -1)" out/${{ matrix.name }}.jar && sha256sum out/*.jar
       - uses: actions/upload-artifact@v4
-        with: {name: new-jar, path: out, retention-days: 2}
+        with: {name: '${{ matrix.name }}-jar', path: out, retention-days: 2}
   drive:
     needs: build
     runs-on: ubuntu-latest
@@ -162,16 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', rise: '3', top: '20', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', rise: '3', top: '20', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', rise: '3', top: '20', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '', half: '', rise: '3', top: '20', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: 'unu', trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', rise: '3', top: '20', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: 'none', trailer: '', air: '', truck: '', half: '', rise: '3', top: '20', runs: 'new-1,new-1@rampsteer', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: 'none', trailer: '', air: '', truck: '', half: '', rise: '3', top: '20', runs: 'new-1,new-1@rampsteer', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: gmcbrig, item: auto, mods: 'none', trailer: '', air: '', truck: '', half: '', rise: '2', top: '10', runs: 'new-1@steep', expect: '', judge: ''}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: 'unu', trailer: '', air: '', truck: '', half: '', rise: '2', top: '10', runs: 'new-1@steep', expect: '', judge: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: 'trin', trailer: '', air: '', truck: '', half: '', rise: '2', top: '10', runs: 'new-1@steep', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepfull,new-1@steepfull', expect: '', judge: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -198,7 +70,7 @@ jobs:
           SUMS
           python3 qa/drive-compare/fetch_pins.py trial/mods build/packs ${{ matrix.mods }}
       - uses: actions/download-artifact@v4
-        with: {name: new-jar, path: build/new}
+        with: {pattern: '*-jar', merge-multiple: true, path: build/new}
       - name: Install a virtual screen and software graphics
         run: |
           sudo apt-get update -qq
@@ -209,15 +81,15 @@ jobs:
           ALSOFT_DRIVERS: 'null'
           TRACE_TRUCK: '${{ matrix.truck }}'
           RAMP_HALF: '${{ matrix.half }}'
-          RAMP_RISE: '${{ matrix.rise }}'
-          RAMP_TOP: '${{ matrix.top }}'
+          RAMP_RISE: '2'
+          RAMP_TOP: '10'
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
         run: |
           set -o pipefail
           code=0
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
-            --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --extra build/packs \
+            --runs "${{ matrix.runs }}" --base build/new/parent.jar --new build/new/child.jar --extra build/packs \
             ${{ matrix.air }} ${{ matrix.expect }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar 2>&1 | tee build/drive.log || code=$?
           crash="$(grep -hE 'NullPointerException|captureReplacementState|boxes gone at|DIVT G' build/drive/logs/*/server.log | cut -c1-220 | head -40 || true)"
           echo "CRASH LINES: $crash"
@@ -235,6 +107,9 @@ jobs:
           for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT [HK] .*' $r/server.log || true; done >> build/judged.log
           python3 judge/tools/drive/judge.py ${{ matrix.judge }} < build/judged.log
       # Numbers only: how near Immersive Vehicles wants a hook to be.
+      - name: Numbers of the pack's vehicles
+        if: always()
+        run: for j in $(find build/drive/base/server/mods -name '*.jar'); do if unzip -l "$j" | grep -q '/jsondefs/vehicles/'; then python3 qa/drive-compare/list_vehicles.py "$j" | grep -E '^LIST|SLOTS' || true; fi; done
       - name: Reach of a hitch
         if: always()
         run: |
@@ -249,9 +124,13 @@ jobs:
         if: always()
         run: |
           for f in $(find build/drive -name '*.log'); do echo "BODIES $f $(grep -c 'DIVT B' "$f")"; grep -hoE 'DIVT B .*' "$f" | head -25; done
+      # Every server tick of the quad's life: which body drove it, or whether Immersive Vehicles did.
+      - name: Show every tick's owner
+        if: always()
+        run: for r in $(ls -d build/drive/logs/*/); do echo "LIFE $r"; grep -hoE 'DIVT L .*' $r/server.log | head -6000; done
       - name: Show the movement stream
         if: always()
-        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIV chassisEndTaper.*' $r/server.log | head -5; grep -hoE 'DIVT F .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
+        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIVT [NW] .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIV chassisEndTaper.*' $r/server.log | head -5; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"
