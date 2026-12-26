@@ -3406,17 +3406,25 @@ public final class PhysicsBridge {
    }
   }
   /** How far up a chassis box that replaces a shallower one has to start to stand on the ground
-   * the old one stood on. See {@link HullChange#lift}. */
+   * the old one stood on. Only the top of a block straight below counts as ground, so a wall beside
+   * a vehicle, or one that a rolled one lies against, never lifts it. See {@link HullChange}. */
   private static double liftOutOfGround(ServerLevel level, EntityVehicleF_Physics v, Quaterniond q, double oldUnderside, Vector3d min, Vector3d max) {
-   double drop=oldUnderside-min.y, open=1;
-   if (!(drop>0)) return 0;
-   Vector3d down=q.transform(new Vector3d(0,-drop,0));
-   for (double x : HullChange.samples(min.x,max.x)) for (double z : HullChange.samples(min.z,max.z)) {
-    Vector3d from=q.transform(new Vector3d(x,oldUnderside,z)).add(v.position.x,v.position.y,v.position.z);
-    var hit=level.clip(new ClipContext(vec(from),vec(new Vector3d(from).add(down)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
-    if (hit.getType()!=HitResult.Type.MISS) open=Math.min(open,hit.getLocation().distanceTo(vec(from))/drop);
+   double look=HullChange.lookUp(oldUnderside,min.y,q.transform(new Vector3d(0,1,0)).y), depth=0;
+   if (!(look>0)) return 0;
+   double[] xs=HullChange.samples(min.x,max.x), zs=HullChange.samples(min.z,max.z);
+   for (double x : xs) for (double z : zs) {
+    Vec3 low=vec(q.transform(new Vector3d(x,min.y,z)).add(v.position.x,v.position.y,v.position.z));
+    var hit=level.clip(new ClipContext(low.add(0,look,0),low,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+    if (hit.getType()!=HitResult.Type.MISS && hit.getDirection()==net.minecraft.core.Direction.UP) depth=Math.max(depth,hit.getLocation().y-low.y);
    }
-   return HullChange.lift(oldUnderside,min.y,open);
+   if (!(depth>0)) return 0;
+   double most=depth+2*HullChange.CLEARANCE, room=most;
+   for (double x : xs) for (double z : zs) {
+    Vec3 high=vec(q.transform(new Vector3d(x,max.y,z)).add(v.position.x,v.position.y,v.position.z));
+    var hit=level.clip(new ClipContext(high,high.add(0,most,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+    if (hit.getType()!=HitResult.Type.MISS) room=Math.min(room,hit.getLocation().y-high.y);
+   }
+   return HullChange.lift(depth,room);
   }
   public ServerLevel level() { return level; }
   public Overrides.Tuning tuning() { return tuning; }
