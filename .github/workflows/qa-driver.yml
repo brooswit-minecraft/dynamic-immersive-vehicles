@@ -1,0 +1,89 @@
+name: QA driver (test only)
+
+# Builds and smoke-tests qa/driver, the test-only DIV QA driver mod. It is a separate Gradle build:
+# DIV's own CI, jar and release workflows never build or ship it.
+on:
+  push:
+    branches: [div/qa-driver]
+  pull_request:
+    paths: ['qa/driver/**', '.github/workflows/qa-driver.yml']
+
+concurrency:
+  group: qa-driver-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.8'
+      - name: Build and unit test
+        run: gradle --no-daemon --stacktrace -p qa/driver clean build
+      - name: Record commit and checksums
+        run: |
+          cd qa/driver/build
+          echo "${GITHUB_SHA}" > QA_COMMIT.txt
+          sha256sum libs/*.jar | tee artifact-checksums.txt
+      - name: Upload QA driver jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: divqadriver-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            qa/driver/build/libs/*.jar
+            qa/driver/build/QA_COMMIT.txt
+            qa/driver/build/artifact-checksums.txt
+
+  server-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.8'
+      - name: Accept Minecraft EULA for this disposable CI run only
+        run: |
+          mkdir -p qa/driver/run
+          echo "eula=true" > qa/driver/run/eula.txt
+      - name: Boot a headless server with IV and the QA driver; it runs /divqa status, reverse and drive from the console, then stops
+        env:
+          DIVQA_SELF_TEST: 'true'
+        run: |
+          set +e
+          timeout 600 gradle --no-daemon --stacktrace -p qa/driver runServer < /dev/null > server.log 2>&1
+          echo "gradle exit: $?"
+          set -e
+          echo "=== server.log (tail -200) ==="; tail -n 200 server.log
+          grep -qE 'Done \([0-9.]+s\)! For help, type "help"' server.log || { echo "Server did not finish starting." >&2; exit 1; }
+          grep -q '\[DIV QA driver\] enabled' server.log || { echo "QA driver did not report enabled." >&2; exit 1; }
+          grep -q 'self-test: dispatching /divqa status' server.log || { echo "Self-test did not run." >&2; exit 1; }
+          grep -q 'Run /divqa as a player' server.log || { echo "/divqa did not answer the console." >&2; exit 1; }
+          grep -q 'self-test: dispatching /divqa reverse 0.3 100 6' server.log || { echo "Reverse self-test did not run." >&2; exit 1; }
+          test "$(grep -c 'Run /divqa as a player' server.log)" -ge 3 || { echo "/divqa reverse or drive with a distance did not answer the console." >&2; exit 1; }
+          if grep -qE 'Unknown or incomplete command|Incorrect argument for command' server.log; then echo "A /divqa self-test command did not parse." >&2; exit 1; fi
+          grep -q 'self-test: done' server.log || { echo "Self-test did not finish." >&2; exit 1; }
+      - name: Upload smoke log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qa-driver-smoke-log-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: server.log
