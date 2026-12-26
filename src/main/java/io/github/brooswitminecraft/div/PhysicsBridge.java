@@ -3302,7 +3302,7 @@ public final class PhysicsBridge {
    if (endTaper!=null) for (var piece : endTaper.pieces()) solids.add(piece.box());
    return solids;
   }
-  public Vector3dc boxCenter() { return upperBox==null ? center : TwoBodyChassis.lowerCenter(center,halfExtents.y); }
+  public Vector3dc boxCenter() { return upperBox==null ? center : io.github.brooswitminecraft.div.experimental.TwoBodyChassis.lowerCenter(center,halfExtents.y); }
   /**
    * MINECRAFT-545/547 (John's comment 55116 - "partial two-body survivor cleanup"): made
    * idempotent and partial-survivor-safe. The single-body branch now skips the native call
