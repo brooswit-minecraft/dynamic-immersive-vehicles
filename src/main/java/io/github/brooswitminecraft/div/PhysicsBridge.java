@@ -838,6 +838,13 @@ public final class PhysicsBridge {
   // Classification's class doc.
   boolean ground = Classification.eligible(definition, installedGroundDevices, installedPropellers, optedOut);
   boolean floating = !ground && Classification.floatEligible(definition, installedGroundDevices, installedPropellers, towed, optedOut);
+  // The boxes go with the ground they stand on, as when the last player leaves. Nothing below may read
+  // such a body or hitch anything to it: this tick's step() clears it away, and the next call builds a new one.
+  if (lostItsBoxes(registry, v)) return true;
+  // Asked before a rebuild below takes the old body off: a vehicle that is only getting a new body for its new
+  // shape already had one. A trailer changes shape as it is coupled. If its towing vehicle has no body in that
+  // tick, it would otherwise lose its own too, and Immersive Vehicles would put it at the hitch all at once.
+  boolean alreadyActive = registry.isActive(v);
   if (brokenDefinitions.contains(definition)) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "brokenDefinition:"+key); return deactivate(v); }
   if (!ground && !floating) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "ineligible:"+key); return deactivate(v); }
   replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.release(v); old.remove(); });
@@ -856,7 +863,6 @@ public final class PhysicsBridge {
    var old = registry.deactivate(v);
    if (old != null) { hitches.release(v); old.remove(); }
   }
-  boolean alreadyActive = registry.isActive(v);
   // No `ground &&` gate any more (MINECRAFT-545): a towed float-only hull now waits for its
   // towing vehicle's own hitchable body exactly like a towed ground/flight/rotor vehicle does.
   // `ground || floating` is always true here (the deactivate return above already excludes
@@ -917,9 +923,14 @@ public final class PhysicsBridge {
  }
  /** Whether the given towing vehicle's own active VehicleBody exposes {@link HitchAnchor} - a
   * ground/flight/rotor {@code Body} or (MINECRAFT-545) a float-only {@link BuoyantBody} - rather
-  * than no body at all. */
+  * than no body at all, or one whose boxes are gone. */
  private static boolean isHitchableBody(EntityVehicleF_Physics towingVehicle) {
-  return registry.get(towingVehicle) instanceof HitchAnchor;
+  return canHoldAHitch(registry, towingVehicle);
+ }
+ /** A trailer can be asked before its towing vehicle has cleared away a body without boxes. It lets go
+  * then, keeps its own body, and is hitched again once the towing vehicle has a new one. */
+ static <K, B extends VehicleBody> boolean canHoldAHitch(BodyRegistry<K, B> registry, K towing) {
+  return registry.get(towing) instanceof HitchAnchor && !lostItsBoxes(registry, towing);
  }
  /**
   * MINECRAFT-545 safety gate: a {@code mounted} or {@code restricted} angular lock between TWO
@@ -1403,6 +1414,12 @@ public final class PhysicsBridge {
    return null;
   }
   return body;
+ }
+ /** Whether the physics engine has taken this vehicle's boxes away while the vehicle itself lives on.
+  * {@link #activeOrReclaimStale} clears such a body away when the vehicle is next stepped. */
+ static <K, B extends VehicleBody> boolean lostItsBoxes(BodyRegistry<K, B> registry, K key) {
+  B body = registry.get(key);
+  return body != null && !body.isActive();
  }
  public static void step(EntityVehicleF_Physics vehicle) {
   VehicleBody body = activeOrReclaimStale(registry, hitches, pendingInheritedVelocity, vehicle);
