@@ -43,8 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@wall,base-1@wall,new-1@flatwall', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@wall,new-1@flatwall', expect: '', judge: '', cuts: ''}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', base: before, new: child, trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint', cuts: ''}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: before, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint', cuts: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
