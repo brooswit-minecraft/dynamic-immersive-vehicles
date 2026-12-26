@@ -1169,17 +1169,35 @@ class OverridesTest {
   assertEquals(10.0, config.fadeStartDegrees()); assertEquals(50.0, config.fadeEndDegrees());
  }
 
- @Test void explicitQuadExampleShapeValidatesAsAWorkingSelfRightConfig() {
-  // Mirrors the real seed Overrides.load() writes on a fresh install for mtsofficialpack:quad
-  // (ticket comment 53182/53188's "explicit quad roll-assist" ask) - not reading the actual
-  // seeded file (that needs live FML config I/O), just confirming this exact shape of entry
-  // produces a working, validating, active config.
-  var quadExample = new Overrides.Tuning();
-  quadExample.selfRightStrength=200.0; quadExample.selfRightDamping=80.0; quadExample.selfRightMaxTorque=600.0;
-  quadExample.selfRightFadeStartDegrees=10.0; quadExample.selfRightFadeEndDegrees=50.0;
-  assertDoesNotThrow(quadExample::validate);
-  var config = Overrides.selfRightingConfig(quadExample);
-  assertTrue(config.strength()>0 && config.damping()>0, "the quad example entry must resolve to an ACTIVE self-right config, not OFF");
+ @Test void fiveZerosAreAnAnswerAndNotTheSameAsSayingNothing() {
+  var t = Overrides.resolved("packid:not_configured");
+  assertFalse(Overrides.selfRightingSet(t));
+  t.selfRightStrength = 0.0; t.selfRightDamping = 0.0; t.selfRightMaxTorque = 0.0; t.selfRightFadeStartDegrees = 10.0;
+  assertFalse(Overrides.selfRightingSet(t), "one field short");
+  t.selfRightFadeEndDegrees = 50.0;
+  assertTrue(Overrides.selfRightingSet(t));
+  t.validate();
+  assertEquals(0, Overrides.selfRightingConfig(t).strength());
+ }
+
+ @Test void theOldQuadExampleIsLeftOutUntilSomebodyChangesIt() {
+  String quad = "mtsofficialpack:quad", other = "packid:other";
+  try {
+   assertTrue(Overrides.apply(() -> new Overrides.Config(java.util.Map.of(),
+     java.util.Map.of(quad, Overrides.oldQuadExample(), other, Overrides.oldQuadExample()), java.util.Map.of())).success());
+   assertNull(Overrides.get(quad));
+   assertNotNull(Overrides.get(other), "the same values on any other vehicle are somebody's own");
+   var changed = Overrides.oldQuadExample();
+   changed.selfRightStrength = 201.0;
+   assertTrue(Overrides.apply(() -> new Overrides.Config(java.util.Map.of(), java.util.Map.of(quad, changed), java.util.Map.of())).success());
+   assertTrue(Overrides.selfRightingConfig(Overrides.resolved(quad)).strength() > 200);
+   var added = Overrides.oldQuadExample();
+   added.massKg = 360.0;
+   assertTrue(Overrides.apply(() -> new Overrides.Config(java.util.Map.of(), java.util.Map.of(quad, added), java.util.Map.of())).success());
+   assertEquals(200.0, Overrides.selfRightingConfig(Overrides.resolved(quad)).strength());
+  } finally {
+   Overrides.apply(() -> new Overrides.Config(java.util.Map.of(), java.util.Map.of(), java.util.Map.of()));
+  }
  }
 
  @Test void selfRightFieldsOutOfRangeFailValidation() {

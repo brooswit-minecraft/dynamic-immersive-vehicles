@@ -114,15 +114,10 @@ public final class HitchJoint {
   * local frame {@link #anchorLocalOffset} needs, for the case left unverified/unsupported by
   * MINECRAFT-525 (see {@code PhysicsBridge.createHitch}'s own doc comment): the owning entity is
   * an installed {@code APart} rather than the vehicle's own root. {@code partLocalOffset} is
-  * {@code APart}'s own public field, already fully resolved to vehicle-root-local by MTS itself
-  * at any nesting depth (APart composes it recursively through any of its own sub-parts before
-  * DIV ever sees it - confirmed by the real {@code APart.update()} source's own
-  * {@code localOffset.reOrigin(partOn.localOrientation).add(partOn.localOffset)} step, and
-  * already relied on elsewhere in this codebase: {@code PhysicsBridge}'s wheel load-share
-  * computation uses {@code wheel.localOffset} directly against the same body {@code center}
-  * {@link #anchorLocalOffset}'s caller uses, with no extra transform) - unlike
-  * {@code APart.localOrientation}, which needs {@link #vehicleRootLocalOrientation}'s own
-  * correction first (see its doc comment) before being passed here as
+  * where that part is on the vehicle, from {@link PartPlace#onVehicle} and not from
+  * {@code APart.localOffset}, which is only that for a part installed right on the vehicle.
+  * {@code APart.localOrientation} is just as little the part's turn on the vehicle, and needs
+  * {@link #vehicleRootLocalOrientation}'s own correction first (see its doc comment) before being passed here as
   * {@code partVehicleRootLocalOrientation}. {@code partScale} is the part's own full accumulated
   * scale ({@code APart.scale}, the {@code AEntityC_Renderable} field - includes both the
   * parent's scale and the part's own {@code partScale}) - applied to the connection's positional
