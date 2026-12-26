@@ -867,6 +867,10 @@ public final class PhysicsBridge {
   // The boxes go with the ground they stand on, as when the last player leaves. Nothing below may read
   // such a body or hitch anything to it: this tick's step() clears it away, and the next call builds a new one.
   if (lostItsBoxes(registry, v)) return true;
+  // Asked before a rebuild below takes the old body off: a vehicle that is only getting a new body for its new
+  // shape already had one. A trailer changes shape as it is coupled. If its towing vehicle has no body in that
+  // tick, it would otherwise lose its own too, and Immersive Vehicles would put it at the hitch all at once.
+  boolean alreadyActive = registry.isActive(v);
   if (brokenDefinitions.contains(definition)) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "brokenDefinition:"+key); return deactivate(v); }
   if (!ground && !floating) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "ineligible:"+key); return deactivate(v); }
   replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.replacing(v); old.remove(); });
@@ -886,7 +890,6 @@ public final class PhysicsBridge {
    var old = registry.deactivate(v);
    if (old != null) { hitches.replacing(v); old.remove(); }
   }
-  boolean alreadyActive = registry.isActive(v);
   // No `ground &&` gate any more (MINECRAFT-545): a towed float-only hull now waits for its
   // towing vehicle's own hitchable body exactly like a towed ground/flight/rotor vehicle does.
   // `ground || floating` is always true here (the deactivate return above already excludes
