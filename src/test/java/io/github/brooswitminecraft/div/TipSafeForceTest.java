@@ -62,10 +62,21 @@ class TipSafeForceTest {
   // Ahead of the rear wheels, that weight also holds the front down.
   assertTrue(towing(new TipSafeForce.Trailer(10000, 3300, -.5, -1)) > with);
  }
- @Test void aTrailerNeverTakesPullAwayAndBadNumbersChangeNothing() {
+ @Test void aHeavyTongueBehindTheRearWheelsLiftsTheFrontAndTakesPullAway() {
+  double alone = towing(), light = towing(new TipSafeForce.Trailer(10000, 1000, -4, 0));
+  double heavy = towing(new TipSafeForce.Trailer(10000, 4000, -4, 0));
+  assertTrue(light > heavy, "more weight on the same hitch leaves less");
+  assertTrue(heavy < alone, "the truck may pull less than without the trailer: " + heavy + " of " + alone);
+  assertTrue(heavy > TipSafeForce.LEAST_TOWING * alone, "and that is the calculation, not the floor");
+  // Higher up than the truck's own center, the same trailer tips it sooner still.
+  assertTrue(towing(new TipSafeForce.Trailer(10000, 4000, -4, 1)) < heavy);
+ }
+ @Test void aTrailerThatLiftsTheFrontByItselfStillLeavesAPairThatMoves() {
   double alone = towing();
-  // Hung far behind the rear wheels and high up, where it lifts the front.
-  assertEquals(alone, towing(new TipSafeForce.Trailer(20000, 9000, -4, 1)));
+  assertEquals(TipSafeForce.LEAST_TOWING * alone, towing(new TipSafeForce.Trailer(20000, 9000, -4, 1)), 1e-6);
+ }
+ @Test void badNumbersChangeNothing() {
+  double alone = towing();
   assertEquals(alone, towing(new TipSafeForce.Trailer(Double.NaN, 1, 0, 0)));
   assertEquals(alone, towing(new TipSafeForce.Trailer(1000, 100, 0, -500)));
  }
