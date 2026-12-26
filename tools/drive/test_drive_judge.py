@@ -236,7 +236,7 @@ class FastCar(unittest.TestCase):
         self.jumps("the trailer moves 1.2 blocks in one tick, and its step changes", lambda ticks: ticks[50].update(tmove=[0., 0., 1.2]), trailer=True)
 
     def test_what_the_rows_dont_show_counts(self):
-        self.jumps("no rows between", lambda ticks: [ticks[i].update(unseen=True) for i in range(40, 50)])
+        self.jumps("no rows between tick 38 and 52", lambda ticks: [ticks[i].update(unseen=True) for i in range(39, 50)])
         self.jumps("from everyday speed", None, start=.4)
         result, lines = fast()
         for changed, rows, words in ((result, [], "no rows"), (result, ["ROW other" + line[7:] for line in lines], "no rows"),
@@ -246,6 +246,21 @@ class FastCar(unittest.TestCase):
             found = self.found(changed, rows)
             self.assertEqual([words in fault for fault in found], [True], (words, found))
         self.assertEqual(len(judge.faults(result)), 1)
+
+    def test_a_jump_where_rows_are_missing(self):
+        """However slow the car is there: at the start, at the end, in between, and with a single row gone."""
+        for jump, gone, words in ((1, range(0, 10), "tick 0 and 10"), (96, range(91, 101), "tick 90 and 100"), (12, range(6, 16), "tick 4 and 16"),
+                                  (5, [6], "tick 4 and 8")):
+            result, lines = fast(lambda ticks: ticks[jump].update(move=[0., 0., .75]))
+            kept = [line for line in lines if int(line.split()[2].split(",")[0]) not in gone]
+            self.assertLess(len(kept), len(lines))
+            found = self.found(result, kept)
+            self.assertEqual([f"no rows between {words}" in fault for fault in found], [True], found)
+
+    def test_a_jump_of_a_slow_car_as_far_as_the_fast_car_goes(self):
+        """The result then names a step that the rows do show, and the jump shows as half of one."""
+        for far in (.55, .65, .75):
+            self.jumps("at once", *(lambda ticks, tick=tick: ticks[tick].update(move=[0., 0., far]) for tick in (4, 5, 12, 95)))
 
 
 def joint(tick, number=7, valid="true", filters="20/20"):

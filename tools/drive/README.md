@@ -52,7 +52,11 @@ the drive's rows show the whole way up to it, from less than 0.25 blocks a tick 
   changes it by up to 0.04, a throw or a dead stop mostly by 0.2 to 0.6, whatever the speed before
 - a wheel is on the ground in every row, and a trailer is held
 - it gains its speed with the throttle pressed
-- the rows are at most 4 ticks apart, don't contradict each other, and show the step the result names
+- the rows cover the whole drive, from its first tick to its last, with none missing, however slow the vehicle was there. They
+  don't contradict each other, and they show the step the result names
+
+A drive prints a row every second tick, so a row shows the mean of two. One that could hide a step over the limit is held to
+the same rules, even when the mean stays under it.
 
 Without all of that the step counts, and the judge says what is missing. On a ramp a fast car mostly has a wheel in the air or
 hits the slope harder than that, so there the limit stays as it was. A push as gentle as braking, while the driver presses the

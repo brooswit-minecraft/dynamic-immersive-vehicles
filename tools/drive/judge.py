@@ -24,6 +24,7 @@ MOVED = .5          # blocks a phase has to cover, unless its name says that it 
 DROVE_ON = 3        # blocks after the last change of hook
 UNSEEN = 40         # ticks between two looks at the joint, and from the first and last coupled tick to the nearest one
 ROWS = 4            # ticks between two rows: drives print every second tick
+EVERY = 2           # that second tick: a jump can hide in any wider gap
 NEAR = 10           # ticks by which two looks may miss the phase that built the joint anew: drives look every tenth tick
 STANDS = ("still", "stand", "brake", "coast", "park", "unpark", "rest", "end", "none", "engines", "qa-")
 LETS_GO, HOOKS_UP = "qa-uncouple", ("qa-recouple", "qa-rehook")
@@ -80,6 +81,10 @@ def not_driven(rows, result, who, told):
     rows = [rows[tick] for tick in sorted(rows) if span[0] <= tick <= span[1]]
     if len(rows) < 3 or any(len(row) <= wheels for row in rows):
         return "no rows show how"
+    ticks = [span[0], *(int(row[0]) for row in rows), span[1]]
+    gap = next(((a, b) for a, b in zip(ticks, ticks[1:]) if b - a > EVERY), None)
+    if gap:
+        return f"no rows between tick {gap[0]} and {gap[1]}"
     steps = []  # (blocks moved per tick as a vector, how many blocks that is, ticks, row before, row after)
     for before, after in zip(rows, rows[1:]):
         ticks = after[0] - before[0]
@@ -87,12 +92,15 @@ def not_driven(rows, result, who, told):
         steps.append((move, dist(move, (0, 0, 0)), ticks, before, after))
     # A row every second tick shows the mean of two steps. When they change bit by bit, the greater is at most this far above it.
     hidden = JOLT / 2
+    # Any other step can hide one tick that did all the rest of it, while the others went on at the pace of the rows beside it.
+    sizes = [step[1] for step in steps]
+    peaks = [step[2] * size - (step[2] - 1) * min(sizes[max(i - 1, 0):i + 2]) for i, (step, size) in enumerate(zip(steps, sizes))]
     fast, start = set(), None  # the steps on the way to one that can be over the limit and back, with the slow one before and after
     for i, step in enumerate([*steps, (None, 0)]):
         if step[1] > STEP / 2:
             start = i if start is None else start
         elif start is not None:
-            if max(step[1] for step in steps[start:i]) > STEP - hidden:
+            if max(peaks[start:i]) > STEP - hidden:
                 fast.update(range(max(start - 1, 0), i + 1))
             start = None
     unpressed = 0
@@ -100,8 +108,6 @@ def not_driven(rows, result, who, told):
         if i not in fast:
             continue
         tick = f"at tick {int(after[0])}"
-        if ticks > ROWS:
-            return f"no rows between tick {int(before[0])} and {int(after[0])}"
         if min(before[wheels], after[wheels]) < 1:
             return f"it has no wheel on the ground {tick}"
         if trailer and min(before[14], after[14]) < 1:
