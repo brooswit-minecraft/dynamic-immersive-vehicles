@@ -73,4 +73,43 @@ class HullReachTest {
   assertEquals(2.3125, drawbar().overAxles(new double[0], new double[0]).bounds()[0].z, 1e-9);
   assertTrue(new HullReach().overAxles(new double[]{0}, new double[]{.5}).isEmpty());
  }
+
+ private static HullReach.Box part(boolean solid, double z, double width, double bottom, double top) {
+  return new HullReach.Box(box(0, (bottom+top)/2, z, width, top-bottom), solid);
+ }
+ private static HullReach.Box[] boxes(HullReach.Box... boxes) { return boxes; }
+ private static org.joml.Vector3d[] legsUp(HullReach.Box[] boxes, double frontOfWheels) {
+  var hull = new HullReach();
+  for (var box : boxes) hull.add(box.reach());
+  return hull.legsUp(java.util.List.of(boxes), frontOfWheels).bounds();
+ }
+
+ @Test void aTowedTankersLegDoesNotSetHowLowItHangs() {
+  var tanker = boxes(part(false, -3.1, .6, .14, 2.96), part(false, 4.2, .4, -.47, -.22));
+  var hull = legsUp(tanker, .8);
+  assertEquals(.14, hull[0].y, 1e-9);
+  assertEquals(2.96, hull[1].y, 1e-9);
+  assertEquals(-3.4, hull[0].z, 1e-9);
+  assertEquals(4.4, hull[1].z, 1e-9);
+ }
+
+ @Test void aLowDeckThatIsSolidAgainstTheGroundStaysLow() {
+  var lowboy = boxes(part(true, 7.6, 12, -.13, .94), part(false, 8.6, 1, -.5, .5), part(false, -1.4, 6, 0, .31));
+  assertEquals(-.13, legsUp(lowboy, .5)[0].y, 1e-9);
+ }
+
+ @Test void whatHangsLowBetweenTheWheelsStaysLow() {
+  var camper = boxes(part(true, .4, 4.8, .69, 2.31), part(false, .4, 3.4, -.13, .31));
+  assertEquals(-.13, legsUp(camper, .1)[0].y, 1e-9);
+ }
+
+ @Test void aThinDeckKeepsHalfTheHullsHeight() {
+  var flatbed = boxes(part(true, 2.2, 12, .81, .94), part(false, 3.1, .3, .34, .59));
+  assertEquals(.64, legsUp(flatbed, .5)[0].y, 1e-9);
+ }
+
+ @Test void aTrailerThatIsAllDrawbarKeepsItsHull() {
+  assertEquals(-.13, legsUp(boxes(part(false, 3, 1, -.13, .13)), .8)[0].y, 1e-9);
+  assertTrue(new HullReach().legsUp(java.util.List.of(), .8).isEmpty());
+ }
 }

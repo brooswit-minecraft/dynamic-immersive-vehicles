@@ -2954,6 +2954,8 @@ public final class PhysicsBridge {
   private static Vector3d[] computeChassisBounds(EntityVehicleF_Physics v) {
    var fixed=new HullReach();
    var moving=new java.util.ArrayList<HullReach[]>(); // where each moving group is now, and where it is at rest
+   var movingSolid=new java.util.ArrayList<Boolean>();
+   var boxes=new java.util.ArrayList<HullReach.Box>();
    for (var group : v.definition.collisionGroups) {
     // Review 53393: REVERTED the BLOCK filter immediately on real data - Zippy's own read-only
     // pack receipt shows NEITHER the quad NOR merc230 has a single group with BLOCK (or ENTITY)
@@ -2971,7 +2973,10 @@ public final class PhysicsBridge {
     }
     var now=new HullReach();
     var atRest=new HullReach();
+    // By now IV has filled these in for every loaded pack, also where the pack's own file leaves them out.
+    boolean solid=group.collisionTypes==null || group.collisionTypes.stream().anyMatch(type -> type == minecrafttransportsimulator.jsondefs.JSONCollisionGroup.CollisionType.BLOCK);
     for (var c : group.collisions) {
+     if (netMatrix == null) boxes.add(new HullReach.Box(new HullReach().add(c.pos.x,c.pos.y,c.pos.z,c.width,c.height),solid));
      atRest.add(c.pos.x,c.pos.y,c.pos.z,c.width,c.height);
      if (netMatrix != null) {
       // Mirrors AEntityE_Interactable.updateCollisionBoxes' own
@@ -2981,14 +2986,20 @@ public final class PhysicsBridge {
      }
     }
     if (netMatrix == null) fixed.add(atRest);
-    else if (!now.isEmpty()) moving.add(new HullReach[]{now, atRest});
+    else if (!now.isEmpty()) { moving.add(new HullReach[]{now, atRest}); movingSolid.add(solid); }
    }
    var hull=new HullReach().add(fixed);
-   for (var places : moving) hull.add(fixed.lesser(places[0],places[1]));
+   for (int i=0;i<moving.size();i++) {
+    var place=fixed.lesser(moving.get(i)[0],moving.get(i)[1]);
+    hull.add(place);
+    boxes.add(new HullReach.Box(place,movingSolid.get(i)));
+   }
    if (v.definition.motorized != null && v.definition.motorized.isTrailer) {
     var wheels=installedGroundParts(v);
     hull.overAxles(wheels.stream().mapToDouble(g -> PartPlace.atRest(g).z).toArray(),
       wheels.stream().mapToDouble(g -> g.getHeight()/2).toArray());
+    if (v.towedByConnection != null && !wheels.isEmpty())
+     hull.legsUp(boxes,wheels.stream().mapToDouble(g -> PartPlace.atRest(g).z+g.getHeight()/2).max().orElseThrow());
    }
    return hull.bounds();
   }
