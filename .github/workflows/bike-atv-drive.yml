@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: ee920e9918dd511ed0d43b6490c489745643908a}
+          - {name: child, ref: 06789329ba5d8cc71c5af167e6a5134452f9079f}
           - {name: before, ref: 4ebc15e3454973c593b8b333fa2c9d860306811b}
     steps:
       - uses: actions/checkout@v4
@@ -43,8 +43,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1,new-1,base-2', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,base-1,new-2', expect: '', judge: '', cuts: '', again: 2}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2,new-3', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2,new-3', expect: '', judge: '', cuts: '', again: 2}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer,new-2@steep', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@wall,new-1@wall,new-2', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: '', cuts: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
