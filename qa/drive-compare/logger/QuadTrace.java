@@ -132,6 +132,32 @@ public final class QuadTrace {
         return false;
     }
 
+    private double fromX, fromY, fromZ, most, least, fastest;
+
+    /** Builds what stands around the craft while its skids are off, and takes the last thing away. */
+    private void around(EntityVehicleF_Physics craft, String where) {
+        var level = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer().overworld();
+        int cx = (int) Math.floor(craft.position.x), cz = (int) Math.floor(craft.position.z);
+        var air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+        var stone = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
+        for (int dx = -5; dx <= 5; dx++) for (int dz = -10; dz <= 6; dz++) {
+            for (int y = 160; y <= 166; y++) {
+                var at = new net.minecraft.core.BlockPos(cx + dx, y, cz + dz);
+                boolean wall = where.equals("wall") && Math.abs(dx) == 2 && Math.abs(dz) <= 2 && y <= 162;
+                boolean roof = where.equals("roof") && y == 163 && Math.abs(dx) <= 2 && Math.abs(dz) <= 3;
+                level.setBlock(at, wall ? stone : roof ? net.minecraft.world.level.block.Blocks.IRON_TRAPDOOR.defaultBlockState().setValue(net.minecraft.world.level.block.TrapDoorBlock.HALF, net.minecraft.world.level.block.state.properties.Half.TOP) : air, 2);
+            }
+            if (where.equals("slope")) { // the ground sinks ahead of it, half a block in two
+                int halves = (dz + 10) / 2;
+                for (int y = 154; y <= 159; y++) {
+                    int free = halves - 2 * (159 - y); // half blocks missing from this one
+                    level.setBlock(new net.minecraft.core.BlockPos(cx + dx, y, cz + dz), free <= 0 ? stone : free == 1 ? net.minecraft.world.level.block.Blocks.SMOOTH_STONE_SLAB.defaultBlockState() : air, 2);
+                }
+            }
+        }
+        say("REFIT built " + where + " around " + cx + " " + cz + ", it stands at " + craft.position.y);
+    }
+
     /** One step of a pilot who only moves the ordinary controls, as Immersive Vehicles' own keys do. */
     private void fly(EntityVehicleF_Physics craft) {
         var o = craft.orientation;
@@ -159,12 +185,44 @@ public final class QuadTrace {
             aileron = 20 * Math.sin(since * .4);
             rudder = 20 * Math.sin(since * .3);
             brake = 1;
-            if (since == 100) go(plan.equals("fly") ? "run-up" : plan.equals("tail") ? "up-the-ramp" : plan.equals("gear") ? "gear-up" : "spin-up");
+            if (since == 100) go(plan.equals("fly") ? "run-up" : plan.equals("tail") ? "up-the-ramp" : plan.equals("gear") ? "gear-up" : plan.equals("refit") ? "off-level" : "spin-up");
         } else if (state.equals("gear-up") || state.equals("gear-down")) {
             brake = 1;
             boolean has = gear(craft, state.equals("gear-up") ? 1 : 0);
             if (since == 1) say("PLAN folding gear: " + has);
             if (since == 200) go(state.equals("gear-up") ? "gear-down" : "end");
+        } else if (state.startsWith("off-") || state.startsWith("on-")) { // the skids or wheels come off, and go on again
+            brake = 1;
+            String where = state.substring(state.indexOf('-') + 1);
+            if (state.startsWith("off-")) {
+                if (since == 1) {
+                    for (APart part : craft.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false);
+                    for (APart part : new java.util.ArrayList<>(craft.partsInSlots)) {
+                        if (part != null && part.placementDefinition.types.stream().anyMatch(type -> type.startsWith("ground_"))) {
+                            say("REFIT " + where + " takes off " + part.definition.systemName);
+                            craft.removePart(part, false, false);
+                        }
+                    }
+                }
+                if (since == 100) around(craft, where);
+                if (since == 160) go("on-" + where);
+            } else {
+                if (since == 1) {
+                    fromX = x;
+                    fromY = y;
+                    fromZ = z;
+                    most = least = y;
+                    fastest = 0;
+                    fit(craft);
+                }
+                most = Math.max(most, y);
+                least = Math.min(least, y);
+                fastest = Math.max(fastest, Math.sqrt(speed * speed + climb * climb));
+                if (since == 140) {
+                    say(String.format(Locale.ROOT, "REFIT %s y=%.3f to %.3f, highest %.3f lowest %.3f, moved %.3f %.3f, at most %.2f m/s, nose %.1f roll %.1f", where, fromY, y, most, least, x - fromX, z - fromZ, fastest, nose, roll));
+                    go(where.equals("level") ? "off-wall" : where.equals("wall") ? "off-roof" : where.equals("roof") ? "off-slope" : "end");
+                }
+            }
         } else if (state.equals("up-the-ramp")) { // up a slope, and back down by its own weight, tail first
             throttle = within(.5 * (2.5 - speed), 0, 1);
             rudder = within(2 * yaw + side * 2, -30, 30);

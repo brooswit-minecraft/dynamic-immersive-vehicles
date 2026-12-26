@@ -30,11 +30,13 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           # An aircraft's own plans (QuadTrace.fly).
-          "fly": (171, (), "fly"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
+          "fly": (171, (), "fly"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True),
           # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
           "steepfull": (245, (8, 16), False), "steepnear": (245, (8, 16), False),
           # From a standstill 4 blocks before it, at 5 m/s at most.
+          # One whole block high: a wall, which no tire may climb.
+          "wall": (266, (16,) if "@wall" in " ".join(sys.argv) else (), False),
           "steepfoot": (245, (8, 16), False),
           # As in a review of #78: 5.5 blocks before it, .8 throttle below 5 m/s and none above (patch_fixture.py).
           "steepcut": (245, (8, 16), False),
@@ -593,7 +595,7 @@ def drive(name, base, work, vehicle, neoforge, project):
         both = ["dynamicimmersivevehicles:narrow_track", "dynamicimmersivevehicles:single_track"]
         (files / "good.json").write_text(json.dumps({"format": 1, "vehicles": {f"{STATE['pack']}:{vehicle}": {"add": ["grouptest:unknown"], "remove": both}}}), encoding="utf-8")
         (files / "broken.json").write_text(json.dumps({"format": 7, "vehicles": {}}), encoding="utf-8")
-    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={(not os.environ.get('TRACE_TRUCK') and os.environ.get('TRY_TRAILER')) or STATE['pack'] + ':' + vehicle} -Ddiv.debugChassisContactTicks={1800 if scene else 6000}" if scene or vehicle.startswith("merc230") else ""
+    trace = "" if os.environ.get("TRACE_TRUCK") == "off" else f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={(not os.environ.get('TRACE_TRUCK') and os.environ.get('TRY_TRAILER')) or STATE['pack'] + ':' + vehicle} -Ddiv.debugChassisContactTicks={1800 if scene else 6000}" if scene or vehicle.startswith("merc230") else ""
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
