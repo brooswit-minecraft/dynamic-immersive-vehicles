@@ -32,7 +32,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           # An aircraft's own plans (QuadTrace.fly).
-          "fly": (171, (), "fly"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
+          "fly": (171, (), "fly"), "turn": (171, (), "turn"), "taxi": (171, (), "taxi"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
           "handback": (171, (), "handback"), "refittow": (171, (), "refittow"),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True),
           # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
@@ -164,7 +164,7 @@ def drive_step(server, words):
         root = STATE["csv"].parent
         (root / "air-go").write_text("go", encoding="utf-8")
         until = time.monotonic() + (240 if STATE["scene"] else 60)
-        while "end " not in (root / "air-phases.txt").read_text(encoding="utf-8"):
+        while not any(line.startswith("end ") for line in (root / "air-phases.txt").read_text(encoding="utf-8").splitlines()):  # not "descend "
             require(time.monotonic() < until, "the aircraft's schedule didn't end")
             time.sleep(.2)
         time.sleep(.5)
@@ -816,6 +816,8 @@ def main():
         missed = [run for run, found in judged.items() if not found]
         print(f"known to fail, and not noticed: {missed or 'none'}")
         return 1 if missed or failed else 0
+    if STATE["air"]:  # the road's limits don't fit a flight: flight.py judges it in a step of its own
+        judged = {run: found for run, found in judged.items() if run in STATE.get("refit", {})}
     failed += [run for run, found in judged.items() if found]
     print(f"failed runs: {failed or 'none'}")
     return 1 if failed else 0

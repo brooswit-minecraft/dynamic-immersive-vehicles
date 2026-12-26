@@ -187,7 +187,7 @@ public final class QuadTrace {
             aileron = 20 * Math.sin(since * .4);
             rudder = 20 * Math.sin(since * .3);
             brake = 1;
-            if (since == 100) go(plan.equals("fly") ? "run-up" : plan.equals("tail") ? "up-the-ramp" : plan.equals("gear") ? "gear-up" : plan.equals("refit") ? "off-level" : "spin-up");
+            if (since == 100) go(plan.equals("fly") || plan.equals("turn") ? "run-up" : plan.equals("taxi") ? "taxi" : plan.equals("tail") ? "up-the-ramp" : plan.equals("gear") ? "gear-up" : plan.equals("refit") ? "off-level" : "spin-up");
         } else if (state.equals("gear-up") || state.equals("gear-down")) {
             brake = 1;
             boolean has = gear(craft, state.equals("gear-up") ? 1 : 0);
@@ -236,6 +236,13 @@ public final class QuadTrace {
         } else if (state.equals("back-into-the-wall")) {
             if (since == 1) for (APart part : craft.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false); // an idling propeller still pulls
             if (since > 500) go("end");
+        } else if (state.equals("taxi") || state.startsWith("turn-") || state.equals("ahead")) { // about the field at a walk to a run, the nose wheel hard over
+            throttle = power = within(power + .01 * (4 - speed) - (since == 1 && state.equals("taxi") ? .5 : 0), 0, 1);
+            rudder = state.equals("turn-left") ? -20 : state.equals("turn-right") ? 20 : 0;
+            if (since == 120) go(state.equals("taxi") ? "turn-left" : state.equals("turn-left") ? "ahead" : state.equals("ahead") ? "turn-right" : "stand");
+        } else if (state.equals("stand")) {
+            brake = 1;
+            if (since == 120) go("end");
         } else if (state.equals("run-up")) {
             throttle = within(since / 40.0, 0, 1);
             rudder = within(2 * yaw + side + 8 * yawRate, -30, 30);
@@ -244,15 +251,15 @@ public final class QuadTrace {
             aileron = within(-1.5 * roll - 10 * rollRate, -20, 20);
             if (high > 2) go("climb");
             if (since > 700) go("never-off");
-        } else if (state.equals("climb") || state.equals("level") || state.equals("descend")) {
+        } else if (state.equals("climb") || state.startsWith("level") || state.startsWith("bank-") || state.equals("descend")) {
             double wantedClimb = state.equals("descend") ? (high > 3 ? -1.8 : -.7) : within((14 - high) * .4, -1.5, 2.5);
             boolean landing = state.equals("descend") && high < 4;
             trim = within(trim + .02 * (wantedClimb - climb), -4, 10);
             double wantedNose = within(trim + (wantedClimb - climb), landing ? -2 : -6, landing ? 8 : 11);
             elevator = within(1.2 * (wantedNose - nose) - 8 * noseRate, -15, 15);
-            double wantedRoll = within(.8 * yaw + .3 * side - .8 * right * .3, -12, 12);
+            double wantedRoll = state.equals("bank-left") ? 15 : state.equals("bank-right") ? -15 : within(.8 * yaw + .3 * side - .8 * right * .3, -12, 12);
             aileron = within(1.5 * (wantedRoll - roll) - 10 * rollRate, -20, 20);
-            rudder = within(.5 * yaw + 6 * yawRate, -15, 15);
+            rudder = state.startsWith("bank-") ? 0 : within(.5 * yaw + 6 * yawRate, -15, 15);
             double wantedSpeed = state.equals("descend") ? 18 : 26;
             power = within(power + .003 * (wantedSpeed - speed), 0, 1);
             throttle = within(power + .12 * (wantedSpeed - speed) - (state.equals("descend") && climb > wantedClimb + .5 ? .3 : 0), 0, 1);
@@ -261,8 +268,10 @@ public final class QuadTrace {
             else if (state.equals("level")) {
                 boolean folds = since == 5 ? gear(craft, 1) : since == 65 && gear(craft, 0);
                 if (since == 5) say("PLAN folding gear in the air: " + folds);
-                if (since == 125) go("descend");
-            } else if (state.equals("descend") && (high < .15 || since > 700)) {
+                if (since == 125) go(plan.equals("turn") ? "bank-left" : "descend");
+            } else if (state.startsWith("bank-") && since == 45) go(state.equals("bank-left") ? "bank-right" : "level-again");
+            else if (state.equals("level-again") && since == 140) go("descend");
+            else if (state.equals("descend") && (high < .15 || since > 700)) {
                 say(String.format(Locale.ROOT, "PLAN down=%s at %.1f m/s, sinking %.2f m/s, nose %.1f roll %.1f", high < .15, speed, -climb, nose, roll));
                 go(high < .15 ? "roll-out" : "never-down");
             }
@@ -300,6 +309,7 @@ public final class QuadTrace {
             else if (state.equals("let-down") && (high < .1 || since > 500)) go("shut-down");
             else if (state.equals("shut-down")) {
                 throttle = 0;
+                brake = since > 20 ? 1 : 0; // skids slide like a wheel rolls until somebody brakes, by Immersive Vehicles alone too
                 if (since > 200) go("end");
             }
         } else if (state.equals("end")) {
