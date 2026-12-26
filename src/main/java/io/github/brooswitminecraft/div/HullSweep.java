@@ -32,8 +32,9 @@ final class HullSweep {
  static double free(Vector3dc center, Vector3dc half, Quaterniondc turn, int up, double most, List<Piece> pieces) {
   double free = most;
   for (Piece piece : pieces) {
-   if (hidden(piece, up, pieces)) continue;
-   free = Math.min(free, until(center, half, turn, up, piece));
+   double until = until(center, half, turn, up, piece);
+   // Whether another one covers it means a look at all of them, so only the nearest are asked.
+   if (until < free && !hidden(piece, up, pieces)) free = until;
   }
   return Math.max(0, free);
  }
