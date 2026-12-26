@@ -68,8 +68,8 @@ final class TuningCommand {
  /** Everything {@link TuningProvenance#explainResponse} needs about a resolved vehicle, as plain
   * data - never an {@code EntityVehicleF_Physics} itself, so a test's {@link VehicleLookup} can
   * supply one without constructing any MTS/Sable object at all. */
- record ResolvedVehicle(String key, Overrides.Tuning liveTuning, List<String> installedPartKeys, Collection<String> groups) {
-  ResolvedVehicle(String key, Overrides.Tuning liveTuning, List<String> installedPartKeys) { this(key, liveTuning, installedPartKeys, List.of()); }
+ record ResolvedVehicle(String key, Overrides.Tuning liveTuning, List<String> installedPartKeys, Collection<String> groups, boolean groupsReplaced) {
+  ResolvedVehicle(String key, Overrides.Tuning liveTuning, List<String> installedPartKeys) { this(key, liveTuning, installedPartKeys, List.of(), false); }
  }
  /** The live-world-crossing seam {@link #run(CommandContext,VehicleLookup)} delegates to -
   * {@link #productionLookup} is the real implementation; a test supplies a fake one instead,
@@ -113,8 +113,9 @@ final class TuningCommand {
   }
   var resolved = result.resolved();
   for (String line : TuningProvenance.explainResponse(resolved.key(), resolved.liveTuning(), resolved.installedPartKeys())) send(source, line);
-  // Empty for a car, before the vehicle first stood on its wheels, and where its own selfRight* values count instead.
-  send(source, "[DIV] physics groups " + (resolved.groups().isEmpty() ? "none" : String.join(", ", resolved.groups())));
+  // None for a car, and before the vehicle first stood on its wheels.
+  send(source, "[DIV] physics groups " + (resolved.groupsReplaced() ? "not used, its own selfRight settings count instead"
+    : resolved.groups().isEmpty() ? "none" : String.join(", ", resolved.groups())));
   return 1;
  }
  /**
@@ -149,7 +150,8 @@ final class TuningCommand {
    if (part.definition == null) continue;
    installedPartKeys.add(part.definition.packID+":"+part.definition.systemName);
   }
-  return LookupResult.of(new ResolvedVehicle(key, liveTuning, installedPartKeys, PhysicsBridge.activeGroups(vehicle)));
+  return LookupResult.of(new ResolvedVehicle(key, liveTuning, installedPartKeys, PhysicsBridge.activeGroups(vehicle),
+    PhysicsBridge.groupsReplacedBySettings(vehicle)));
  }
  /**
   * The bounded reflective accessor {@link #productionLookup} needs (review comment 54227's own

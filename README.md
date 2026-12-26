@@ -1491,7 +1491,9 @@ to tip), a content pack or a data pack can say so, in any number of files at
 }
 ```
 
-A vehicle's name is `packID:systemName`, the same as in the settings file. The file is plain data
+A vehicle's name is `packID:systemName`, the same as in the settings file. It and the names of
+groups follow Minecraft's rule for names: lower case letters, digits, `_`, `-` and `.`, and `/`
+after the colon. `format` is the number 1. The file is plain data
 in your own jar: it needs no dependency on DIV and no code, and without DIV nothing reads it. A
 server's data packs work the same way, and `/reload` applies a change to vehicles that are already
 standing in the world.
@@ -1512,7 +1514,8 @@ below it.
 Groups never carry numbers. Numbers are for a server's own settings file, and those win: a vehicle
 with its own `selfRight...` values there gets exactly those, whatever its groups say.
 
-`/div tuning <vehicle>` shows the groups a vehicle is in.
+`/div tuning <vehicle>` shows the groups a vehicle is in, or says that its own `selfRight...` values
+count instead.
 
 ## Body tilt from IV's animations
 

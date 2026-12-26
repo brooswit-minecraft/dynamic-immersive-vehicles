@@ -1450,6 +1450,10 @@ public final class PhysicsBridge {
   VehicleBody body = registry.get(v);
   return body != null ? body.tuning() : null;
  }
+ /** Whether its own {@code selfRight*} settings, zero included, take the place of its groups. */
+ static boolean groupsReplacedBySettings(EntityVehicleF_Physics v) {
+  return registry.get(v) instanceof Body body && body.selfRightSet;
+ }
  /** The {@link PhysicsGroups} this vehicle is in right now, empty if it has no body. */
  static java.util.SortedSet<String> activeGroups(EntityVehicleF_Physics v) {
   return registry.get(v) instanceof Body body ? body.physicsGroups : java.util.Collections.emptySortedSet();
