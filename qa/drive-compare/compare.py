@@ -23,7 +23,8 @@ SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
 RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
-        "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-bare": ("new", "bare")}
+        "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-bare": ("new", "bare"),
+        "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "rampsteer": (100, (4, 8, 12, 16), True),
           "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
@@ -122,6 +123,8 @@ def drive_step(server, words):
         STATE["marks"] = [(line.split()[0], int(line.split()[1])) for line in (root / "air-phases.txt").read_text(encoding="utf-8").splitlines()]
         finished()
         return None
+    if STATE.get("reload"):
+        reload_groups(server)
     STATE["marks"] = [("start", int(rows()[-1]["tick"]))]
     if STATE["scene"]:
         ramp_script(said)
@@ -149,6 +152,28 @@ def drive_step(server, words):
     time.sleep(2)
     print("      keys:", ", ".join(said), flush=True)
     finished()
+
+
+def reload_groups(server):
+    """Add a data pack that takes the standing vehicle out of its groups, /reload, and ask DIV each time. "reload-back" then empties it again."""
+    def ask(when):
+        found = server.run("execute as @e[type=!minecraft:player] run div tuning @s", r"physics groups (.*)", 30)
+        print(f"RELOAD {STATE['reload']} {when}: groups {found.group(1)} | place {[rows()[-1][k] for k in ('x', 'y', 'z')]}", flush=True)
+    made = STATE["csv"].parent / "world" / "datapacks" / "reloadtest"
+    file = made / "data" / "reloadtest" / "dynamicimmersivevehicles" / "vehicle_groups" / "quad.json"
+    both = ["dynamicimmersivevehicles:narrow_track", "dynamicimmersivevehicles:single_track"]
+    ask("before")
+    file.parent.mkdir(parents=True)
+    (made / "pack.mcmeta").write_text(json.dumps({"pack": {"pack_format": 48, "description": "test"}}), encoding="utf-8")
+    file.write_text(json.dumps({"format": 1, "vehicles": {f"{STATE['pack']}:{os.environ['TRY_NAME']}": {"remove": both}}}), encoding="utf-8")
+    server.run("reload", r"Reloading", 30)
+    time.sleep(10)
+    ask("taken out")
+    if STATE["reload"] == "reload-back":
+        file.unlink()
+        server.run("reload", r"Reloading", 30)
+        time.sleep(10)
+        ask("file gone")
 
 
 def apart(server, hold):
@@ -359,6 +384,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     build, _, scene = name.partition("@")
     jar, extra = RUNS[build]
     STATE["scene"] = scene
+    STATE["reload"] = extra if extra and extra.startswith("reload") else ""
     os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 985 0 1" if scene else "171 160 985 0 1"
     name = name.replace("@", "-")
     logs, root, game = work / "logs" / name, base / "server", work / name
