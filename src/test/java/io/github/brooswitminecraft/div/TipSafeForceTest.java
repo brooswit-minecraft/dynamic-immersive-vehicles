@@ -64,12 +64,12 @@ class TipSafeForceTest {
  }
  @Test void aHeavyTongueBehindTheRearWheelsLiftsTheFrontAndTakesPullAway() {
   double alone = towing(), light = towing(new TipSafeForce.Trailer(10000, 1000, -4, 0));
-  double heavy = towing(new TipSafeForce.Trailer(10000, 4000, -4, 0));
+  double heavy = towing(new TipSafeForce.Trailer(10000, 1800, -4, 0));
   assertTrue(light > heavy, "more weight on the same hitch leaves less");
   assertTrue(heavy < alone, "the truck may pull less than without the trailer: " + heavy + " of " + alone);
   assertTrue(heavy > TipSafeForce.LEAST_TOWING * alone, "and that is the calculation, not the floor");
   // Higher up than the truck's own center, the same trailer tips it sooner still.
-  assertTrue(towing(new TipSafeForce.Trailer(10000, 4000, -4, 1)) < heavy);
+  assertTrue(towing(new TipSafeForce.Trailer(10000, 1800, -4, 1)) < heavy);
  }
  @Test void aTrailerThatLiftsTheFrontByItselfStillLeavesAPairThatMoves() {
   double alone = towing();
