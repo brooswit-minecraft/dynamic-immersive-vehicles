@@ -114,4 +114,37 @@ class LandingGearTest {
   double[] skids = {-1, 2.5}, once = LandingGear.balanced(skids, -8.19, 3.63);
   assertArrayEquals(once, LandingGear.balanced(skids, once[0], once[1]), 1e-9);
  }
+ /** The boxes of a helicopter: a cabin, a thin boom behind it that starts half way up, and a fin. */
+ private static final java.util.List<double[]> HELICOPTER = java.util.List.of(
+  new double[] {-1, -1.5, -2.2, 1, 1.2, 3.63}, new double[] {-.25, 0, -7.5, .25, .5, -2.2}, new double[] {-.8, -.3, -8.19, .8, 1.6, -7.2});
+ private static final double[] HULL = {-1, -1.5, -8.19, 1, 1.6, 3.63};
+
+ @Test void theTailThatIsLeftOutStaysSolidWhereTheHullIs() {
+  double[] ends = LandingGear.balanced(new double[] {-1, 2.5}, HULL[2], HULL[5]);
+  double[] tail = LandingGear.leftOutEnd(HELICOPTER, HULL, ends);
+  assertArrayEquals(new double[] {-.8, -.3, -8.19, .8, 1.6, ends[0]}, tail, EPS, "from the main box to the very end, and no lower than the tail hangs");
+ }
+
+ @Test void theSameHoldsForANoseThatIsLeftOut() {
+  var turned = HELICOPTER.stream().map(b -> new double[] {b[0], b[1], -b[5], b[3], b[4], -b[2]}).toList();
+  double[] hull = {-1, -1.5, -3.63, 1, 1.6, 8.19}, ends = LandingGear.balanced(new double[] {1, -2.5}, hull[2], hull[5]);
+  assertArrayEquals(new double[] {-.8, -.3, ends[1], .8, 1.6, 8.19}, LandingGear.leftOutEnd(turned, hull, ends), EPS);
+ }
+
+ @Test void nothingIsAddedToAHullThatKeepsBothEnds() {
+  assertNull(LandingGear.leftOutEnd(HELICOPTER, HULL, new double[] {HULL[2], HULL[5]}));
+  assertNull(LandingGear.leftOutEnd(HELICOPTER, HULL, new double[] {HULL[2] + .04, HULL[5]}), "a sliver");
+  assertNull(LandingGear.leftOutEnd(java.util.List.of(), HULL, new double[] {-3, HULL[5]}), "nothing solid there");
+ }
+
+ @Test void theEndNeverReachesOutOfTheHull() {
+  double[] hull = {-.5, 0, -8, .5, 1, 3.63};
+  assertArrayEquals(new double[] {-.5, 0, -8, .5, 1, -3}, LandingGear.leftOutEnd(HELICOPTER, hull, new double[] {-3, 3.63}), EPS);
+ }
+
+ @Test void theEndBarelyMovesTheWeight() {
+  double[] skids = {-1, 2.5}, ends = LandingGear.balanced(skids, HULL[2], HULL[5]), tail = LandingGear.leftOutEnd(HELICOPTER, HULL, ends);
+  double main = (ends[0] + ends[1]) / 2, all = main + LandingGear.END_SHARE * ((tail[2] + tail[5]) / 2 - main);
+  assertTrue(all > skids[0] + .29 * 3.5, "still close to a third of the way from the rear skids to the front ones, at " + all);
+ }
 }

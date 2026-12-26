@@ -3060,11 +3060,14 @@ public final class PhysicsBridge {
    if (!Double.isFinite(min.x) || max.x<=min.x || max.y<=min.y || max.z<=min.z) return false;
    // Compare with the hull this body really has, which balances on its landing gear and stands
    // clear of it.
-   if (standsOnGear) balanceOnGear(v,min,max);
+   Vector3d[] freshEnd=standsOnGear ? balanceOnGear(v,min,max) : null;
    if (min.y<hullUnderside && hullUnderside<max.y) min.y=hullUnderside;
    Vector3d freshCenter=new Vector3d(min).add(max).mul(.5);
    Vector3d freshHalf=new Vector3d(max).sub(min).mul(.5);
    double tolerance = 0.001;
+   if (freshEnd!=null && freshEnd[0].y<hullEndUnderside && hullEndUnderside<freshEnd[1].y) freshEnd[0].y=hullEndUnderside;
+   if ((freshEnd==null)!=(hullEndAtBuild==null) || freshEnd!=null
+     && (freshEnd[0].distance(hullEndAtBuild[0]) > tolerance || freshEnd[1].distance(hullEndAtBuild[1]) > tolerance)) return true;
    return center.distance(freshCenter) > tolerance || halfExtents.distance(freshHalf) > tolerance;
   }
   Body(ServerLevel level, EntityVehicleF_Physics v, Overrides.Tuning tuning) {
@@ -3114,9 +3117,12 @@ public final class PhysicsBridge {
    // The water sees the whole hull; only the collision box stands clear of the landing gear.
    this.hullVolume = (max.x-min.x)*(max.y-min.y)*(max.z-min.z)*tuning.hullFillFactor;
    standsOnGear=planTick(flight, hasFloatDevice(v), installedPropellers(v)).stepper()!=Stepper.GROUND;
-   if (standsOnGear) balanceOnGear(v,min,max);
+   Vector3d[] hullEnd=standsOnGear ? balanceOnGear(v,min,max) : null;
    hullUnderside=standsOnGear ? hullUnderside(v,min,max) : Double.NEGATIVE_INFINITY;
    lastSeenUnderside=hullUnderside;
+   hullEndUnderside=hullEnd!=null ? hullUnderside(v,hullEnd[0],hullEnd[1]) : Double.NEGATIVE_INFINITY;
+   if (hullEnd!=null) hullEnd[0].y=Math.max(hullEnd[0].y,hullEndUnderside);
+   hullEndAtBuild=hullEnd;
    if (min.y<hullUnderside) min.y=hullUnderside;
    center=new Vector3d(min).add(max).mul(.5);
    Vector3d half=new Vector3d(max).sub(min).mul(.5);
@@ -3242,7 +3248,7 @@ public final class PhysicsBridge {
     var taperPlan=endTaperPlan(vehicleKey, taperConfig, endTaperEligibleAtBuild, "single", new Vector3d(half), mass);
     box=taperPlan!=null
       ? new BoxPhysicsObject(new Pose3d(position,q,new Vector3d(),new Vector3d(1)),new Vector3d(taperPlan.centralHalfExtents()),taperPlan.centralMassKg())
-      : new BoxPhysicsObject(new Pose3d(position,q,new Vector3d(),new Vector3d(1)),half,mass);
+      : new BoxPhysicsObject(new Pose3d(position,q,new Vector3d(),new Vector3d(1)),half,hullEnd!=null ? mass*(1-LandingGear.END_SHARE) : mass);
     var physics=SubLevelContainer.getContainer(level).physicsSystem();
     physics.addObject(box);
     // From here on, box is a live Sable object; any failure before this constructor returns
@@ -3258,6 +3264,11 @@ public final class PhysicsBridge {
       h.addLinearAndAngularVelocity(initialVelocity,new Vector3d());
      }
      if (taperPlan != null) taper=ChassisEndTaperBodies.create(level,box,new Vector3d(position),q,taperPlan,null,
+       endTaperSeed(inherited,initialVelocity),inherited!=null?inherited.angularVelocity():new Vector3d());
+     // Only an aircraft has an end like this, and only a ground vehicle has a taper.
+     else if (hullEnd != null) taper=ChassisEndTaperBodies.attach(level,box,new Vector3d(position),q,
+       new ChassisEndTaper.Piece("hullEnd",new Vector3d(hullEnd[0]).add(hullEnd[1]).mul(.5).sub(center),new Quaterniond(),
+         new Vector3d(hullEnd[1]).sub(hullEnd[0]).mul(.5),mass*LandingGear.END_SHARE,0,0),
        endTaperSeed(inherited,initialVelocity),inherited!=null?inherited.angularVelocity():new Vector3d());
     } catch (RuntimeException ex) {
      physics.removeObject(box);
@@ -3340,14 +3351,39 @@ public final class PhysicsBridge {
   private final boolean standsOnGear;
   private final double hullUnderside;
   private double lastSeenUnderside;
+  /** The end of the hull that is held to the main box as a light box of its own, as built, or null,
+   * and the lowest it reaches because of the landing gear. */
+  private final Vector3d[] hullEndAtBuild;
+  private final double hullEndUnderside;
   /** Draws an end of the box in where the airframe's middle isn't over its landing gear
    * ({@link LandingGear#balanced}). Goes by where the gear is mounted, whether it is folded away or
-   * not, so the weight doesn't move when the gear does. */
-  private static void balanceOnGear(EntityVehicleF_Physics v, Vector3d min, Vector3d max) {
+   * not, so the weight doesn't move when the gear does.
+   * @return the least and greatest corner of the end that was left out, or null when none was */
+  private static Vector3d[] balanceOnGear(EntityVehicleF_Physics v, Vector3d min, Vector3d max) {
    double[] z=installedGroundParts(v).stream().filter(g -> !Classification.isFloatDevice(g.definition.ground))
      .mapToDouble(g -> PartPlace.atRest(g).z).toArray();
    double[] ends=LandingGear.balanced(z,min.z,max.z);
+   if (ends[0]==min.z && ends[1]==max.z) return null;
+   double[] end=LandingGear.leftOutEnd(hullBoxes(v),new double[]{min.x,min.y,min.z,max.x,max.y,max.z},ends);
    min.z=ends[0]; max.z=ends[1];
+   return end==null ? null : new Vector3d[]{new Vector3d(end[0],end[1],end[2]),new Vector3d(end[3],end[4],end[5])};
+  }
+  /** Every box {@link #computeChassisBounds} counts, where it is now. */
+  private static List<double[]> hullBoxes(EntityVehicleF_Physics v) {
+   var boxes=new java.util.ArrayList<double[]>();
+   for (var group : v.definition.collisionGroups) {
+    minecrafttransportsimulator.baseclasses.TransformationMatrix place=null;
+    if (group.animations!=null && !group.animations.isEmpty()) {
+     var switchbox=new minecrafttransportsimulator.baseclasses.AnimationSwitchbox(v,group.animations,group.applyAfter);
+     if (!switchbox.runSwitchbox(0f,false)) continue;
+     place=switchbox.netMatrix;
+    }
+    for (var c : group.collisions) {
+     var at=place==null ? c.pos : c.pos.copy().transform(place);
+     boxes.add(new double[]{at.x-c.width/2,at.y-c.height/2,at.z-c.width/2,at.x+c.width/2,at.y+c.height/2,at.z+c.width/2});
+    }
+   }
+   return boxes;
   }
   private double hullUnderside(EntityVehicleF_Physics v, Vector3d min, Vector3d max) {
    var gear=landingGear(v).stream()
@@ -3365,16 +3401,17 @@ public final class PhysicsBridge {
    * built with and has stopped moving: gear installed, removed, folded away or let down. */
   boolean landingGearChanged(EntityVehicleF_Physics v) {
    if (!standsOnGear) return false;
-   double fresh;
+   double fresh, freshEnd=hullEndUnderside;
    try {
     var bounds=computeChassisBounds(v);
     if (!Double.isFinite(bounds[0].y) || bounds[1].y<=bounds[0].y) return false;
-    balanceOnGear(v,bounds[0],bounds[1]);
+    var end=balanceOnGear(v,bounds[0],bounds[1]);
     fresh=hullUnderside(v,bounds[0],bounds[1]);
+    if (end!=null) freshEnd=hullUnderside(v,end[0],end[1]);
    } catch (RuntimeException ignored) { return false; }
    boolean settled=Math.abs(fresh-lastSeenUnderside)<1e-4;
    lastSeenUnderside=fresh;
-   return settled && Math.abs(fresh-hullUnderside)>.1;
+   return settled && (Math.abs(fresh-hullUnderside)>.1 || hullEndAtBuild!=null && Math.abs(freshEnd-hullEndUnderside)>.1);
   }
   /** True when this vehicle asked for tapered ends and its ground/flotation mode no longer matches
    * the one the taper was (or wasn't) built under - {@code active()} then rebuilds the body. */
@@ -4552,7 +4589,7 @@ public final class PhysicsBridge {
    * {@link #contactTraceWindow} is non-null (explicitly enabled for this vehicle).
    */
   private static String taperLabel(ChassisEndTaper.Piece piece) {
-   return switch (piece.label()) { case "front" -> "taperFront"; case "rear" -> "taperRear"; default -> "taperFiller"; };
+   return switch (piece.label()) { case "front" -> "taperFront"; case "rear" -> "taperRear"; case "hullEnd" -> "hullEnd"; default -> "taperFiller"; };
   }
   private void traceChassisContact(EntityVehicleF_Physics v, int tick, List<ChassisContactTrace.WheelState> wheelStates, Quaterniond inverse, Vector3d velocity) {
    double throttle=v.throttleVar.currentValue;

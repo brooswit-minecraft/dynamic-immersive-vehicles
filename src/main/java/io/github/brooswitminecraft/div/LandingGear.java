@@ -60,6 +60,37 @@ final class LandingGear {
   return new double[] {wanted - half, wanted + half};
  }
 
+ /** What the end of the hull that {@link #balanced} leaves out weighs, as a share of the whole
+  * vehicle: enough to push the rest of it about when it hits something, too little to move the
+  * vehicle's weight off its gear. */
+ static final double END_SHARE = 0.02;
+ /** An end shorter than this many blocks isn't worth a box of its own. */
+ static final double MIN_END = 0.05;
+
+ /**
+  * The solid shape of the end of the hull that {@link #balanced} leaves out, so that a long tail
+  * still hits what is in its way. As wide, low and high as the hull's own boxes are in that stretch.
+  *
+  * @param boxes the hull's own boxes, each as least x, y, z and greatest x, y, z
+  * @param hull the whole hull, in the same order; the result never reaches out of it
+  * @param ends the rear and front end {@link #balanced} gave
+  * @return that end in the same order, or null when nothing solid was left out
+  */
+ static double[] leftOutEnd(Iterable<double[]> boxes, double[] hull, double[] ends) {
+  boolean tail = ends[0] - hull[2] >= hull[5] - ends[1];
+  double from = tail ? hull[2] : ends[1], to = tail ? ends[0] : hull[5];
+  if (!(to - from >= MIN_END)) return null;
+  double[] end = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, from, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, to};
+  for (double[] box : boxes) {
+   if (!(box[2] < to && box[5] > from)) continue;
+   for (int i = 0; i < 2; i++) {
+    end[i] = Math.min(end[i], Math.max(box[i], hull[i]));
+    end[i + 3] = Math.max(end[i + 3], Math.min(box[i + 3], hull[i + 3]));
+   }
+  }
+  return end[3] > end[0] && end[4] > end[1] ? end : null;
+ }
+
  /**
   * Whether gear has folded up from where it is mounted by more than its own radius, which is more
   * than suspension moves it. The collision box doesn't stand clear of such gear: the aircraft lies

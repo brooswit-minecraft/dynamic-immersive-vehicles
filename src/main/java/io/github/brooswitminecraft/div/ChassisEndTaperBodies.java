@@ -37,7 +37,8 @@ public final class ChassisEndTaperBodies {
  public record PieceBody(ChassisEndTaper.Piece piece, BoxPhysicsObject box, RigidBodyHandle handle,
    PhysicsConstraintHandle fixedJoint, PhysicsConstraintHandle upperJoint, PhysicsConstraintHandle besideJoint) {}
 
- /** Everything one tapered chassis adds on top of its target box. */
+ /** Everything one tapered chassis adds on top of its target box. {@code plan} is null for a piece
+  * put on by {@link #attach}. */
  public record Assembly(ChassisEndTaper.Plan plan, List<PieceBody> pieces) {
   public boolean isActive() {
    for (PieceBody p : pieces) if (!p.box().isActive()) return false;
@@ -54,13 +55,25 @@ public final class ChassisEndTaperBodies {
   */
  public static Assembly create(ServerLevel level, BoxPhysicsObject target, Vector3dc targetPosition, Quaterniond targetOrientation,
    ChassisEndTaper.Plan plan, BoxPhysicsObject upperBox, Function<Vector3d, Vector3d> seedVelocity, Vector3dc seedAngularVelocity) {
+  return build(level, target, targetPosition, targetOrientation, plan, plan.pieces(), upperBox, seedVelocity, seedAngularVelocity);
+ }
+
+ /** Holds one more solid box to a single-box vehicle in the same way, with no taper: the end of an
+  * aircraft's hull that {@link LandingGear#balanced} leaves out of its main box. */
+ static Assembly attach(ServerLevel level, BoxPhysicsObject target, Vector3dc targetPosition, Quaterniond targetOrientation,
+   ChassisEndTaper.Piece piece, Function<Vector3d, Vector3d> seedVelocity, Vector3dc seedAngularVelocity) {
+  return build(level, target, targetPosition, targetOrientation, null, List.of(piece), null, seedVelocity, seedAngularVelocity);
+ }
+
+ private static Assembly build(ServerLevel level, BoxPhysicsObject target, Vector3dc targetPosition, Quaterniond targetOrientation,
+   ChassisEndTaper.Plan plan, List<ChassisEndTaper.Piece> pieces, BoxPhysicsObject upperBox, Function<Vector3d, Vector3d> seedVelocity, Vector3dc seedAngularVelocity) {
   var physics = SubLevelContainer.getContainer(level).physicsSystem();
   List<PieceBody> built = new ArrayList<>();
   // Created-so-far resources, for rollback in reverse order.
   List<PhysicsConstraintHandle> joints = new ArrayList<>();
   List<BoxPhysicsObject> boxes = new ArrayList<>();
   try {
-   for (ChassisEndTaper.Piece piece : plan.pieces()) {
+   for (ChassisEndTaper.Piece piece : pieces) {
     Vector3d position = ChassisEndTaper.pieceWorldPosition(targetPosition, targetOrientation, piece);
     Quaterniond orientation = ChassisEndTaper.pieceWorldOrientation(targetOrientation, piece);
     BoxPhysicsObject pieceBox = new BoxPhysicsObject(new Pose3d(position, orientation, new Vector3d(), new Vector3d(1)),
@@ -89,10 +102,10 @@ public final class ChassisEndTaperBodies {
     handle.addLinearAndAngularVelocity(seedVelocity.apply(new Vector3d(position)), new Vector3d(seedAngularVelocity));
     built.add(new PieceBody(piece, pieceBox, handle, fixed, upperJoint, null));
    }
-   if (plan.filler() != null) {
+   if (plan != null && plan.filler() != null) {
     // The end box leans back over the filler box beside it. Same contacts-off joint as above.
-    int filler = plan.pieces().indexOf(plan.filler());
-    PieceBody one = built.get(filler), beside = built.get(plan.pieces().indexOf(plan.besideFiller()));
+    int filler = pieces.indexOf(plan.filler());
+    PieceBody one = built.get(filler), beside = built.get(pieces.indexOf(plan.besideFiller()));
     var filter = physics.getPipeline().addConstraint(one.box(), beside.box(), new GenericConstraintConfiguration(
       new Vector3d(), new Vector3d(), new Quaterniond(), new Quaterniond()));
     if (filter == null || !filter.isValid()) throw new IllegalStateException("chassis end taper contact filter (filler) construction failed or returned invalid");
