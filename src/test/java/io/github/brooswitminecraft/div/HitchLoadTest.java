@@ -66,4 +66,19 @@ class HitchLoadTest {
   assertEquals(0, load.follow(30000, 34000, false), 0, "uncoupled");
   assertEquals(-400, load.follow(30000, 34000, true), 1e-9, "a bump moves it by a tenth");
  }
+ /** The Burro and its trailer, as driven: 8150 and 10000 kg, 31000 N on the hitch. */
+ private static double pairPull(double truckGrade, double trailerGrade) {
+  return 8150 * GRAVITY * truckGrade + HitchLoad.pull(10000 * GRAVITY, 31000, trailerGrade) + 31000 * truckGrade;
+ }
+ @Test void aTruckCarriesTheHitchUpTheRampWhileItsTrailerIsStillOnTheFlat() {
+  double wheels = (8150 * GRAVITY + 31000) * .26;
+  assertEquals(wheels, pairPull(.26, 0), 1e-6);
+  double left = 8150 * GRAVITY * .26, weight = 18150 * GRAVITY;
+  assertTrue(HillForce.drive(8000, weight, left) < wheels, "left out, full throttle doesn't hold it");
+  assertTrue(HillForce.drive(8000, weight, pairPull(.26, 0)) >= wheels + 8000 - 1e-6, "counted, it pulls as on the flat");
+ }
+ @Test void onOneSlopeItMakesNoDifferenceWhoCarriesIt() {
+  assertEquals(18150 * GRAVITY * .2, pairPull(.2, .2), 1e-6);
+  assertTrue(pairPull(0, .2) < 10000 * GRAVITY * .2, "over the crest the truck has that part up already");
+ }
 }
