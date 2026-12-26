@@ -908,7 +908,8 @@ public final class PhysicsBridge {
   // Nobody near enough: Sable would take a new body away again a tick later. A vehicle on its own waits
   // where it is, as every other entity there does, and keeps its speed for when somebody comes near. A
   // towed one goes on following its hitch the native way, as it does while its towing vehicle has no body.
-  if (!registry.isActive(v) && !keepsBody(server, v)) {
+  // It gives up a body it still has when the vehicle ahead waits: nothing would hold it on a slope.
+  if (BodyRange.waits(v, PhysicsBridge::towing, at -> registry.isActive(at) || keepsBody(server, at))) {
    GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "notSimulated:"+key);
    return towed ? deactivate(v) : true;
   }
@@ -929,15 +930,21 @@ public final class PhysicsBridge {
   EntityVehicleF_Physics desired = towingVehicleActive ? towedByConnection.towingVehicle : null;
   return reconcileOrRollBack(registry, hitches, v, hitches.isCoherentlyJointedTo(v, desired), () -> reconcileHitch(v, towedByConnection), VehicleBody::remove);
  }
+ private static EntityVehicleF_Physics towing(EntityVehicleF_Physics v) {
+  return v.towedByConnection == null ? null : v.towedByConnection.towingVehicle;
+ }
  /** Whether Sable would keep a body built for this vehicle where it stands, see {@link BodyRange}. */
  private static boolean keepsBody(ServerLevel level, EntityVehicleF_Physics v) {
-  BodyRange.Chunks chunks = (x, z) -> PhysicsChunkTicketManager.isChunkLoadedEnough(level, x, z);
-  if (!BodyRange.middle(v.position.x, v.position.z, chunks)) return false;
-  Vector3d[] bounds;
-  try { bounds = Body.computeChassisBounds(v); } catch (RuntimeException broken) { return true; } // the body's own constructor judges that
   var r = v.orientation;
-  return BodyRange.whole(bounds[0], bounds[1], new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22),
-    new Vector3d(v.position.x, v.position.y, v.position.z), chunks);
+  return BodyRange.keeps(() -> boxToBuild(v), new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22),
+    new Vector3d(v.position.x, v.position.y, v.position.z), (x, z) -> PhysicsChunkTicketManager.isChunkLoadedEnough(level, x, z));
+ }
+ /** The box the vehicle's next body gets, from the same method as in that body's own constructor: the two
+  * kinds of body don't count the same collision groups. */
+ private static Vector3d[] boxToBuild(EntityVehicleF_Physics v) {
+  boolean ground = Classification.eligible(v.definition, installedGroundDevices(v), installedPropellers(v),
+    Overrides.isOptedOut(v.definition.packID + ":" + v.definition.systemName));
+  return ground ? Body.computeChassisBounds(v) : BuoyantBody.hullBounds(v.definition);
  }
  /** Whether the given towing vehicle's own active VehicleBody exposes {@link HitchAnchor} - a
   * ground/flight/rotor {@code Body} or (MINECRAFT-545) a float-only {@link BuoyantBody} - rather
