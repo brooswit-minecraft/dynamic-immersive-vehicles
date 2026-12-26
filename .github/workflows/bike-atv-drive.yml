@@ -43,8 +43,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@side,new-1@side', expect: '', judge: '', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@side,new-1@side', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@side,new-1@side', expect: '', judge: '', cuts: '', again: 2}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@side,new-1@side', expect: '', judge: '', cuts: '', again: 2}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: 'flight', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@turn', expect: '', judge: 'flight', cuts: '', again: 2}
+          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@dense', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: before, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@refittow', expect: '', judge: '--need-joint', cuts: '', again: 2}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -55,7 +59,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {ref: '${{ env.JUDGE_REF }}', path: judge, persist-credentials: false}
       - uses: actions/checkout@v4 # #105, the judge of a flight
-        with: {ref: c6da6d5f14b0362ae191be9eeff1e3cff6b3192b, path: flight, persist-credentials: false}
+        with: {ref: eb2df8e6880dac8b9eac73fd4759fbc5afdd6e94, path: flight, persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/setup-java@v4
@@ -135,7 +139,7 @@ jobs:
         run: for r in $(ls -d build/drive/logs/*/); do echo "LIFE $r"; grep -hoE 'DIVT L .*' $r/server.log | head -6000; done
       - name: Show the movement stream
         if: always()
-        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIVT [NW] .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT (C|HANDBACK|NEWBODY) .*' $r/server.log | head -400; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIV chassisEndTaper.*' $r/server.log | head -5; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
+        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIVT [NW] .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT (LIFT|C|HANDBACK|NEWBODY) .*' $r/server.log | head -400; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIV chassisEndTaper.*' $r/server.log | head -5; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"

@@ -137,6 +137,22 @@ public final class QuadTrace {
     /** Builds what stands around the craft while its skids are off, and takes the last thing away. */
     private void around(EntityVehicleF_Physics craft, String where) {
         var level = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer().overworld();
+        if (where.startsWith("dense")) { // layered blocks of all heights, stacked everywhere the turned hull isn't
+            var block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.parse("dynamicterrain:layered_sandstone"));
+            var layers = (net.minecraft.world.level.block.state.properties.IntegerProperty) block.getStateDefinition().getProperty("layers");
+            var o = craft.orientation;
+            int laid = 0, highest = layers.getPossibleValues().stream().mapToInt(n -> n).max().orElse(1);
+            for (int bx = (int) Math.floor(craft.position.x) - 10; bx <= craft.position.x + 10; bx++) for (int bz = (int) Math.floor(craft.position.z) - 10; bz <= craft.position.z + 10; bz++) {
+                double dx = bx + .5 - craft.position.x, dz = bz + .5 - craft.position.z, across = dx * o.m00 + dz * o.m20, along = dx * o.m02 + dz * o.m22;
+                boolean hull = Math.abs(across) < 1.69 + .8 && along > -8.2 - .8 && along < 3.63 + .8;
+                for (int y = 160; y <= 165 && !hull; y++) {
+                    level.setBlock(new net.minecraft.core.BlockPos(bx, y, bz), block.defaultBlockState().setValue(layers, 1 + Math.floorMod(bx * 7 + bz * 5 + y * 3, highest)), 2);
+                    laid++;
+                }
+            }
+            say("REFIT built " + where + ": " + laid + " layered blocks, it stands at " + craft.position.y + " turned " + Math.toDegrees(Math.atan2(o.m02, o.m22)));
+            return;
+        }
         int cx = (int) Math.floor(craft.position.x), cz = (int) Math.floor(craft.position.z);
         var air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
         var stone = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
@@ -187,7 +203,7 @@ public final class QuadTrace {
             aileron = 20 * Math.sin(since * .4);
             rudder = 20 * Math.sin(since * .3);
             brake = 1;
-            if (since == 100) go(plan.equals("fly") || plan.equals("turn") ? "run-up" : plan.equals("taxi") ? "taxi" : plan.equals("tail") ? "up-the-ramp" : plan.equals("gear") ? "gear-up" : plan.equals("refit") ? "off-level" : "spin-up");
+            if (since == 100) go(plan.equals("fly") || plan.equals("turn") ? "run-up" : plan.equals("taxi") ? "taxi" : plan.equals("tail") ? "up-the-ramp" : plan.equals("gear") ? "gear-up" : plan.equals("refit") ? "off-level" : plan.equals("dense") ? "off-dense1" : "spin-up");
         } else if (state.equals("gear-up") || state.equals("gear-down")) {
             brake = 1;
             boolean has = gear(craft, state.equals("gear-up") ? 1 : 0);
@@ -202,6 +218,13 @@ public final class QuadTrace {
             }
             if (state.startsWith("off-")) {
                 if (since == 1) {
+                    if (where.equals("dense1")) { // half across the blocks, so that the most of them lie in the box around the hull
+                        o.m00 = o.m22 = Math.cos(Math.PI / 4);
+                        o.m02 = Math.sin(Math.PI / 4);
+                        o.m20 = -o.m02;
+                        o.m01 = o.m10 = o.m12 = o.m21 = 0;
+                        o.m11 = 1;
+                    }
                     for (APart part : craft.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false);
                     for (APart part : new java.util.ArrayList<>(craft.partsInSlots)) {
                         if (part != null && part.placementDefinition.types.stream().anyMatch(type -> type.startsWith("ground_"))) {
@@ -226,7 +249,7 @@ public final class QuadTrace {
                 fastest = Math.max(fastest, Math.sqrt(speed * speed + climb * climb));
                 if (since == 140) {
                     say(String.format(Locale.ROOT, "REFIT %s y=%.3f to %.3f, highest %.3f lowest %.3f, moved %.3f %.3f, at most %.2f m/s, nose %.1f roll %.1f", where, fromY, y, most, least, x - fromX, z - fromZ, fastest, nose, roll));
-                    go(where.equals("level") ? "off-wall" : where.equals("wall") ? "off-roof" : where.equals("roof") ? "off-bud" : where.equals("bud") ? "off-slope" : "end");
+                    go(where.equals("level") ? "off-wall" : where.equals("wall") ? "off-roof" : where.equals("roof") ? "off-bud" : where.equals("bud") ? "off-slope" : where.startsWith("dense") && !where.equals("dense5") ? "off-dense" + (where.charAt(5) - '0' + 1) : "end");
                 }
             }
         } else if (state.equals("up-the-ramp")) { // up a slope, and back down by its own weight, tail first
@@ -256,7 +279,8 @@ public final class QuadTrace {
             boolean landing = state.equals("descend") && high < 4;
             trim = within(trim + .02 * (wantedClimb - climb), -4, 10);
             double wantedNose = within(trim + (wantedClimb - climb), landing ? -2 : -6, landing ? 8 : 11);
-            elevator = within(1.2 * (wantedNose - nose) - 8 * noseRate, -15, 15);
+            double firm = within(196 / (speed * speed), .2, 1); // the tail bites harder the faster it flies
+            elevator = within(firm * (1.2 * (wantedNose - nose) - 8 * noseRate), -15, 15);
             double wantedRoll = state.equals("bank-left") ? 15 : state.equals("bank-right") ? -15 : within(.8 * yaw + .3 * side - .8 * right * .3, -12, 12);
             aileron = within(1.5 * (wantedRoll - roll) - 10 * rollRate, -20, 20);
             rudder = state.startsWith("bank-") ? 0 : within(.5 * yaw + 6 * yawRate, -15, 15);
@@ -365,6 +389,8 @@ public final class QuadTrace {
         double work = (System.nanoTime() - began) / 1e6;
         double gap = before == 0 ? 0 : (began - before) / 1e6;
         tick++;
+        String phase = refitAt > 0 && tick - refitAt < 130 ? "tow+" + (tick - refitAt) : state.startsWith("on-") && since < 12 || state.startsWith("off-") && since >= 148 ? state + "+" + since : "";
+        if (!phase.isEmpty()) say(String.format(Locale.ROOT, "WORK %s server=%d %.3f ms", phase, server.getTickCount(), work));
         int count = 0;
         EntityVehicleF_Physics car = null;
         EntityVehicleF_Physics trailer = null;

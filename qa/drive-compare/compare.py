@@ -32,7 +32,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           # An aircraft's own plans (QuadTrace.fly).
-          "fly": (171, (), "fly"), "turn": (171, (), "turn"), "taxi": (171, (), "taxi"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
+          "fly": (171, (), "fly"), "turn": (171, (), "turn"), "taxi": (171, (), "taxi"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "dense": (171, (), "dense"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
           "handback": (171, (), "handback"), "refittow": (171, (), "refittow"),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True),
           # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
@@ -91,7 +91,7 @@ def make_ground(server):
             def lay(west, east, z0, z1, high):  # high in layers of a sixteenth
                 full, layer = (high - 1) // 16, (high - 1) % 16 + 1
                 if full:
-                    server.run(f"fill {west} 160 {z0} {east} {159 + full} {z1} minecraft:stone_bricks", r"Successfully filled", 60)
+                    server.run(f"fill {west} 160 {z0} {east} {159 + full} {z1} minecraft:stone_bricks", r"Successfully filled|No blocks were filled", 60)
                 server.run(f"fill {west} {160 + full} {z0} {east} {160 + full} {z1} dynamicterrain:layered_sandstone[layers={layer}]", r"Successfully filled", 60)
             for k in range(1, 9):  # a hip: the lower of the side slope and the lead-in
                 lay(x - 5 + k, x + 9, FOOT + k - 1, FOOT + 75, 4 * k)
@@ -429,10 +429,12 @@ def ramp_script(said):
             press("brake", ["s"], stop, 6)
             press("stand", [], lambda data: False, 2)
             ask("qa-refit")
-            press("refit", [], lambda data: False, 11)
+            # Another body for the trailer is another joint for the hitch, so judge.py is told to look for exactly one each time.
+            press("qa-rehook wheels off", [], lambda data: False, 3.5)
+            press("qa-rehook wheels on", [], lambda data: False, 7)
         cruise("roll", None, lambda z: z > 1030, 20, top=.3)
         ask("qa-newbody" if steer == "refittow" else "qa-handback")
-        press("let go", [], lambda data: False, 2)
+        press("let go" if steer == "handback" else "qa-rehook new body", [], lambda data: False, 2)
         press("brake at the end", ["s"], stop, 8)
         time.sleep(3)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
@@ -728,7 +730,7 @@ def drive(name, base, work, vehicle, neoforge, project):
         print(f"REST {name} server {line}")
     for line in seen.get("clientRest", []):
         print(f"REST {name} client {line}")
-    if STATE["air"] and scene == "refit":
+    if STATE["air"] and scene in ("refit", "dense"):
         STATE.setdefault("refit", {})[name] = refit(name, said, (logs / "client.log").read_text(encoding="utf-8", errors="replace").splitlines())
     if os.environ["TRY_SEEN"]:
         told(name, said, (logs / "client.log").read_text(encoding="utf-8", errors="replace").splitlines())

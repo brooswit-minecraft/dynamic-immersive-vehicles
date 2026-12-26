@@ -2,6 +2,7 @@
 DIVT H <tick> <trailer> ... joint=<which> valid=<..> filters=<kept>/<made>   every 10th tick of a coupled trailer
 qa-newbody    the next tick gives the driven vehicle a new body
 qa-handback   the next tick gives the driven vehicle a new body, and that body can't be made: Immersive Vehicles gets it back
+DIVT LIFT ... what looking for the ground under a new body costs in the running game, with the blocks fetched and with every number of the box
 DIVT C ...    what the search for the ground under the tires costs, and what one look under each axle costs, every 200 ticks"""
 import os
 HERE = 'src/main/java/io/github/brooswitminecraft/div/'
@@ -67,6 +68,22 @@ once('  boolean alreadyActive = registry.isActive(v);\n', '''  if (divtFails==v 
 ''')
 a = '   System.out.println("DIVT L "+level.getServer().getTickCount()+" - remove body=#"+divtNumber'
 once(a, a + '+" players="+level.players().size()+" loaded="+level.isLoaded(net.minecraft.core.BlockPos.containing(box.getPose().position().x(),box.getPose().position().y(),box.getPose().position().z()))')
+lift = '  private static double liftOutOfGround('
+if lift in s:
+    head = s[s.index(lift):s.index('{', s.index(lift)) + 1]
+    once(head, '''  private static int divtLifts, divtPieces; private static long divtFetch;
+''' + head + '''
+   divtPieces=0; divtFetch=0; long from=System.nanoTime();
+   double lifted=divtLift(level,v,q,oldUnderside,min,max);
+   long whole=System.nanoTime()-from;
+   System.out.println(String.format(java.util.Locale.ROOT,"DIVT LIFT %d no=%d %s us=%.1f fetching=%.1f pieces=%d lift=%.4f size=%.2fx%.2fx%.2f",
+     divtTick(v),++divtLifts,v.definition.systemName,whole/1e3,divtFetch/1e3,divtPieces,lifted,max.x-min.x,max.y-min.y,max.z-min.z));
+   return lifted;
+  }
+''' + head.replace('liftOutOfGround', 'divtLift'))
+    once('   List<HullSweep.Piece> pieces=new ArrayList<>();\n', '   long divtFrom=System.nanoTime(); List<HullSweep.Piece> pieces=new ArrayList<>();\n')
+    a = s.index('   return pieces;\n', s.index('long divtFrom=System.nanoTime(); List<HullSweep.Piece>'))
+    s = s[:a] + '   divtPieces+=pieces.size(); divtFetch+=System.nanoTime()-divtFrom;\n' + s[a:]
 open(p, 'w').write(s)
 
 if rays:
