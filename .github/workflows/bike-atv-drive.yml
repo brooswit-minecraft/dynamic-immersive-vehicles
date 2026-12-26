@@ -43,10 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: 'flight', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: 'flight', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@turn', expect: '', judge: 'flight', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@hover', expect: '', judge: 'flight', cuts: '', again: 1}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: before, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint', cuts: '', again: 1}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
