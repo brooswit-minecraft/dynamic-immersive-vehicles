@@ -28,7 +28,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-bare": ("new", "bare"),
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
-SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
+SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
 FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
 
@@ -347,15 +347,18 @@ def ramp_script(said):
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
     cruise("approach", None, lambda z: z > FOOT + 1, 12)
-    if steer in ("crest", "crestgo", "crestgone", "cresttruck"):  # stop with the hitch over the crest, let go, take it again, change the hook, drive on
+    if steer in ("crest", "crestgo", "crestgone", "cresttruck", "crestheld"):  # stop with the hitch over the crest, let go, take it again, change the hook, drive on
         cruise("over the crest", None, lambda z: z > crest + 4, 20)
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         (STATE["csv"].parent / "qa-watch").write_text("now", encoding="utf-8")
         press("stand", [], lambda data: False, 3)
         if steer == "crestgone":  # the trailer's boxes go in the tick it is let go, as when its ground is unloaded
             (STATE["csv"].parent / "qa-gone").write_text("now", encoding="utf-8")
+        if steer == "crestheld":  # the truck's boxes go while it holds the trailer: the hitch goes with them and is made anew
+            (STATE["csv"].parent / "qa-truckgone").write_text("now", encoding="utf-8")
+            press("qa-rehook", [], lambda data: False, 4)
         # "crestgo" couples from a distance and drives off at once, while the trailer is still being drawn to the hitch
-        for what, seconds in (("qa-uncouple", 4), ("qa-recouple", 4), ("qa-rehook", 4)) if steer == "crest" else (("qa-uncouple", 4), ("qa-recouple", 1 if steer == "cresttruck" else .3)):
+        for what, seconds in (("qa-uncouple", 4), ("qa-recouple", 4), ("qa-rehook", 4)) if steer == "crest" else () if steer == "crestheld" else (("qa-uncouple", 4), ("qa-recouple", 1 if steer == "cresttruck" else .3)):
             if steer == "cresttruck" and what == "qa-recouple":  # the truck's boxes go just before the trailer's first turn on the hitch
                 (STATE["csv"].parent / "qa-truckgone").write_text("now", encoding="utf-8")
             (STATE["csv"].parent / what).write_text("now", encoding="utf-8")
