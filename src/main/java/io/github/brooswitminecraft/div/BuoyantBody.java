@@ -3,6 +3,7 @@ import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.physics.object.box.BoxPhysicsObject;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3d;
+import minecrafttransportsimulator.jsondefs.JSONVehicle;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import net.minecraft.server.level.ServerLevel;
 import org.joml.Matrix3d;
@@ -36,11 +37,8 @@ final class BuoyantBody implements VehicleBody, HitchAnchor {
   this.level = level;
   this.tuning = tuning;
   double mass = tuning.massKg != null ? tuning.massKg : Math.max(50, v.getMass());
-  Vector3d min = new Vector3d(Double.POSITIVE_INFINITY), max = new Vector3d(Double.NEGATIVE_INFINITY);
-  for (var group : v.definition.collisionGroups) for (var c : group.collisions) {
-   min.min(new Vector3d(c.pos.x - c.width / 2, c.pos.y - c.height / 2, c.pos.z - c.width / 2));
-   max.max(new Vector3d(c.pos.x + c.width / 2, c.pos.y + c.height / 2, c.pos.z + c.width / 2));
-  }
+  Vector3d[] bounds = hullBounds(v.definition);
+  Vector3d min = bounds[0], max = bounds[1];
   if (!Double.isFinite(min.x) || max.x <= min.x || max.y <= min.y || max.z <= min.z)
    throw new InvalidChassisGeometry("Vehicle has no finite chassis collision volume");
   center = new Vector3d(min).add(max).mul(.5);
@@ -82,6 +80,17 @@ final class BuoyantBody implements VehicleBody, HitchAnchor {
   }
   handle = h;
   if (inherited != null) PhysicsBridge.pendingInheritedVelocity.consumeOnSuccess(v);
+ }
+
+ /** The hull's lowest and highest corner: every collision group the pack names, also one that is hidden
+  * now or that an animation has moved. A ground or flight body leaves the hidden ones out. */
+ static Vector3d[] hullBounds(JSONVehicle definition) {
+  Vector3d min = new Vector3d(Double.POSITIVE_INFINITY), max = new Vector3d(Double.NEGATIVE_INFINITY);
+  for (var group : definition.collisionGroups) for (var c : group.collisions) {
+   min.min(new Vector3d(c.pos.x - c.width / 2, c.pos.y - c.height / 2, c.pos.z - c.width / 2));
+   max.max(new Vector3d(c.pos.x + c.width / 2, c.pos.y + c.height / 2, c.pos.z + c.width / 2));
+  }
+  return new Vector3d[] {min, max};
  }
 
  public PhysicsBridge.InheritedRigidBodyVelocity captureReplacementState(EntityVehicleF_Physics v) {
