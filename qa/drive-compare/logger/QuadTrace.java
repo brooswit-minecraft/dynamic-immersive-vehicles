@@ -166,10 +166,11 @@ public final class QuadTrace {
             if (since == 1) say("PLAN folding gear: " + has);
             if (since == 200) go(state.equals("gear-up") ? "gear-down" : "end");
         } else if (state.equals("up-the-ramp")) { // up a slope, and back down by its own weight, tail first
-            throttle = within(.5 * (3.5 - speed), 0, 1);
+            throttle = within(.5 * (2.5 - speed), 0, 1);
             rudder = within(2 * yaw + side * 2, -30, 30);
-            if (high > 1.2 || since > 500) go("back-into-the-wall");
+            if (high > 2.1 || since > 500) go("back-into-the-wall");
         } else if (state.equals("back-into-the-wall")) {
+            if (since == 1) for (APart part : craft.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false); // an idling propeller still pulls
             if (since > 500) go("end");
         } else if (state.equals("run-up")) {
             throttle = within(since / 40.0, 0, 1);

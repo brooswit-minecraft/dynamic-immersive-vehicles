@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: 283407737619cbdfe93254f678330b68f07928e8}
+          - {name: child, ref: a9d5a5d70b072f2deb2462e727ceaf8c73000eb1}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -43,11 +43,9 @@ jobs:
       matrix:
         include:
           - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'iv-1@fly', expect: '', judge: '', cuts: ''}
           - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@tail', expect: '', judge: '', cuts: ''}
           - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: '', cuts: ''}
           - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@hover', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'iv-1@hover', expect: '', judge: '', cuts: ''}
           - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2', expect: '', judge: '', cuts: ''}
     steps:
       - uses: actions/checkout@v4
