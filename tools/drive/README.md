@@ -5,7 +5,7 @@ and fails it when something went wrong. `trailer_path.py` tells a trailer that f
 
     python3 tools/drive/judge.py < job.log
     python3 tools/drive/judge.py --expect-fault < job.log    # for a build known to be bad: it must be caught
-    python3 tools/drive/judge.py --need-joint < job.log      # also fail when the log doesn't show the hitch joint all the way
+    python3 tools/drive/judge.py --need-joint < job.log      # also fail when the log doesn't show the hitch joint through the whole drive
     python3 tools/drive/trailer_path.py < job.log            # the trailer's course next to one that only rolls
     python3 -m unittest discover -s tools/drive -v           # their own tests, also run by CI
 
@@ -29,8 +29,12 @@ that only rolls. That is a measurement and has no limit.
 | The joint breaks, is built anew unasked, or leaves contacts on | | only while the trailer is coupled |
 | A figure is missing, or isn't a finite number | | nobody measured it, so it hasn't passed |
 
-The joint's lines are optional. Without them, or with more than 40 coupled ticks between two of them, the judge says that the
-joint is unverified, and with `--need-joint` it fails.
+The joint's lines are optional. The judge calls the joint `unverified`, and fails with `--need-joint`, unless the log shows it
+through the whole drive:
+
+- the result says from which tick to which it drove, and its phases' ticks add up to that
+- a row at least every 4 ticks, from the first of them to the last
+- a look at the joint at least every 40 ticks each time the trailer is coupled, counted from its first coupled row to its last
 
 Change a limit only with the drive that shows why.
 
@@ -45,11 +49,11 @@ a drive in which the trailer changed its hook, because the comparison knows only
 ## What a log holds
 
 - `RESULT {...}`: one JSON object per drive. `run`, `vehicle`, and one entry per phase named `0:forward`, `1:brake`, … with
-  `minUp` (lowest height of the up vector) and `blocks`. `farthest in one tick` per body. With a trailer, `trailer` holds
-  `minUp`, `coupled` (fewest and most trailers held in the drive), `coupled at the end`, `sharpest angle in` per phase, and under
-  `against a trailer that only rolls` what `trailer_path.study` said. Phases with `qa-recouple` or `qa-rehook` in their name
-  couple again; `drive on` comes after that.
+  `minUp` (lowest height of the up vector), `blocks` and `ticks`. `ticks driven` is the first and last tick of the drive,
+  `farthest in one tick` a figure per body. With a trailer, `trailer` holds `minUp`, `coupled` (fewest and most trailers held in
+  the drive), `coupled at the end`, `sharpest angle in` per phase, and under `against a trailer that only rolls` what
+  `trailer_path.study` said. Phases with `qa-recouple` or `qa-rehook` in their name couple again; `drive on` comes after that.
 - `ROW <run> tick,x,y,z,nose,roll,yaw,speed,throttle,brake,gear,rpm,grounded,steer,towing,x,y,z,nose,roll,yaw,grounded`:
-  one per tick, the last seven for the trailer.
+  one every second tick, the last seven for the trailer.
 - `… <tick> … joint=<id> valid=<true|false> … filters=<off>/<all>`: the hitch joint in a tick, optional. With several drives in
   one log, a line `FORCES <folder>/<run>` above them says whose they are.

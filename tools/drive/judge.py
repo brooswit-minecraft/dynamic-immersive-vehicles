@@ -3,7 +3,7 @@
 
     python3 tools/drive/judge.py < job.log                 fails when any drive in the log has a fault
     python3 tools/drive/judge.py --expect-fault < job.log  for a build known to be bad: fails when a drive has none
-    python3 tools/drive/judge.py --need-joint < job.log    also fails when the log doesn't show the hitch joint all the way
+    python3 tools/drive/judge.py --need-joint < job.log    also fails when the log doesn't show the hitch joint through the whole drive
 
 Reads the `RESULT {...}` lines a drive prints, and the joint's own lines when there are any (README.md says what they hold).
 A log without a result fails too, and so does a result with a figure missing.
@@ -12,7 +12,6 @@ It judges the forces only. How well a trailer recovers and whether a vehicle fee
 import json
 import re
 import sys
-from bisect import bisect
 from math import isfinite
 
 UPRIGHT = .5        # up vector's height, truck and trailer: 60 degrees from level. The test ramp is 14, a car towed by its nose 33.
@@ -21,11 +20,13 @@ STEP = .5           # blocks in one tick: twice what these drives reach, so more
 SIDEWAYS = .06      # blocks per tick across the trailer's own axle, over two ticks: good drives stay under .03 and Immersive Vehicles alone under .05
 MOVED = .5          # blocks a phase has to cover, unless its name says that it may stand
 DROVE_ON = 3        # blocks after the last change of hook
-UNSEEN = 40         # ticks between two looks at the joint
+UNSEEN = 40         # ticks between two looks at the joint, and from the first and last coupled tick to the nearest one
+ROWS = 4            # ticks between two rows: drives print every second tick
 STANDS = ("still", "stand", "brake", "coast", "park", "unpark", "rest", "end", "none", "engines", "qa-")
 LETS_GO, HOOKS_UP = "qa-uncouple", ("qa-recouple", "qa-rehook")
 ROLLING = "against a trailer that only rolls"  # what trailer_path.study said about each phase
 SLIDE = "sideways at the axle, most per tick"
+TICKS = "ticks driven"  # first and last tick of the drive, so a log can be held against what it should show
 
 
 def number(value):
@@ -130,12 +131,52 @@ def joint_lines(lines, runs):
     return mine
 
 
+def whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def towing(lines, run):
+    """tick -> trailers held, from the drive's ROW lines. A line that can't be read is a missing one."""
+    held = {}
+    for line in lines:
+        row = line.split(f"ROW {run} ", 1)[1].split(",") if f"ROW {run} " in line else []
+        if len(row) > 14 and row[0].isdigit() and row[14].isdigit():
+            held[int(row[0])] = int(row[14])
+    return held
+
+
+def rows_missing(held, result):
+    """What the rows leave out of the drive the result tells of, "" when they show all of it."""
+    span = result.get(TICKS)
+    if not (isinstance(span, list) and len(span) == 2 and all(map(whole, span)) and span[0] < span[1]):
+        return f"the result doesn't say from which tick to which it drove: {span}"
+    phases = [said.get("ticks") if isinstance(said, dict) else None for said in drive_phases(result).values()]
+    if not all(map(whole, phases)) or min(phases, default=0) < 0 or sum(phases) != span[1] - span[0]:
+        return f"the phases' ticks {phases} don't make up the drive from tick {span[0]} to {span[1]}"
+    looks = [span[0]] + sorted(tick for tick in held if span[0] <= tick <= span[1]) + [span[1]]
+    for before, after in zip(looks, looks[1:]):
+        if after - before > ROWS:
+            return f"no rows between tick {before} and {after}"
+    return ""
+
+
 def joint_check(lines, mine, result):
     """The hitch joint itself, while the trailer is coupled: one joint, whole, until somebody couples again.
-    Gives the faults, and what the log doesn't show ("" when it shows the whole drive)."""
-    rows = [line.split(f"ROW {result['run']} ", 1)[1].split(",") for line in lines if f"ROW {result['run']} " in line]
-    held = [int(row[0]) for row in rows if len(row) > 14 and int(row[14]) > 0]
-    seen = sorted({match.groups() for match in map(JOINT.search, mine) if match and held and held[0] <= int(match[1]) <= held[-1]}, key=lambda s: int(s[0]))
+    Gives the faults, and what the log doesn't show ("" only when rows and joint cover the whole drive)."""
+    held = towing(lines, result["run"])
+    looks = sorted({match.groups() for match in map(JOINT.search, mine) if match}, key=lambda s: int(s[0]))
+    seen, unseen, stretch = [], rows_missing(held, result), []
+    for tick in sorted(held) + [None]:
+        if tick is not None and held[tick] > 0:
+            stretch.append(tick)
+        elif stretch:
+            inside = [look for look in looks if stretch[0] <= int(look[0]) <= stretch[-1]]
+            seen += inside
+            ticks = [stretch[0]] + [int(look[0]) for look in inside] + [stretch[-1]]
+            for before, after in zip(ticks, ticks[1:]):
+                if after - before > UNSEEN or not inside:
+                    unseen = unseen or f"the hitch joint isn't in this log between tick {before} and {after}"
+            stretch = []
     if not seen:
         return [], "the hitch joint isn't in this log"
     found = []
@@ -146,15 +187,13 @@ def joint_check(lines, mine, result):
     if touching:
         found.append(f"only {touching[3]} of {touching[4]} contacts between truck and trailer are off at tick {touching[0]}")
     rebuilt = sum(a[1] != b[1] for a, b in zip(seen, seen[1:]))
-    asked = sum(called(name).startswith(HOOKS_UP) for name in drive_phases(result))
-    if rebuilt > asked:
-        found.append(f"the hitch joint was built anew {rebuilt} times, {asked} of them asked for")
-    looks = [int(s[0]) for s in seen]
-    for tick in held:
-        near = bisect(looks, tick)
-        if min(abs(tick - look) for look in looks[max(0, near - 1):near + 1]) > UNSEEN:
-            return found, f"the hitch joint isn't in this log around tick {tick}"
-    return found, ""
+    asked = [called(name) for name in drive_phases(result) if called(name).startswith((LETS_GO, *HOOKS_UP))]
+    hooked = sum(name.startswith(HOOKS_UP) for name in asked)
+    if rebuilt > hooked:
+        found.append(f"the hitch joint was built anew {rebuilt} times, {hooked} of them asked for")
+    if not asked and 0 in held.values():
+        unseen = unseen or f"the rows show no trailer at tick {min(tick for tick in held if not held[tick])}, though nobody let it go"
+    return found, unseen
 
 
 def course(result):
