@@ -3,6 +3,9 @@ import io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 /** One body of a braked, coupled pair at rest: its wheels and its hitch hold it up together. */
 class HitchLoadTest {
@@ -24,15 +27,16 @@ class HitchLoadTest {
   double speed = 0;
   for (int tick = 0; tick < 600; tick++) {
    Vector3d working = new Vector3d(along).mul(speed).add(MultiContactFrictionSolver.gravityAhead(gravity, DT)), turning = new Vector3d();
+   var stands = new ArrayList<HitchLoad.Wheel>();
    var contacts = new MultiContactFrictionSolver.FrictionContact[4];
    for (int i = 0; i < 4; i++) {
     double normal = (i < 2 ? front : rear) / 2;
     Vector3d at = road.transform(new Vector3d(i % 2 == 0 ? .8 : -.8, -1.1, i < 2 ? frontZ : rearZ));
     contacts[i] = new MultiContactFrictionSolver.FrictionContact(at, forward, right, normal, 1, 1, 1, 1, 1, 1);
-    HitchLoad.push(working, turning, new Vector3d(out).mul(normal * DT), at, MASS, inertia, q, inverse);
+    stands.add(new HitchLoad.Wheel(at, normal));
    }
-   double held = load.follow(weight, wheels, counted);
-   HitchLoad.push(working, turning, new Vector3d(out).mul(held * DT), road.transform(new Vector3d(0, -.4, hitchZ)), MASS, inertia, q, inverse);
+   // The very code the game runs, so that a hitch that doesn't hear of the wheels' load shows here.
+   load.support(working, turning, stands, counted ? List.of(road.transform(new Vector3d(0, -.4, hitchZ))) : List.of(), out, weight, DT, MASS, inertia, q, inverse);
    for (var tire : MultiContactFrictionSolver.solveFriction(contacts, MASS, inertia, q, inverse, working, turning, 30000, 0, 1, 1, DT,
      MultiContactFrictionSolver.FRICTION_SOLVER_ITERATIONS)) speed += tire.longitudinal() * forward.dot(along) * DT / MASS;
    speed -= GRAVITY * Math.sin(slope) * DT;

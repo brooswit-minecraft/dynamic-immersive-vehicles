@@ -4170,20 +4170,12 @@ public final class PhysicsBridge {
     workingVelocity.add(new Vector3d(aircraft.linear()).div(mass));
     workingAngular.add(q.transform(inverse.transform(new Vector3d(aircraft.torque())).div(aggregateInertiaBody)));
    }
-   double carried=0;
-   for (var h:hits) {
-    Vector3d verticalImpulse=new Vector3d(roadPush).mul(h.normal()*DT);
-    workingVelocity.add(new Vector3d(verticalImpulse).div(mass));
-    Vector3d predictorPoint=new Vector3d(h.point()).add(predictorLeverArmCorrection);
-    Vector3d torqueBody=inverse.transform(new Vector3d(predictorPoint).cross(verticalImpulse));
-    workingAngular.add(q.transform(new Vector3d(torqueBody.x/aggregateInertiaBody.x,torqueBody.y/aggregateInertiaBody.y,torqueBody.z/aggregateInertiaBody.z)));
-   }
    // The hitch holds up what the wheels don't, at its own place: left out, a coupled pair rolls
    // forward on its brakes.
-   var hitchPoints=hitchPoints(v,center);
-   double onHitch=hitchLoad.follow(-mass*DimensionPhysicsData.getGravity(level).dot(roadPush),carried,!hitchPoints.isEmpty());
-   for (var at:hitchPoints) HitchLoad.push(workingVelocity,workingAngular,new Vector3d(roadPush).mul(onHitch*DT/hitchPoints.size()),
-     q.transform(new Vector3d(at)).add(predictorLeverArmCorrection),mass,aggregateInertiaBody,q,inverse);
+   hitchLoad.support(workingVelocity,workingAngular,
+     hits.stream().map(h->new HitchLoad.Wheel(new Vector3d(h.point()).add(predictorLeverArmCorrection),h.normal())).toList(),
+     hitchPoints(v,center).stream().map(at->q.transform(new Vector3d(at)).add(predictorLeverArmCorrection)).toList(),
+     roadPush,-mass*DimensionPhysicsData.getGravity(level).dot(roadPush),DT,mass,aggregateInertiaBody,q,inverse);
    // PER-WHEEL brake magnitude (ticket MINECRAFT-504, comment 53603): the analog handbrake is
    // explicit rear/handbrake-capable-wheel semantics, not just another service brake applied
    // uniformly - a non-steering ("rear") wheel carries max(service,handbrake); a steering
