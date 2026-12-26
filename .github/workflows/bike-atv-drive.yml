@@ -94,7 +94,7 @@ jobs:
           open(p,'w').write(s)
           a='   drawings.put(connection.towedVehicle,'
           assert s.count(a)==1
-          s=s.replace(a,'   System.out.println("DIVT D "+towing.level().getGameTime()+" drawn from "+vfull(draw.point())+" to "+vfull(hookupOffset));\n'+a)
+          s=s.replace(a,'   System.out.println("DIVT D "+towing.level().getGameTime()+" drawn from "+draw.point()+" to "+hookupOffset);\n'+a)
           a='  if (there) drawings.remove(v);'
           assert s.count(a)==1
           s=s.replace(a,'  if (there) System.out.println("DIVT D "+now+" at the hitch");\n'+a)
