@@ -37,6 +37,7 @@ class VehicleTurnTest {
    assertEquals(written.m11, again.m11, 1e-3, what);
    assertEquals(written.m22, again.m22, 1e-3, what);
    assertEquals(written.m00, again.m00, 1e-3, what);
+   assertEquals(written.m20, again.m20, 1e-3, what);
   })));
  }
  @Test void theMatrixIsTheTurnItself() {
