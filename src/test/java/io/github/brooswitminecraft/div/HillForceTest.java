@@ -19,7 +19,6 @@ class HillForceTest {
  @Test void anOrdinaryCarKeepsTheDefaultsOnARampToo() {
   for (double mass : new double[]{450, 1500, 2000}) {
    assertEquals(DRIVE, HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * RAMP));
-   assertEquals(DRIVE, HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * SLABS));
    assertEquals(BRAKE, HillForce.brake(BRAKE, mass * GRAVITY * RAMP));
   }
  }
@@ -33,16 +32,92 @@ class HillForceTest {
    assertEquals(HillForce.brake(BRAKE, weight * RAMP), HillForce.brake(BRAKE, weight * -RAMP));
   }
  }
- @Test void aHeavyTruckDoesNotClimbAStaircaseOfSlabs() {
+ /** What stock Immersive Vehicles climbs: two blocks up in four, driven with six vehicles of 1.4 to 8.3 tonnes. */
+ @Test void everyVehicleClimbsAStaircaseOfSlabsWithSomeToSpare() {
+  for (double mass : new double[]{450, 1440, 1747, 2130, 8210, 40000}) {
+   double weight = mass * GRAVITY, down = weight * SLABS, force = HillForce.drive(DRIVE, weight, down);
+   assertTrue(force >= down + Math.min(DRIVE, .1 * weight) - 1e-6, "climbs at " + mass);
+   assertTrue(force <= Math.max(DRIVE, weight * HillForce.STEEPEST) + 1e-9, "no more than its share at " + mass);
+  }
+ }
+ @Test void steeperThanThatGetsNoMore() {
   double weight = 8210 * GRAVITY;
-  assertTrue(HillForce.drive(DRIVE, weight, weight * SLABS) < weight * SLABS);
+  assertEquals(weight * HillForce.STEEPEST, HillForce.drive(DRIVE, weight, weight * .8), 1e-9);
+ }
+ /** A climb of up to 1 in 4 gets exactly what it got before slopes of 1 in 2 did. */
+ @Test void upToOneInFourNothingIsAdded() {
+  for (double mass = 450; mass < 40000; mass += 50) for (double sine = 0; sine <= .24; sine += .01) {
+   double weight = mass * GRAVITY, pull = weight * sine;
+   double before = pull > 0 ? Math.max(DRIVE, Math.min(DRIVE + pull, weight * HillForce.MAX_CLIMB)) : DRIVE;
+   assertEquals(before, HillForce.drive(DRIVE, weight, pull), 1e-6);
+  }
+ }
+ @Test void aSteeperSlopeNeverGetsLessForceNorAJump() {
+  for (double mass : new double[]{450, 1747, 8210, 40000}) {
+   double weight = mass * GRAVITY, last = DRIVE;
+   for (double sine = 0; sine < 1; sine += .001) {
+    double force = HillForce.drive(DRIVE, weight, weight * sine);
+    assertTrue(force >= last - 1e-9 && force - last <= .001 * weight + 1e-6, mass + " at " + sine);
+    last = force;
+   }
+  }
  }
  @Test void growsWithoutAJump() {
   for (double mass = 1000; mass < 20000; mass += 10)
    for (double rise : new double[]{.01, RAMP, SLABS}) {
     double step = HillForce.drive(DRIVE, (mass + 10) * GRAVITY, (mass + 10) * GRAVITY * rise) - HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * rise);
-    assertTrue(step >= 0 && step <= 10 * GRAVITY * HillForce.MAX_CLIMB + 1e-6);
+    assertTrue(step >= 0 && step <= 10 * GRAVITY * HillForce.STEEPEST + 1e-6);
    }
+ }
+
+ // --- Part throttle.
+
+ private static double pedal(double mass, double throttle, double sine) {
+  double weight = mass * GRAVITY, pull = weight * sine;
+  return HillForce.atThrottle(HillForce.drive(DRIVE, weight, pull), throttle, pull, weight);
+ }
+ /** As in a review of #79: .8 throttle on 1 in 2. An even share of the force would be .448 of the weight there, and the slope takes .447. */
+ @Test void partThrottleStillClimbsWhatFullThrottleClimbs() {
+  for (double mass : new double[]{450, 1440, 2130, 8210, 40000})
+   for (double sine : new double[]{Math.sin(Math.atan(.1)), Math.sin(Math.atan(.2)), RAMP, SLABS}) {
+    double weight = mass * GRAVITY;
+    assertTrue(pedal(mass, .5, sine) >= weight * sine - 1e-6, "half throttle holds " + mass + " at " + sine);
+    // At least two thirds of what full throttle has to spare, or what the shared default gives anyway.
+    double spare = HillForce.drive(DRIVE, weight, weight * sine) - weight * sine;
+    assertTrue(pedal(mass, .8, sine) - weight * sine >= Math.min(.8 * HillForce.SPARE * weight, .8 * spare) - 1e-6, ".8 throttle climbs with " + mass + " at " + sine);
+   }
+  double truck = 8210 * GRAVITY;
+  assertTrue(.8 * HillForce.drive(DRIVE, truck, truck * SLABS) < truck * (SLABS + .002), "what an even share would leave");
+ }
+ @Test void theFlatAndDownhillKeepAnEvenShare() {
+  for (double throttle = 0; throttle <= 1; throttle += .05) for (double mass : new double[]{450, 1500, 8210})
+   for (double sine : new double[]{0, -.1, -SLABS}) assertEquals(throttle * DRIVE, pedal(mass, throttle, sine), 1e-9);
+ }
+ /** No throttle is no force, full throttle exactly what it was, and it never goes past that or back on the way. */
+ @Test void theWholePedalStaysInsideTheFullForce() {
+  for (double mass : new double[]{450, 1440, 8210, 40000}) for (double sine = 0; sine < .9; sine += .02) {
+   double full = HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * sine), last = 0;
+   assertEquals(0, pedal(mass, 0, sine));
+   assertEquals(full, pedal(mass, 1, sine));
+   for (double throttle = .001; throttle < 1.0005; throttle += .001) {
+    double force = pedal(mass, Math.min(1, throttle), sine);
+    assertTrue(force >= throttle * full - .002 * full && force <= full + 1e-6, mass + " at " + sine + " and " + throttle);
+    assertTrue(force >= last - 1e-9 && force - last <= .0033 * full + 1e-6, "no jump: " + mass + " at " + sine + " and " + throttle);
+    last = force;
+   }
+  }
+ }
+ /** Where the tipping limit has cut the full force, the pedal only shares out what is left. */
+ @Test void theTippingLimitStaysTheMost() {
+  double weight = 1440 * GRAVITY, limit = .3 * weight;
+  for (double throttle = 0; throttle <= 1; throttle += .01) assertTrue(HillForce.atThrottle(limit, throttle, weight * SLABS, weight) <= limit + 1e-9);
+ }
+ /** Reverse gear turns the pull round: backing uphill is a climb, backing downhill isn't. */
+ @Test void backingUpAHillIsAClimbToo() {
+  double weight = 8210 * GRAVITY, noseDown = -SLABS, reverse = -1;
+  double pull = weight * noseDown * reverse;
+  assertTrue(HillForce.atThrottle(HillForce.drive(DRIVE, weight, pull), .8, pull, weight) > pull);
+  assertEquals(.8 * DRIVE, HillForce.atThrottle(HillForce.drive(DRIVE, weight, -pull), .8, -pull, weight));
  }
 
  // --- The slope comes from the ground under the wheels.

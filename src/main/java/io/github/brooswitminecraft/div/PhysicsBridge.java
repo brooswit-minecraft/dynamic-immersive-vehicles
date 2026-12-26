@@ -298,6 +298,12 @@ public final class PhysicsBridge {
   var partOverride = Overrides.effectivePartOverride(partKey);
   return (partOverride != null && partOverride.driveForce != null) ? partOverride.driveForce : vehicleDriveForce;
  }
+ /** What {@link HillForce#atThrottle} may take up of a slope for this engine: nothing when the engine
+  * part has a drive force of its own, which counts exactly as written, like the vehicle's. */
+ static double enginePartPull(String partKey, double pull) {
+  var partOverride = Overrides.effectivePartOverride(partKey);
+  return partOverride != null && partOverride.driveForce != null ? 0 : pull;
+ }
  /**
   * The drive or brake force a vehicle's wheels really use. {@code configured} is what the operator
   * config sets for this vehicle, directly or through a template, or {@code null}: a configured
@@ -3449,21 +3455,26 @@ public final class PhysicsBridge {
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double grade=hill.grade(bodyForward);
-   double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,
-     (mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v));
+   double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
+   double hillWeight=(mass+jointedTowedMass(v))*gravity;
+   double hillDriveForce=HillForce.drive(groundDriveForce,hillWeight,hillPull);
    double hillBrakeForce=HillForce.brake(groundBrakeForce,
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
-   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
+   double throttlePull=hillPull;
+   if (hillPull>0 || tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
+    if (configured != null && configured.driveForce != null) throttlePull=0;
     if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,tipSafeLimit);
     if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;
-   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
-    rawDrive=Math.signum(engine.currentGearVar.currentValue)*v.throttleVar.currentValue
-      *enginePartDriveForce(engine.definition.packID+":"+engine.definition.systemName, groundDriveForce)
+   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running) {
+    String engineKey=engine.definition.packID+":"+engine.definition.systemName;
+    rawDrive=Math.signum(engine.currentGearVar.currentValue)
+      *HillForce.atThrottle(enginePartDriveForce(engineKey,groundDriveForce),v.throttleVar.currentValue,enginePartPull(engineKey,throttlePull),hillWeight)
       *gearForceScale(gearRatioMagnitudeAt(engine,(int)engine.currentGearVar.currentValue),
           gearRatioMagnitudeAt(engine,1), Boolean.TRUE.equals(tuning.gearRatioAware));
+   }
    // G29/wheel analog brake pedal strength (ticket MINECRAFT-504, comment 52840/53522) - IV's own
    // brakeVar.currentValue (ComputedVariable) already carries the real 0-1 pedal magnitude from
    // its ControlsJoystick.CAR_BRAKE axis (isActive is merely currentValue>0 - see that class's own
@@ -3727,14 +3738,24 @@ public final class PhysicsBridge {
     double length=wheelRayLength(radius,tuning.suspensionTravel);
     double searchLength=wheelRaySearchLength(radius,tuning.suspensionTravel);
     Vector3d end=new Vector3d(start).fma(-searchLength,up);
-    var hit=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
-    if(hit.getType()==HitResult.Type.MISS) {
+    var underAxle=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+    boolean axleMissed=underAxle.getType()==HitResult.Type.MISS;
+    // The tire around the axle finds a step before the ray under the axle does.
+    var rim=new net.minecraft.world.phys.BlockHitResult[WheelRim.REACH.length];
+    var stand=WheelRim.stand(radius,axleMissed?Double.NaN:underAxle.getLocation().distanceTo(vec(start)),length,i -> {
+     Vector3d ahead=new Vector3d(bodyForward).mul(WheelRim.REACH[i]*radius);
+     Vec3 from=vec(new Vector3d(start).add(ahead)), to=vec(new Vector3d(end).add(ahead));
+     rim[i]=level.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+     return rim[i].getType()==HitResult.Type.MISS?Double.NaN:rim[i].getLocation().distanceTo(from);
+    });
+    if(stand==null) {
      wheel.contactThisTick=false;
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
        +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength+" MISS");
      continue;
     }
-    double compression=length-hit.getLocation().distanceTo(vec(start));
+    var hit=axleMissed?rim[stand.at()]:underAxle;
+    double compression=length-stand.distance();
     // localVelocity samples the suspension anchor's own motion for damping - must use the
     // OWNING body's real velocity/angular and an owner-relative arm, not the generic
     // velocity/angular/G-relative arm (review 53277's audit finding).
