@@ -9,16 +9,23 @@ import java.util.List;
  * 8000 N holds about 3 tonnes, so an 8 tonne truck slows down, stops halfway and rolls back, and
  * its brakes don't hold it there either. A real one shifts down.
  *
- * <p>So on a slope, and only there, a heavy vehicle may also carry its own weight up, to at most
- * {@link #MAX_CLIMB} of that weight. A vehicle light enough for the defaults (about 2 tonnes to
- * drive, 3 to brake) gets exactly the defaults. Like {@link TipSafeForce} this is for defaults
+ * <p>So on a slope, and only there, a vehicle may also carry its own weight up, with no more to
+ * spare than it has on the flat ({@link #SPARE}). On a slope of up to 1 in 4 one that is light
+ * enough for the defaults (about 2 tonnes to drive, 3 to brake) gets exactly the defaults. A slope
+ * of 1 in 2 takes nearly half of any vehicle's weight, so there a car gets more too. Like {@link TipSafeForce} this is for defaults
  * only: a force somebody configured is used as it is.
  */
 final class HillForce {
  private HillForce() {}
- /** The most force a climb may use, as a share of the weight. Enough for a 1-in-4 ramp (.24) with
-  * about as much left over as the truck has on the flat, not for a staircase of slabs (.45). */
+ /** The most force a climb of up to 1 in 4 (.24) may use, as a share of the weight: what that ramp
+  * takes and {@link #SPARE}. */
  static final double MAX_CLIMB = .35;
+ /** What a climb may use beyond what the slope itself takes, as a share of the weight: about as much
+  * as a truck has left over on the flat. */
+ static final double SPARE = .11;
+ /** The most force any climb may use, as a share of the weight: a 1-in-2 slope, a staircase of slabs,
+  * takes .45 of it. Immersive Vehicles climbs that by itself. Steeper ground gets no more. */
+ static final double STEEPEST = .56;
  /** How far the brakes stay ahead of the slope. */
  static final double HOLD = 1.5;
  /** Slopes less steep than this (a tenth of a degree) are flat: only rounding measures them. */
@@ -35,7 +42,7 @@ final class HillForce {
   * drives, from everything its wheels have to move; {@code weight} is all of that, in newtons. */
  static double drive(double base, double weight, double pull) {
   if (!(pull > 0)) return base;
-  return Math.max(base, Math.min(base + pull, weight * MAX_CLIMB));
+  return Math.max(base, Math.min(base + pull, Math.min(weight * STEEPEST, Math.max(weight * MAX_CLIMB, pull + weight * SPARE))));
  }
  /** Either way along the slope: brakes hold a vehicle that points up as well as one that points down.
   * {@code pull} is what the slope takes, in newtons, from everything these brakes have to hold. */

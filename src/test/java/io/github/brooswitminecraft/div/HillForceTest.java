@@ -19,7 +19,6 @@ class HillForceTest {
  @Test void anOrdinaryCarKeepsTheDefaultsOnARampToo() {
   for (double mass : new double[]{450, 1500, 2000}) {
    assertEquals(DRIVE, HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * RAMP));
-   assertEquals(DRIVE, HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * SLABS));
    assertEquals(BRAKE, HillForce.brake(BRAKE, mass * GRAVITY * RAMP));
   }
  }
@@ -33,15 +32,41 @@ class HillForceTest {
    assertEquals(HillForce.brake(BRAKE, weight * RAMP), HillForce.brake(BRAKE, weight * -RAMP));
   }
  }
- @Test void aHeavyTruckDoesNotClimbAStaircaseOfSlabs() {
+ /** What stock Immersive Vehicles climbs: two blocks up in four, driven with six vehicles of 1.4 to 8.3 tonnes. */
+ @Test void everyVehicleClimbsAStaircaseOfSlabsWithSomeToSpare() {
+  for (double mass : new double[]{450, 1440, 1747, 2130, 8210, 40000}) {
+   double weight = mass * GRAVITY, down = weight * SLABS, force = HillForce.drive(DRIVE, weight, down);
+   assertTrue(force >= down + Math.min(DRIVE, .1 * weight) - 1e-6, "climbs at " + mass);
+   assertTrue(force <= Math.max(DRIVE, weight * HillForce.STEEPEST) + 1e-9, "no more than its share at " + mass);
+  }
+ }
+ @Test void steeperThanThatGetsNoMore() {
   double weight = 8210 * GRAVITY;
-  assertTrue(HillForce.drive(DRIVE, weight, weight * SLABS) < weight * SLABS);
+  assertEquals(weight * HillForce.STEEPEST, HillForce.drive(DRIVE, weight, weight * .8), 1e-9);
+ }
+ /** A climb of up to 1 in 4 gets exactly what it got before slopes of 1 in 2 did. */
+ @Test void upToOneInFourNothingIsAdded() {
+  for (double mass = 450; mass < 40000; mass += 50) for (double sine = 0; sine <= .24; sine += .01) {
+   double weight = mass * GRAVITY, pull = weight * sine;
+   double before = pull > 0 ? Math.max(DRIVE, Math.min(DRIVE + pull, weight * HillForce.MAX_CLIMB)) : DRIVE;
+   assertEquals(before, HillForce.drive(DRIVE, weight, pull), 1e-6);
+  }
+ }
+ @Test void aSteeperSlopeNeverGetsLessForceNorAJump() {
+  for (double mass : new double[]{450, 1747, 8210, 40000}) {
+   double weight = mass * GRAVITY, last = DRIVE;
+   for (double sine = 0; sine < 1; sine += .001) {
+    double force = HillForce.drive(DRIVE, weight, weight * sine);
+    assertTrue(force >= last - 1e-9 && force - last <= .001 * weight + 1e-6, mass + " at " + sine);
+    last = force;
+   }
+  }
  }
  @Test void growsWithoutAJump() {
   for (double mass = 1000; mass < 20000; mass += 10)
    for (double rise : new double[]{.01, RAMP, SLABS}) {
     double step = HillForce.drive(DRIVE, (mass + 10) * GRAVITY, (mass + 10) * GRAVITY * rise) - HillForce.drive(DRIVE, mass * GRAVITY, mass * GRAVITY * rise);
-    assertTrue(step >= 0 && step <= 10 * GRAVITY * HillForce.MAX_CLIMB + 1e-6);
+    assertTrue(step >= 0 && step <= 10 * GRAVITY * HillForce.STEEPEST + 1e-6);
    }
  }
 
