@@ -28,12 +28,14 @@ import minecrafttransportsimulator.jsondefs.JSONCollisionGroup;
 import minecrafttransportsimulator.jsondefs.JSONVehicle;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3d;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -224,7 +226,11 @@ public final class PhysicsBridge {
   * successful Body or BuoyantBody constructor for this same vehicle, so a normal subsequent spawn is never affected
   * by a stale leftover entry.
   */
- record InheritedRigidBodyVelocity(Vector3d angularVelocity, Vector3d referenceLinearVelocity, Vector3d referencePosition) {
+ record InheritedRigidBodyVelocity(Vector3d angularVelocity, Vector3d referenceLinearVelocity, Vector3d referencePosition, double underside) {
+  /** For a body whose {@code underside}, the height of the chassis bottom on the vehicle, isn't known. */
+  InheritedRigidBodyVelocity(Vector3d angularVelocity, Vector3d referenceLinearVelocity, Vector3d referencePosition) {
+   this(angularVelocity,referenceLinearVelocity,referencePosition,Double.NaN);
+  }
   Vector3d velocityAt(org.joml.Vector3dc point) {
    return new Vector3d(referenceLinearVelocity).add(new Vector3d(angularVelocity)
      .cross(new Vector3d(point).sub(referencePosition)));
@@ -789,6 +795,8 @@ public final class PhysicsBridge {
     replacementCenter.set(io.github.brooswitminecraft.div.experimental.TwoBodyChassis.vehicleWorldPositionFromLowerBody(
       replacementCenter, replacementOrientation, halfHeight));
    var replacementOrigin = replacementCenter.sub(replacementOrientation.transform(new Vector3d(center)));
+   if ((Object)v instanceof MovedByRebuild moved)
+    moved.div$movedByRebuild(replacementOrigin.x-v.position.x, replacementOrigin.y-v.position.y, replacementOrigin.z-v.position.z);
    v.position.set(replacementOrigin.x, replacementOrigin.y, replacementOrigin.z);
    Matrix3d replacementMatrix = new Matrix3d().set(replacementOrientation);
    var orientation = v.orientation;
@@ -2933,9 +2941,9 @@ public final class PhysicsBridge {
    * permanently locked in at whatever was active the moment construction first succeeded (the
    * confirmed-real lifecycle gap from review 53379). Compares a freshly recomputed
    * {@link #computeChassisBounds} against this Body's own already-committed {@link #center}/
-   * {@link #halfExtents} with a real tolerance (1mm) - never a bare {@code ==}/exact-equality
-   * comparison, so ordinary floating-point jitter between ticks (suspension settling, native
-   * physics noise) can never itself trigger a rebuild, per 53381's own explicit caution. Returns
+   * {@link #halfExtents} with a real tolerance ({@link HullChange#IGNORED}) - never a bare
+   * {@code ==}/exact-equality comparison, so neither floating-point jitter between ticks nor a
+   * collision box that a pack animates with the suspension can trigger a rebuild. Returns
    * false (never triggers) if the fresh computation would itself be invalid (no groups/all
    * hidden) - an already-active vehicle transiently losing every active group mid-tick should
    * keep its last-known-good envelope rather than force a doomed rebuild attempt.
@@ -2947,8 +2955,7 @@ public final class PhysicsBridge {
    if (!Double.isFinite(min.x) || max.x<=min.x || max.y<=min.y || max.z<=min.z) return false;
    Vector3d freshCenter=new Vector3d(min).add(max).mul(.5);
    Vector3d freshHalf=new Vector3d(max).sub(min).mul(.5);
-   double tolerance = 0.001;
-   return center.distance(freshCenter) > tolerance || halfExtents.distance(freshHalf) > tolerance;
+   return HullChange.needsNewBody(center, halfExtents, freshCenter, freshHalf);
   }
   Body(ServerLevel level, EntityVehicleF_Physics v, Overrides.Tuning tuning) {
    this.level=level; this.tuning=tuning;
@@ -3001,6 +3008,8 @@ public final class PhysicsBridge {
    var r=v.orientation;
    Quaterniond q=new Quaterniond().setFromNormalized(new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22));
    Vector3d position=q.transform(new Vector3d(center)).add(v.position.x,v.position.y,v.position.z);
+   if (pendingInheritedVelocity.get(v) instanceof InheritedRigidBodyVelocity before)
+    position.y+=liftOutOfGround(level,v,q,before.underside(),min,max);
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisReceipt entity="+v.uniqueUUID+" key="+v.definition.packID+":"+v.definition.systemName
      +" mass="+mass+" center="+vfull(center)+" halfExtents="+vfull(halfExtents)+" hullVolume="+hullVolume
      +" suspensionTravel="+tuning.suspensionTravel+" friction="+tuning.friction+" driveForce="+tuning.driveForce+" brakeForce="+tuning.brakeForce
@@ -3140,6 +3149,31 @@ public final class PhysicsBridge {
     if (inherited != null) pendingInheritedVelocity.consumeOnSuccess(v); // success-only consume (review 53388)
     handle=h;
    }
+  }
+  /** How far up a chassis box that replaces a shallower one has to start to stand on the ground
+   * the old one stood on. Only a block that the box would sink into from above counts as ground, so a
+   * wall beside a vehicle, or one that a rolled one lies against, never lifts it. See
+   * {@link HullChange} and {@link HullSweep}. */
+  private static double liftOutOfGround(ServerLevel level, EntityVehicleF_Physics v, Quaterniond q, double oldUnderside, Vector3d min, Vector3d max) {
+   double look=HullChange.lookUp(oldUnderside,min.y,q.transform(new Vector3d(0,1,0)).y);
+   if (!(look>0)) return 0;
+   Vector3d half=HullChange.insideItsSides(min,max), middle=q.transform(new Vector3d(min).add(max).mul(.5)).add(v.position.x,v.position.y,v.position.z);
+   List<HullSweep.Piece> around=solids(level,middle,half,q,look+2*HullChange.CLEARANCE); // read once, for both looks
+   double ground=HullSweep.free(new Vector3d(middle).add(0,look,0),half,q,-1,look,around), depth=look-ground;
+   if (!(depth>0)) return 0;
+   double most=depth+2*HullChange.CLEARANCE, room=HullSweep.free(middle,half,q,1,most,around);
+   return HullChange.lift(depth,room);
+  }
+  /** Every solid piece of the blocks that a chassis box touches on its way straight up. */
+  private static List<HullSweep.Piece> solids(ServerLevel level, Vector3d middle, Vector3d half, Quaterniond q, double up) {
+   var turned=new org.joml.Matrix3d().rotation(q);
+   double x=Math.abs(turned.m00)*half.x+Math.abs(turned.m10)*half.y+Math.abs(turned.m20)*half.z;
+   double y=Math.abs(turned.m01)*half.x+Math.abs(turned.m11)*half.y+Math.abs(turned.m21)*half.z;
+   double z=Math.abs(turned.m02)*half.x+Math.abs(turned.m12)*half.y+Math.abs(turned.m22)*half.z;
+   List<HullSweep.Piece> pieces=new ArrayList<>();
+   for (var shape : level.getBlockCollisions(null,new AABB(middle.x-x,middle.y-y,middle.z-z,middle.x+x,middle.y+y+up,middle.z+z)))
+    for (AABB b : shape.toAabbs()) pieces.add(new HullSweep.Piece(b.minX,b.minY,b.minZ,b.maxX,b.maxY,b.maxZ));
+   return pieces;
   }
   public ServerLevel level() { return level; }
   public Overrides.Tuning tuning() { return tuning; }
@@ -3289,7 +3323,8 @@ public final class PhysicsBridge {
    v.motion.set(velocity.x,velocity.y,velocity.z).scale(1/(20*v.speedFactor));
   }
   public InheritedRigidBodyVelocity captureReplacementState(EntityVehicleF_Physics v) {
-   return PhysicsBridge.captureReplacementState(v, box, handle, center, twoBodyActive, halfExtents.y);
+   var state=PhysicsBridge.captureReplacementState(v, box, handle, center, twoBodyActive, halfExtents.y);
+   return new InheritedRigidBodyVelocity(state.angularVelocity(),state.referenceLinearVelocity(),state.referencePosition(),center.y-halfExtents.y);
   }
   /** {@link TipSafeForce#limit} for this body's wheels as installed right now. A trailer has none:
    * its hitch holds it level, which that calculation doesn't know about. */
