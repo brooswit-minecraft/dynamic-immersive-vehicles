@@ -4201,15 +4201,15 @@ public final class PhysicsBridge {
    // choice, so both keep their own parts.
    if (drive!=0 && !hits.isEmpty() && !skidSteer && tuning.driveBiasFront==null) {
     double even=drive/wheels.size();
-    double[] part=new double[hits.size()], grip=new double[hits.size()];
-    boolean leads=false;
+    double[] part=new double[hits.size()], grip=new double[hits.size()], ahead=new double[hits.size()], load=new double[hits.size()];
     for (int i=0;i<part.length;i++) {
      var h=hits.get(i);
      part[i]=even*h.driveShareRatio();
      grip[i]=h.normal()*h.surface().frictionMultiplier()*tirePartFriction(h.wheel().definition.packID+":"+h.wheel().definition.systemName,tuning.friction);
-     leads|=loadShareZ[h.wheelIndex()]*drive>0;
+     ahead[i]=loadShareZ[h.wheelIndex()];
+     load[i]=h.normal();
     }
-    double[] shared=ClimbGrip.share(drive,part,grip,hillPull,leads);
+    double[] shared=ClimbGrip.share(drive,part,grip,hillPull,ClimbGrip.lead(ahead,load,drive));
     if (shared!=part) for (int i=0;i<part.length;i++) hits.set(i,hits.get(i).withDriveShareRatio(shared[i]/even));
    }
    // Native contact-ownership sync (ticket comment 53182/53182-correction): confirmed by reading
