@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # NEW_REF: every open branch plus the steady client speed and the body that is no longer rebuilt while driving; HOLD_REF: PR #79 alone, which holds #77 and #78
-  NEW_REF: 754c019b529aec9fcadc61f466cb841f028b0892
+  NEW_REF: 3c5c070856b1a9caa8ada01a73b0bbd893c85c0d
   HOLD_REF: 726e920e896bbc80c571f0bc1e97e04b4a1ede85
 jobs:
   build:
@@ -60,11 +60,15 @@ jobs:
           assert s.count(a)==1
           s=s.replace(a,'''   if (level.getServer().getTickCount()%5==0) {
               var line=new StringBuilder("DIVT F "+level.getServer().getTickCount()+" "+v.definition.systemName+String.format(java.util.Locale.ROOT," v=%.3f grade=%.4f pull=%.0f mass=%.0f drive=%.0f brake=%.0f/%.2f tip=%.0f dl=%.0f bl=%.0f hd=%.0f hb=%.0f nose=%.3f stands=%b/%b hitch=%.0f mu=%.2f |",
-                velocity.dot(bodyForward),grade,hillPull,mass,drive,groundBrakeForce,brakeMagnitude,tipSafeLimit,driveLimit,brakeLimit,hillDriveForce,hillBrakeForce,noseUp,frontStands,rearStands,onHitch,tuning.friction));
+                velocity.dot(bodyForward),grade,hillPull,mass,drive,groundBrakeForce,brakeMagnitude,tipSafeLimit,driveLimit,brakeLimit,hillDriveForce,hillBrakeForce,noseUp,frontStands,rearStands,hitchLoad.now(),tuning.friction));
               for (int i=0;i<hits.size();i++) line.append(String.format(java.util.Locale.ROOT," %.1f:%.0f:%.0f:%.0f",wheelZ[hits.get(i).wheelIndex()],hits.get(i).normal(),results[i].longitudinal(),results[i].lateral()));
               System.out.println(line);
              }
           '''+a)
+          open(p,'w').write(s)
+          p='src/main/java/io/github/brooswitminecraft/div/HitchLoad.java'
+          s=open(p).read()
+          s=s.replace(' private double load;',' private double load;\n double now() { return load; }')
           open(p,'w').write(s)
           PY
       - run: gradle --no-daemon jar -x test && ls -l build/libs
@@ -83,6 +87,9 @@ jobs:
       matrix:
         include:
           - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1'}
+          - {pack: belroftmotors, vehicle: citadel, item: auto, mods: belroft, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-1@hill'}
+          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-1@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
