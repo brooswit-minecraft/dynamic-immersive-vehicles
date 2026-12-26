@@ -3797,7 +3797,6 @@ public final class PhysicsBridge {
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double grade=hill.grade(bodyForward);
-   double roadAcross=hill.across(bodyForward);
    double hillPull=(mass*gravity*grade+jointedTowedPull(v,bodyForward,grade,gravity))*selectedGearSign(v);
    double hillWeight=(mass+jointedTowedMass(v))*gravity;
    double hillDriveForce=HillForce.drive(groundDriveForce,hillWeight,hillPull);
@@ -4156,9 +4155,7 @@ public final class PhysicsBridge {
     // compression/rebound are unset (both collapse to wheelDamper/damperResult.damper() exactly).
     double damperCompressionUsed=EXPERIMENTAL_EFFECTIVE_MASS_DAMPING?damperResult.damper():wheelDamperCompression;
     double damperReboundUsed=EXPERIMENTAL_EFFECTIVE_MASS_DAMPING?damperResult.damper():wheelDamperRebound;
-    // What the body does where this wheel touches. A slide along the road there moves no spring.
-    Vector3d touchVelocity=new Vector3d(wheelOwner.ownerAngular()).cross(new Vector3d(ownerArm).fma(compression-length,up)).add(wheelOwner.ownerVelocity());
-    double normalSpeed=SpringSpeed.of(localVelocity,touchVelocity,up,bodyForward,roadAcross);
+    double normalSpeed=localVelocity.dot(up);
     double normal=Math.min(mass*gravity,TireForces.suspension(compression,normalSpeed,wheelSpring,damperCompressionUsed,damperReboundUsed));
     // MINECRAFT-629 review: a hit found only in the extra search reach that carries no load is
     // handled exactly like the old MISS above - kept out of `hits`, so it never counts as grounded
