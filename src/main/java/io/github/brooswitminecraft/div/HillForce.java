@@ -161,6 +161,12 @@ final class HillForce {
   }
   /** Whether the wheels have told the slope at all, lately. */
   boolean measures() { return measured && unknown <= REMEMBER; }
+  /** How much the ground rises per block to the side of something that points along {@code forward},
+   * on the side of (forward.z, -forward.x). */
+  double across(Vector3d forward) {
+   double heading = Math.hypot(forward.x, forward.z);
+   return heading > 1e-3 ? (x * forward.z - z * forward.x) / heading : 0;
+  }
   /** The slope for something that points or pulls along {@code forward}: the vehicle itself, or a
    * truck that turns off in front of its trailer. Zero on the flat, exactly. */
   double grade(Vector3d forward) {
