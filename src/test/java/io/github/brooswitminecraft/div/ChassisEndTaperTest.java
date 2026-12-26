@@ -272,6 +272,51 @@ class ChassisEndTaperTest {
   assertEquals(0, lowCar(.6).undersideRaise());
   assertEquals(0, ChassisEndTaper.derive(-3, 3, .3, .8, d(1.8, .6, -.6, -1.8), d(0, 0, 0, 0), d(.35, .35, .35, .35)).undersideRaise(), "axles close together leave no crest between them");
  }
+ /** Every order of 0..n-1. */
+ private static java.util.List<int[]> orders(int n) {
+  if (n == 0) return java.util.List.of(new int[0]);
+  var all = new java.util.ArrayList<int[]>();
+  for (int[] rest : orders(n - 1)) for (int at = 0; at < n; at++) {
+   int[] one = new int[n];
+   for (int i = 0; i < n; i++) one[i] = i == at ? n - 1 : rest[i < at ? i : i - 1];
+   all.add(one);
+  }
+  return all;
+ }
+ private static double[] in(int[] order, double[] values) {
+  double[] out = new double[order.length];
+  for (int i = 0; i < out.length; i++) out[i] = values[order[i]];
+  return out;
+ }
+ @Test void theOrderOfTheWheelsNeverMatters() {
+  double[][][] cars = {
+   // axles, wheel bottoms: one tire of each axle lower than the other, crosswise
+   {d(-1.8, -1.8, 1.8, 1.8), d(-.1, .1, .1, -.1)},
+   // one flat tire
+   {d(-1.8, -1.8, 1.8, 1.8), d(0, 0, 0, .15)},
+   // a pack that places the two wheels of an axle a little apart
+   {d(-1.8, -1.76, 1.8, 1.84), d(0, .06, -.04, .02)},
+   // three axles, unequal tires
+   {d(-1.9, -1.9, -.9, -.9, 1.8, 1.8), d(0, .05, .1, 0, -.05, .08)},
+  };
+  for (double[][] car : cars) {
+   double[] radii = new double[car[0].length];
+   java.util.Arrays.fill(radii, .35);
+   var first = ChassisEndTaper.derive(-3, 3, .28, .8, car[0], car[1], radii);
+   assertNotNull(first);
+   for (int[] order : orders(radii.length))
+    assertEquals(first, ChassisEndTaper.derive(-3, 3, .28, .8, in(order, car[0]), in(order, car[1]), radii), () -> "wheels in the order " + java.util.Arrays.toString(order));
+  }
+ }
+ @Test void theTiresThatLeaveTheLeastRoomDecideTheRaise() {
+  double[] axles = d(-1.8, -1.8, 1.8, 1.8), radii = d(.35, .35, .35, .35);
+  double level = ChassisEndTaper.derive(-3, 3, .4, .8, axles, d(0, 0, 0, 0), radii).undersideRaise();
+  // A flat tire lets the hull down by half its loss over the middle, and a tire that hangs lower doesn't help the others.
+  double flat = ChassisEndTaper.derive(-3, 3, .4, .8, axles, d(0, 0, 0, .1), radii).undersideRaise();
+  assertEquals(level + .05, flat, EPS);
+  assertEquals(flat, ChassisEndTaper.derive(-3, 3, .4, .8, axles, d(-.2, 0, -.2, .1), radii).undersideRaise(), EPS);
+  assertEquals(level + .1, ChassisEndTaper.derive(-3, 3, .4, .8, axles, d(.1, -.1, -.1, .1), radii).undersideRaise(), EPS);
+ }
  @Test void aRaisedMiddleWithoutOverhangsIsEnoughForATaper() {
   var c = ChassisEndTaper.derive(-1.5, 1.5, .2, .8, d(1.6, -1.6), d(0, 0), d(.4, .4));
   assertEquals(0, c.frontRise()); assertEquals(0, c.rearRise());

@@ -200,6 +200,9 @@ public final class ChassisEndTaper {
   * Immersive Vehicles by itself lets it over.
   *
   * <p>Measured at the longest stretch with no axle under it, from the wheels' own lowest points.
+  * Wheels within {@link #DERIVED_SAME_AXLE} of each other stand on one axle, and every pair of a wheel
+  * on one axle and a wheel on the next counts: with unequal or flat tires the pair that leaves the
+  * least room decides, whatever order the pack lists the wheels in.
   * Zero for whatever clears that edge already, so for most vehicles nothing changes.
   */
  private static double derivedRaise(double hullBottom, double targetHeight, double[] axleZ, double[] wheelBottom) {
@@ -207,10 +210,15 @@ public final class ChassisEndTaper {
   for (int i = 0; i < order.length; i++) order[i] = i;
   java.util.Arrays.sort(order, java.util.Comparator.comparingDouble(i -> axleZ[i]));
   double most = 0;
-  for (int i = 1; i < order.length; i++) {
-   int a = order[i - 1], b = order[i];
-   double clearance = hullBottom - (wheelBottom[a] + wheelBottom[b]) / 2;
-   most = Math.max(most, (axleZ[b] - axleZ[a]) * DERIVED_CREST + DERIVED_CREST_GAP - clearance);
+  // order[last..axle) is the axle before this one, order[axle..next) this one.
+  for (int last = 0, axle = 0, next; axle < order.length; last = axle, axle = next) {
+   next = axle + 1;
+   while (next < order.length && axleZ[order[next]] - axleZ[order[axle]] <= DERIVED_SAME_AXLE) next++;
+   for (int i = last; i < axle; i++) for (int j = axle; j < next; j++) {
+    int a = order[i], b = order[j];
+    double clearance = hullBottom - (wheelBottom[a] + wheelBottom[b]) / 2;
+    most = Math.max(most, (axleZ[b] - axleZ[a]) * DERIVED_CREST + DERIVED_CREST_GAP - clearance);
+   }
   }
   most = Math.min(most, MAX_UNDERSIDE_RAISE_FRACTION * targetHeight);
   return most >= DERIVED_MIN_RISE ? most : 0;
