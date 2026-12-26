@@ -23,6 +23,9 @@ final class TipSafeForce {
  static final double MARGIN = .65;
  /** Pull that gets a vehicle moving uphill, against what the slope takes just to stand still. */
  private static final double UPHILL = 1.25;
+ /** The part of its own limit a vehicle keeps when a trailer nearly lifts its front by itself.
+  * Chosen, not measured: enough to move the pair on the flat. */
+ static final double LEAST_TOWING = .25;
  /**
   * The most force, in newtons over all wheels, that a default may ask of the tires.
   * {@code wheelZ} and {@code contactY} are each wheel's position along the vehicle and the height
@@ -57,8 +60,12 @@ final class TipSafeForce {
  /**
   * The same for a vehicle that tows. Of its wheels' force only its own share of the whole weight
   * acts at its own center of mass. The rest pulls the trailers, at the height of the hitch, which
-  * is lower; and what rests on the hitch holds the vehicle down. So a truck can pull harder with
-  * its trailer than alone, which it has to on a slope. Never less than it may use alone.
+  * is lower; and what rests on the hitch holds the vehicle down. So a truck can usually pull
+  * harder with its trailer than alone, which it has to on a slope. A heavy tongue far behind the
+  * rear wheels, or a high hitch, lifts the front instead and leaves it less, though always
+  * {@link #LEAST_TOWING} of what it may use alone, so that the pair can still be moved.
+  * These are the weights and wheels as built: wheels that hang in the air over a crest, and weight
+  * that shifts between truck and trailer while driving, aren't counted.
   */
  static double limit(double massKg, double gravity, double[] wheelZ, double[] contactY, List<Trailer> trailers) {
   if (wheelZ.length == 0) return Double.POSITIVE_INFINITY;
@@ -79,7 +86,7 @@ final class TipSafeForce {
    overFront += trailer.onHitchKg * (front - trailer.hitchZ);
   }
   double towing = gravity * MARGIN * Math.min(overRear, overFront) * all / turning;
-  return turning > 0 && Double.isFinite(towing) ? Math.max(alone, towing) : alone;
+  return turning > 0 && Double.isFinite(towing) ? Math.max(LEAST_TOWING * alone, towing) : alone;
  }
  /**
   * {@link #limit} for driving up a slope. {@code pull} is what the slope takes, in newtons, from
