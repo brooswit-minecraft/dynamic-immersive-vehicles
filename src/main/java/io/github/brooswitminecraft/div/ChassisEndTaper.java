@@ -155,7 +155,7 @@ public final class ChassisEndTaper {
   if (!carriesBoth && !restsOnFront && !restsOnRear) return null;
   double[] mirrored = new double[axleZ.length];
   for (int i = 0; i < mirrored.length; i++) mirrored[i] = -axleZ[i];
-  var front = restsOnFront ? null : derivedEnd(hullFront, foremost, hullBottom, targetHeight, half, axleZ, wheelBottom, radius);
+  var front = derivedEnd(hullFront, foremost, hullBottom, targetHeight, half, axleZ, wheelBottom, radius);
   var rear = restsOnRear ? null : derivedEnd(-hullRear, -rearmost, hullBottom, targetHeight, half, mirrored, wheelBottom, radius);
   if (front == null && rear == null) return null;
   double frontLength = front != null ? front.length : rear.length, rearLength = rear != null ? rear.length : frontLength;
