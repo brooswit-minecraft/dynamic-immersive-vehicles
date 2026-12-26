@@ -2878,7 +2878,8 @@ public final class PhysicsBridge {
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisTaperReceipt entity="+v.uniqueUUID+" "+line);
   }
   private static Vector3d[] computeChassisBounds(EntityVehicleF_Physics v) {
-   Vector3d min=new Vector3d(Double.POSITIVE_INFINITY), max=new Vector3d(Double.NEGATIVE_INFINITY);
+   var fixed=new HullReach();
+   var moving=new java.util.ArrayList<HullReach[]>(); // where each moving group is now, and where it is at rest
    for (var group : v.definition.collisionGroups) {
     // Review 53393: REVERTED the BLOCK filter immediately on real data - Zippy's own read-only
     // pack receipt shows NEITHER the quad NOR merc230 has a single group with BLOCK (or ENTITY)
@@ -2894,21 +2895,23 @@ public final class PhysicsBridge {
      if (!switchbox.runSwitchbox(0f, false)) continue;
      netMatrix = switchbox.netMatrix;
     }
+    var now=new HullReach();
+    var atRest=new HullReach();
     for (var c : group.collisions) {
+     atRest.add(c.pos.x,c.pos.y,c.pos.z,c.width,c.height);
      if (netMatrix != null) {
       // Mirrors AEntityE_Interactable.updateCollisionBoxes' own
-      // globalCenter.set(localCenter); globalCenter.transform(netMatrix) exactly - an animated
-      // group's boxes union at their LIVE transformed center, not their static JSON position.
+      // globalCenter.set(localCenter); globalCenter.transform(netMatrix) exactly.
       var transformedCenter = c.pos.copy().transform(netMatrix);
-      min.min(new Vector3d(transformedCenter.x-c.width/2,transformedCenter.y-c.height/2,transformedCenter.z-c.width/2));
-      max.max(new Vector3d(transformedCenter.x+c.width/2,transformedCenter.y+c.height/2,transformedCenter.z+c.width/2));
-     } else {
-      min.min(new Vector3d(c.pos.x-c.width/2,c.pos.y-c.height/2,c.pos.z-c.width/2));
-      max.max(new Vector3d(c.pos.x+c.width/2,c.pos.y+c.height/2,c.pos.z+c.width/2));
+      now.add(transformedCenter.x,transformedCenter.y,transformedCenter.z,c.width,c.height);
      }
     }
+    if (netMatrix == null) fixed.add(atRest);
+    else if (!now.isEmpty()) moving.add(new HullReach[]{now, atRest});
    }
-   return new Vector3d[]{min, max};
+   var hull=new HullReach().add(fixed);
+   for (var places : moving) hull.add(fixed.lesser(places[0],places[1]));
+   return hull.bounds();
   }
   /**
    * Ticket 53383's explicit priority: a vehicle whose parts are installed/removed AFTER this
