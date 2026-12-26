@@ -1,0 +1,18 @@
+name: List couplings (throwaway)
+on:
+  push:
+    branches: [claude/hitch-list]
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: brooswit-minecraft/sickos, ref: 227ae99c126b740064c814f7795d934d61fe51f9, path: trial, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python3 -I qa/drive-compare/fetch_pins.py trial/mods build/packs unu trin belroft official && python3 qa/drive-compare/list_hitches.py build/packs/*.jar
