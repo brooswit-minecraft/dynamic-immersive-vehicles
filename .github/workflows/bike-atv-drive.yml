@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: false
 env:
   # NEW_REF: the complete build; HOLD_REF: the complete build before #84's last change
-  NEW_REF: f53947e8aa2d967181616fa05ca863d2e1e39c3f
-  HOLD_REF: 34f2f8fd0dd07a7c880d1a1cc399bc59bb9686f8
+  NEW_REF: 756c245a865a69efbe1fd67a9fc4adb8440c1434
+  HOLD_REF: bf445c4be9f37929a780f62693f83dadbd43ada2
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -86,8 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '16', runs: 'new-1,hold-1'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: 'unu', trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '1', half: '', runs: 'new-1'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill,hold-1@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
