@@ -749,6 +749,61 @@ class PhysicsBridgeClassificationTest {
   assertFalse(PhysicsBridge.lostItsBoxes(registry, "trailer"), "the next call may build a new body");
  }
 
+ /** Any interface, answering only what {@code answer} gives for a method's name. */
+ private static Object fake(java.util.function.Function<String, Object> answer, Class<?>... types) {
+  return java.lang.reflect.Proxy.newProxyInstance(PhysicsBridgeClassificationTest.class.getClassLoader(), types, (proxy, method, args) -> answer.apply(method.getName()));
+ }
+ private static VehicleBody bodyThatCanTow(boolean[] active) {
+  return (VehicleBody)fake(asked -> switch (asked) {
+   case "isActive" -> active[0];
+   case "remove" -> { active[0] = false; yield null; }
+   default -> throw new AssertionError(asked);
+  }, VehicleBody.class, HitchAnchor.class);
+ }
+ private static dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle joint(boolean[] valid) {
+  return (dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle)fake(asked -> switch (asked) {
+   case "isValid" -> valid[0];
+   case "remove" -> { valid[0] = false; yield null; }
+   default -> throw new AssertionError(asked);
+  }, dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle.class);
+ }
+
+ /** The other way round: the truck's boxes are gone, and the trailer, whose own are still there, has its
+  * turn before the truck has cleared its body away. */
+ @Test void aTrailerIsNeverHitchedToATruckWhoseBoxesAreGone() {
+  var registry = new BodyRegistry<String, VehicleBody>();
+  var hitches = new HitchRegistry<String>();
+  var made = new ArrayList<boolean[]>();
+  Runnable trailersTurn = () -> hitches.reconcile("trailer", PhysicsBridge.canHoldAHitch(registry, "truck") ? "truck" : null, () -> {
+   made.add(new boolean[] {true});
+   return joint(made.get(made.size() - 1));
+  });
+  assertFalse(PhysicsBridge.canHoldAHitch(registry, "truck"), "no body at all");
+  boolean[] truckActive = {true}, trailerActive = {true};
+  var trailer = bodyThatCanTow(trailerActive);
+  registry.activate("truck", bodyThatCanTow(truckActive));
+  registry.activate("trailer", trailer);
+  trailersTurn.run();
+  assertTrue(hitches.isCoherentlyJointedTo("trailer", "truck"));
+
+  truckActive[0] = false;
+  trailersTurn.run();
+  trailersTurn.run();
+  assertEquals(1, made.size(), "no hitch to a truck without boxes");
+  assertFalse(made.get(0)[0], "the old hitch is let go");
+  assertFalse(hitches.isJointed("trailer"));
+  assertSame(trailer, registry.get("trailer"), "the trailer keeps its own body");
+  assertTrue(trailerActive[0]);
+
+  assertNull(PhysicsBridge.activeOrReclaimStale(registry, hitches, new PhysicsBridge.PendingReplacementState<String, Object>(), "truck"));
+  assertFalse(registry.isActive("truck"));
+  registry.activate("truck", bodyThatCanTow(new boolean[] {true}));
+  trailersTurn.run();
+  assertEquals(2, made.size(), "one new hitch once the truck has a new body");
+  assertTrue(hitches.isCoherentlyJointedTo("trailer", "truck"));
+  assertSame(trailer, registry.get("trailer"));
+ }
+
  // MINECRAFT-545/547 (John's comment 55126): the following tests call
  // PhysicsBridge.removeIndependentResources DIRECTLY - the exact method Body.remove()'s own
  // partial-two-body-survivor branch delegates to - with injected Runnable spies standing in for
