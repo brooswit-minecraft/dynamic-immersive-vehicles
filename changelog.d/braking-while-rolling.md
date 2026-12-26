@@ -6,3 +6,4 @@ gameplay: untested
 - The brake key keeps braking until the vehicle has nearly stopped. Before, it could change gear while the vehicle still rolled and turn into throttle.
 - Vehicles whose collision boxes move a little with the suspension, like the quad, no longer get a new physics body many times during a drive. Each time, players' games missed a moment of the vehicle's movement, and a trailer was hitched anew.
 - The speedometer no longer jumps between zero and twice the speed when the server's updates arrive unevenly.
+- A vehicle whose chassis gets lower when a part is put on or taken off, like a helicopter that gets its skids, is set on the ground. Before, its new body started inside the ground and was thrown into the air.

@@ -19,5 +19,30 @@ final class HullChange {
   return center.distance(freshCenter) > IGNORED || half.distance(freshHalf) > IGNORED;
  }
 
+ /** Blocks between the ground and a chassis that was lifted out of it. */
+ static final double CLEARANCE = .01;
+
+ /**
+  * How far to lift a new body whose chassis reaches lower than the old one's, so that it does not
+  * start inside the ground. Fitting skids to a helicopter that lies on its belly lowers the
+  * chassis by almost half a block, and taking the wheels off a car brings out a lower box in some
+  * packs. A box that starts that deep in the ground is thrown out of it at 50 m/s.
+  *
+  * @param open the free part of the way from the old underside down to the new one, 0 to 1
+  */
+ static double lift(double oldUnderside, double newUnderside, double open) {
+  double drop = oldUnderside - newUnderside;
+  return drop > 0 && open < 1 ? (1 - Math.max(0, open)) * drop + CLEARANCE : 0;
+ }
+
+ /** Points from one side of the chassis to the other, a block apart at most, just inside its edges. */
+ static double[] samples(double from, double to) {
+  double inset = Math.min(.02, (to - from) / 4), start = from + inset, length = to - from - 2 * inset;
+  int steps = Math.max(1, (int) Math.ceil(length));
+  double[] at = new double[steps + 1];
+  for (int i = 0; i <= steps; i++) at[i] = start + length * i / steps;
+  return at;
+ }
+
  private HullChange() {}
 }

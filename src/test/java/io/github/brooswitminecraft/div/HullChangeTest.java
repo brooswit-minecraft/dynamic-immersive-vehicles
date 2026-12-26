@@ -1,5 +1,6 @@
 package io.github.brooswitminecraft.div;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,5 +35,28 @@ class HullChangeTest {
 
  @Test void aHullThatOnlyShiftsGetsANewBodyToo() {
   assertTrue(changed(CENTER.y + .03, HALF.y));
+ }
+
+ // OVS's Bell 206 lying on its belly, bottom at -1.122, gets its skids: the box now ends at -1.549.
+ @Test void aHelicopterThatGetsItsSkidsStartsOnTheGroundNotInIt() {
+  double lift = HullChange.lift(-1.122, -1.549, 0);
+  assertTrue(lift >= .427 && lift < .45, "lift " + lift);
+ }
+
+ @Test void onlyTheMissingPartOfTheWayIsLifted() {
+  assertEquals(.1 + HullChange.CLEARANCE, HullChange.lift(0, -.4, .75), 1e-9);
+ }
+
+ @Test void nothingIsLiftedInTheAirOrWhenTheHullGetsShallower() {
+  assertEquals(0, HullChange.lift(-1.122, -1.549, 1));
+  assertEquals(0, HullChange.lift(-.47, -.1875, 0));
+  assertEquals(0, HullChange.lift(Double.NaN, -1, 0));
+ }
+
+ @Test void groundUnderAnyPartOfTheChassisIsFound() {
+  double[] at = HullChange.samples(-8.19, 3.63);
+  assertTrue(at[0] > -8.19 && at[0] < -8.1 && at[at.length - 1] < 3.63 && at[at.length - 1] > 3.6);
+  for (int i = 1; i < at.length; i++) assertTrue(at[i] - at[i - 1] > 0 && at[i] - at[i - 1] <= 1);
+  assertEquals(2, HullChange.samples(-.1, .1).length);
  }
 }
