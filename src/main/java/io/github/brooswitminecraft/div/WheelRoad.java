@@ -54,21 +54,6 @@ final class WheelRoad {
   slopes = next;
   return now;
  }
- /**
-  * How much steeper a vehicle stands than the road under its hindmost end, seen the way it drives, as
-  * an angle: a ramp's whole slope just before the rear wheels reach it. Zero on the flat and on an
-  * even slope, and over a crest, where it stands less steep than that road.
-  * @param wheelZ where each of the vehicle's wheels is along it, from its center of mass
-  * @param whole the slope of the plane through all contacts
-  * @param way 1 to drive forward, -1 in reverse
-  */
- double astride(double[] wheelZ, double whole, double way) {
-  double sum = 0;
-  int wheels = 0;
-  for (int i = 0; i < Math.min(wheelZ.length, slopes.length); i++)
-   if (wheelZ[i] * way < 0 && !Double.isNaN(slopes[i])) { sum += slopes[i]; wheels++; }
-  return wheels > 0 ? Math.max(0, Math.atan(whole * way) - Math.atan(sum / wheels * way)) : 0;
- }
  /** Off the road: the next contacts start afresh. */
  void forget() { slopes = new double[0]; }
 

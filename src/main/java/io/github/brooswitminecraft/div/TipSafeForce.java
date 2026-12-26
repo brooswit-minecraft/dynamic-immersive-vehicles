@@ -101,27 +101,4 @@ final class TipSafeForce {
   double tipsAt = limit / MARGIN;
   return Math.max(limit, Math.min(limit + (1 - MARGIN) * Math.min(pull, tipsAt), UPHILL * pull));
  }
- /**
-  * {@link #limit} for a drive force while the vehicle stands astride the foot of a ramp. With its
-  * front wheels on the rise and its rear ones still on the flat, the ground already tilts it back
-  * over the wheels that push, and those push level, not up the rise. Far less tips it there than on
-  * the flat, or once all of it is on the ramp.
-  *
-  * <p>{@code way} is 1 to drive forward and -1 in reverse; {@code astride} is how many radians
-  * steeper the vehicle stands than the road under the wheels at its other end
-  * ({@link WheelRoad#astride}). It only ever lowers {@code limit}, and only when that isn't zero, so
-  * nothing changes on the flat or on an even slope. How far the body itself leans on its springs, or
-  * in a wheelie, isn't asked. What only holds the vehicle against {@code pull}, the slope's own, tips
-  * nothing that stands there by itself, so that much always stays.
-  */
- static double astride(double limit, double massKg, double gravity, double[] wheelZ, double[] contactY, double way, double astride, double pull) {
-  if (!(astride > 0) || !Double.isFinite(limit) || way == 0) return limit;
-  double behind = 0, height = 0;
-  for (int i = 0; i < wheelZ.length; i++) {
-   behind = Math.max(behind, -wheelZ[i] * Math.signum(way));
-   height -= contactY[i] / wheelZ.length;
-  }
-  double left = Math.atan2(behind, height) - astride;
-  return Math.min(limit, Math.max(Math.max(0, pull), left > 0 ? massKg * gravity * MARGIN * Math.tan(left) : 0));
- }
 }

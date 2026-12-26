@@ -153,18 +153,13 @@ class WheelRoadTest {
   boolean onePlane;
   /** Drives by what each wheel carries, as far as the grip needs it (ClimbGrip does that, in a change of its own). */
   boolean byLoad = true;
-  /** The tipping limit as the game has it, not half of what would tip it; and that one astride a foot. */
-  boolean real, lowered = true;
-  double stiff = 1;
-  /** Its axles share what its springs alone don't hold level ({@link AxleLevel}). */
-  boolean leveled = true;
   double y, z, nose, vy, vz, turn, gap;
   double[] normals = new double[4], tires = new double[4];
 
   Car(DoubleUnaryOperator ground, double mass, double front, double base, double z) {
    this.ground = ground; this.mass = mass; this.z = z;
    frontZ = base * (1 - front); rearZ = -base * front;
-   tall = mass < 400 ? .84 : mass < 1000 ? .55 : .9;
+   tall = mass < 1000 ? .55 : .9;
    // Half of what would tip it, like TipSafeForce.
    limit = .5 * mass * GRAVITY * Math.min(frontZ, -rearZ) / tall;
    inertia = new Vector3d(mass * (base * base * 1.6 + 1) / 12, mass * (base * base * 1.6 + 3) / 12, mass * 4 / 12);
@@ -182,40 +177,26 @@ class WheelRoadTest {
    var inverse = new Quaterniond(q).invert();
    double weight = mass * GRAVITY, sign = Math.signum(throttle);
    double pull = weight * hill.grade(forward) * sign;
-   double[] ends = {frontZ, frontZ, rearZ, rearZ}, below = {-tall, -tall, -tall, -tall};
-   double tips = real ? TipSafeForce.limit(mass, GRAVITY, ends, below) : limit;
-   double tipsAstride = real && lowered && hill.measures() ? TipSafeForce.astride(tips, mass, GRAVITY, ends, below, sign, road.astride(ends, hill.slope(forward), sign), pull) : tips;
-   double drive = sign * HillForce.atThrottle(Math.min(tipsAstride, HillForce.drive(8000, weight, pull)), Math.abs(throttle), pull, weight);
-   double brake = Math.min(tips, HillForce.brake(12000, weight * hill.grade(forward)));
+   double drive = sign * HillForce.atThrottle(Math.min(limit, HillForce.drive(8000, weight, pull)), Math.abs(throttle), pull, weight);
+   double brake = Math.min(limit, HillForce.brake(12000, weight * hill.grade(forward)));
    var on = new ArrayList<Integer>();
    var points = new ArrayList<Vector3d>();
    java.util.Arrays.fill(normals, 0); java.util.Arrays.fill(tires, 0);
-   double[] down = new double[4], rate = new double[4], shares = new double[4];
    for (int i = 0; i < 4; i++) {
     double along = i < 2 ? frontZ : rearZ, share = i < 2 ? -rearZ / (frontZ - rearZ) / 2 : frontZ / (frontZ - rearZ) / 2;
     Vector3d start = turned(along, RADIUS + TRAVEL / 2 - tall);
-    double reach = RADIUS + TRAVEL / 2 + TRAVEL / 2 / stiff, hit = Double.NaN;
+    double reach = RADIUS + TRAVEL, hit = Double.NaN;
     for (double s = 0; s <= reach; s += .002) {
      double at = y + start.y - s * up.y;
      if (at <= ground.applyAsDouble(z + start.z - s * up.z)) { hit = s; break; }
     }
-    shares[i] = share; rate[i] = mass * share * GRAVITY / (TRAVEL / 2) * stiff;
     if (Double.isNaN(hit)) continue;
-    down[i] = reach - hit;
-    double spring = mass * share * GRAVITY / (TRAVEL / 2) * stiff, damper = 2 * Math.sqrt(spring * mass * share) * .7;
+    double spring = mass * share * GRAVITY / (TRAVEL / 2), damper = 2 * Math.sqrt(spring * mass * share) * .7;
     double speed = (vy + turn * start.z) * up.y + (vz - turn * start.y) * up.z;
     normals[i] = Math.min(weight, Math.max(0, (reach - hit) * spring - speed * damper));
     if (normals[i] <= 0) continue;
     on.add(i);
     points.add(new Vector3d(i % 2 == 0 ? .8 : -.8, start.y - hit * up.y, start.z - hit * up.z));
-   }
-   if (leveled) {
-    double[] x = {.8, -.8, .8, -.8}, along = {frontZ, frontZ, rearZ, rearZ}, high = new double[4], multiplier = new double[4];
-    java.util.Arrays.fill(high, tall); java.util.Arrays.fill(multiplier, stiff);
-    int[] wheel = on.stream().mapToInt(i -> i).toArray();
-    double[] shared = AxleLevel.level(along, wheel, on.stream().mapToDouble(i -> down[i]).toArray(), on.stream().mapToDouble(i -> normals[i]).toArray(), rate,
-     AxleLevel.stiffness(x, along, shares, multiplier, high, TRAVEL));
-    for (int i = 0; i < wheel.length; i++) normals[wheel[i]] = shared[i];
    }
    hill.update(points, forward);
    int n = on.size();
@@ -341,66 +322,5 @@ class WheelRoadTest {
    }
    assertEquals(at.get(1), at.get(0), .1, is[0] + " kg");
   }
- }
-
- /** The official quad's own figures, as the game showed them: light, short and tall. */
- private static final double[] QUAD = {350, .48, 1.31};
- /** The steepest it stood while it drove nine blocks from the foot of a ramp, in degrees; 90 when it didn't get there. */
- /** The steepest its nose stood, in degrees, and 90 when it didn't get 9 blocks up in 15 seconds. */
- private static double rears(double rise, double throttle, double stiff, boolean lowered, boolean leveled) {
-  var ground = ramp(rise, 12);
-  double way = Math.signum(throttle);
-  var car = new Car(z -> ground.applyAsDouble(z * way), QUAD[0], QUAD[1], QUAD[2], way > 0 ? .8 - QUAD[2] * (1 - QUAD[1]) : -.8 + QUAD[2] * QUAD[1]);
-  car.real = true; car.lowered = lowered; car.leveled = leveled; car.stiff = stiff;
-  car.run(60, 0, 1);
-  double from = car.z, most = 0;
-  for (int tick = 0; tick < 300 && (car.z - from) * way < 9; tick++) {
-   car.run(1, throttle, 0);
-   most = Math.max(most, Math.abs(Math.toDegrees(car.nose)));
-  }
-  return (car.z - from) * way >= 9 ? most : 90;
- }
- /** With springs as soft as the game's (1) and stiffer ones. */
- @Test void aShortTallQuadStartsAstrideTheFootWithoutRearingUp() {
-  for (double stiff : new double[]{1, 1.5, 2, 3}) {
-   for (double rise : new double[]{.5, .2, .1}) for (double throttle : new double[]{.5, .8, 1, -.5, -.8, -1}) {
-    double most = rears(rise, throttle, stiff, true, true);
-    assertTrue(most < 40, rise + " at " + throttle + " and " + stiff + ": " + most);
-   }
-   assertTrue(rears(.5, 1, stiff, false, true) > 70, "the limit for level ground lets it rear up at " + stiff);
-  }
-  for (double throttle : new double[]{.5, .8, 1}) assertEquals(90, rears(.5, throttle, 1, true, false), "its springs alone let it lean back too far at " + throttle);
- }
- @Test void ordinaryVehiclesKeepTheirPushAtTheFoot() {
-  for (double[] is : VEHICLES) if (is[0] > 1000) for (double rise : new double[]{.5, .2, .1}) {
-   var at = new ArrayList<Double>();
-   for (boolean lowered : new boolean[]{false, true}) {
-    var car = new Car(ramp(rise, 12), is[0], is[1], is[2], .33 - is[2] * (1 - is[1]));
-    car.real = true; car.lowered = lowered;
-    at.add(car.run(60, 0, 1).run(60, 1, 0).z);
-   }
-   assertEquals(at.get(0), at.get(1), 0, is[0] + " kg on " + rise);
-  }
- }
- private static double astride(double front, double rear, double whole, double way) {
-  var road = new WheelRoad();
-  road.follow(5, new int[]{0, 1, 2, 3}, new double[]{front, front, rear, rear}, whole);
-  // The fifth wheel hangs in the air.
-  return road.astride(new double[]{1, 1, -1, -1, -1}, whole, way);
- }
- @Test void onlyAFootOfARampTiltsItBackOverTheWheelsThatPush() {
-  assertEquals(Math.atan(.4), astride(.5, 0, .4, 1), 1e-9);
-  assertEquals(Math.atan(.4) - Math.atan(.1), astride(.5, .1, .4, 1), 1e-9);
-  // Backing up a ramp that starts behind it, the front wheels are the hindmost.
-  assertEquals(Math.atan(.4), astride(0, -.5, -.4, -1), 1e-9);
-  // Backing down off that foot, the front wheels still push along a steeper road than it stands on.
-  assertEquals(Math.atan(.5) - Math.atan(.4), astride(.5, 0, .4, -1), 1e-9);
-  // Nothing on the flat, on an even slope either way, or over a crest.
-  for (double way : new double[]{1, -1}) {
-   assertEquals(0, astride(0, 0, 0, way));
-   for (double even : new double[]{-.5, -.1, .1, .5}) assertEquals(0, astride(even, even, even, way), 1e-12);
-   assertEquals(0, astride(0, .5, .2, way));
-  }
-  assertEquals(0, new WheelRoad().astride(new double[]{1, -1}, .4, 1));
  }
 }

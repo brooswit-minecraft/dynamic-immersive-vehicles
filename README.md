@@ -624,19 +624,6 @@ Above about 2.7 tonnes the brake default grows with the vehicle's own weight, to
 brakes, by its own weight
 ([`HeavyBrakes`](src/main/java/io/github/brooswitminecraft/div/HeavyBrakes.java)).
 
-While only the leading wheels stand on a ramp, the ground already tilts the vehicle
-back over the wheels that push, and that limit is worked out for the tilt. A quad starts
-gently at the foot of a 1-in-2 ramp and has its usual push again once it is on it. A
-vehicle that tows keeps the limit for level ground.
-
-Its springs would let such a vehicle lean back a long way there too: a quad's rear springs
-go down to their stops while the front ones come all the way out, 13 degrees over its short
-wheelbase. So a vehicle on two axles that is that short for its height gets its axles
-coupled, like an anti-roll bar from front to back. Load moves from the axle that is out to
-the one that is down, never more than the first one carries. Cars and trucks are
-long enough and get exactly nothing, and bikes and planes are left out. In a wheelie or in the
-air it does nothing either.
-
 On a slope a heavy vehicle gets more than the defaults, because 8000 N holds
 only about 3 tonnes on a 1-in-4 ramp: its own weight's pull (and that of a
 trailer it tows) is added while it drives uphill, up to 35% of the weight on a
