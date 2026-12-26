@@ -3889,6 +3889,12 @@ public final class PhysicsBridge {
    // per-wheel value on every wheel.
    double[] axleSpringMultipliers=AxleSuspensionDistribution.springMultipliers(loadShareZ,tuning.suspensionSpringMultiplier,tuning.suspensionSpringMultiplierFront,tuning.suspensionSpringMultiplierRear);
    double[] axleDampingRatios=AxleSuspensionDistribution.dampingRatios(loadShareZ,tuning.suspensionDampingRatio,tuning.suspensionDampingRatioFront,tuning.suspensionDampingRatioRear);
+   // Exactly 1 for every vehicle whose wheels stand around its centre of mass (see
+   // SteadySuspension). Judged with the default suspension, so a configured one on such a vehicle
+   // keeps its own values. A damper follows the root of its spring, so that part comes off again.
+   var steady=SteadySuspension.scale(loadShareX,loadShareZ,loadShares,mass,gravity,aggregateInertiaBody,DT);
+   for (int i=0;i<axleSpringMultipliers.length;i++) axleSpringMultipliers[i]*=steady.spring();
+   double steadyDamper=steady.damper()/Math.sqrt(steady.spring());
    // MINECRAFT-551: compression/rebound each independently inherit the per-wheel axleDampingRatios
    // resolved immediately above (which already applied the axle override chain) whenever the
    // corresponding directional field is unset - never a second, independently-defaulted value.
@@ -3907,7 +3913,7 @@ public final class PhysicsBridge {
     double wheelSpringMultiplier=axleSpringMultipliers[wheelIdx];
     double wheelDampingRatio=axleDampingRatios[wheelIdx];
     double wheelSpring=suspensionSpringForShare(mass,loadShare,tuning.suspensionTravel,gravity,wheelSpringMultiplier);
-    double wheelDamper=suspensionDamperForShare(mass,loadShare,wheelSpring,wheelDampingRatio);
+    double wheelDamper=suspensionDamperForShare(mass,loadShare,wheelSpring,wheelDampingRatio)*steadyDamper;
     // MINECRAFT-551: this wheel's own effective compression/rebound ratio - the configured
     // vehicle-wide directional override if set, else exactly wheelDampingRatio (this wheel's own
     // already axle-resolved base) above, so an unconfigured vehicle (or one that only configures
@@ -3915,8 +3921,8 @@ public final class PhysicsBridge {
     // wheelDamperRebound==wheelDamper on every wheel.
     double wheelCompressionRatio=directionalDampingRatio(tuning.suspensionDampingRatioCompression,wheelDampingRatio);
     double wheelReboundRatio=directionalDampingRatio(tuning.suspensionDampingRatioRebound,wheelDampingRatio);
-    double wheelDamperCompression=suspensionDamperForShare(mass,loadShare,wheelSpring,wheelCompressionRatio);
-    double wheelDamperRebound=suspensionDamperForShare(mass,loadShare,wheelSpring,wheelReboundRatio);
+    double wheelDamperCompression=suspensionDamperForShare(mass,loadShare,wheelSpring,wheelCompressionRatio)*steadyDamper;
+    double wheelDamperRebound=suspensionDamperForShare(mass,loadShare,wheelSpring,wheelReboundRatio)*steadyDamper;
     double radius=wheel.getHeight()/2;
     Vector3d anchor=new Vector3d(wheelPlaces[wheelIdx]).add(0,tuning.suspensionTravel*.5,0).sub(center);
     boolean upperOwned=twoBodyActive && io.github.brooswitminecraft.div.experimental.TwoBodyChassis.isUpperHalf(anchor.y);
