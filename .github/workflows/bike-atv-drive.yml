@@ -10,9 +10,9 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # NEW_REF: 3adcb442adb6167955e55e5e383bd629f877cd87 new body every second, turning or not; HOLD_REF: 24acab7f158a2b6e34c11f49e3f74ce41dce17c2 same without telling clients about it
-  NEW_REF: bf445c4be9f37929a780f62693f83dadbd43ada2
-  HOLD_REF: 739f7a32e9899fd167cfd5511cf3ce76a01338d1
+  # NEW_REF: the complete build with a new body every second, turning or not; HOLD_REF: the same without telling players about it
+  NEW_REF: b65762eacc830b8c93eeb3b855c943fc6078b873
+  HOLD_REF: 34f2f8fd0dd07a7c880d1a1cc399bc59bb9686f8
 jobs:
   build:
     runs-on: ubuntu-latest
