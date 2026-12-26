@@ -3253,7 +3253,8 @@ public final class PhysicsBridge {
    Quaterniond q=FinitePose.orLevel(new Quaterniond().setFromNormalized(new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22)));
    Vector3d position=q.transform(new Vector3d(center)).add(v.position.x,v.position.y,v.position.z);
    if (pendingInheritedVelocity.get(v) instanceof InheritedRigidBodyVelocity before)
-    position.y+=liftOutOfGround(level,v,q,before.underside(),min,max);
+    position.y+=Math.max(liftOutOfGround(level,v,q,before.underside(),min,max),
+      hullEnd!=null ? liftOutOfGround(level,v,q,before.underside(),hullEnd[0],hullEnd[1]) : 0);
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisReceipt entity="+v.uniqueUUID+" key="+v.definition.packID+":"+v.definition.systemName
      +" mass="+mass+" center="+vfull(center)+" halfExtents="+vfull(halfExtents)+" hullVolume="+hullVolume
      +" suspensionTravel="+tuning.suspensionTravel+" friction="+tuning.friction+" driveForce="+tuning.driveForce+" brakeForce="+tuning.brakeForce
