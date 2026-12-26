@@ -43,6 +43,8 @@ SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "h
           # Three blocks high and upright: a house.
           "flatwall": (193, (16,) if "@flatwall" in " ".join(sys.argv) else (), False),
           "steepfoot": (245, (8, 16), False),
+          # Along a slope that rises to the left, 14 degrees: x 146 to 153 climbs two blocks, and z 1000 to 1007 leads up onto it.
+          "side": (150, (0,) if "@side" in " ".join(sys.argv) else (), "side"),
           # As in a review of #78: 5.5 blocks before it, .8 throttle below 5 m/s and none above (patch_fixture.py).
           "steepcut": (245, (8, 16), False),
           # As in a review of #79: from a standstill with the front wheels on the slope and the rear ones on the flat, .8 throttle; over it, and back down to the same place.
@@ -85,6 +87,14 @@ def make_ground(server):
     for x, layers in {(x, layers) for x, layers, _ in SCENES.values() if layers}:
         if x == SCENES["flatwall"][0]:
             server.run(f"fill {x - 6} 160 {FOOT} {x + 6} 162 {FOOT + 1} minecraft:stone_bricks", r"Successfully filled", 60)
+        elif x == SCENES["side"][0]:
+            def lay(west, east, z0, z1, high):  # high in layers of a sixteenth
+                full, layer = (high - 1) // 16, (high - 1) % 16 + 1
+                if full:
+                    server.run(f"fill {west} 160 {z0} {east} {159 + full} {z1} minecraft:stone_bricks", r"Successfully filled", 60)
+                server.run(f"fill {west} {160 + full} {z0} {east} {160 + full} {z1} dynamicterrain:layered_sandstone[layers={layer}]", r"Successfully filled", 60)
+            for k in range(1, 9):  # a hip: the lower of the side slope and the lead-in
+                lay(x - 5 + k, x + 9, FOOT + k - 1, FOOT + 75, 4 * k)
         else:
             make_ramp(server, x, layers)
     if STATE["air"]:
@@ -163,7 +173,7 @@ def drive_step(server, words):
     if STATE["air"]:
         root = STATE["csv"].parent
         (root / "air-go").write_text("go", encoding="utf-8")
-        until = time.monotonic() + (240 if STATE["scene"] else 60)
+        until = time.monotonic() + (420 if STATE["scene"] else 60)
         while not any(line.startswith("end ") for line in (root / "air-phases.txt").read_text(encoding="utf-8").splitlines()):  # not "descend "
             require(time.monotonic() < until, "the aircraft's schedule didn't end")
             time.sleep(.2)
@@ -425,6 +435,22 @@ def ramp_script(said):
         press("let go", [], lambda data: False, 2)
         press("brake at the end", ["s"], stop, 8)
         time.sleep(3)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        return
+    if steer == "side":  # along a side slope: straight on, stand, off again, turn up and down it, and back
+        stop = lambda data: speed(data, len(data) - 1) <= STOPPED
+        follow("along", lambda z: z > FOOT + 28, 25)
+        press("brake", ["s"], stop, 6)
+        press("stand", [], lambda data: False, 3)
+        follow("along again", lambda z: z > FOOT + 36, 15)
+        cruise("turn uphill", "a", never, .8)
+        cruise("turn downhill", "d", never, 1.2)
+        follow("straighten", lambda z: z > FOOT + 58, 12)
+        press("brake again", ["s"], stop, 6)
+        here = float(rows()[-1]["z"])
+        cruise("back", None, lambda z: z < here - 8, 12, top=.12, go="s")
+        press("brake backing", ["w"], stop, 6)
+        time.sleep(1.5)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
     cruise("approach", None, lambda z: z > FOOT + 1, 12)
