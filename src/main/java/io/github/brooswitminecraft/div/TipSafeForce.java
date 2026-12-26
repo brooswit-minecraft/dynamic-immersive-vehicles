@@ -42,4 +42,51 @@ final class TipSafeForce {
   if (!(distance > 0) || !(height > 0)) return Double.POSITIVE_INFINITY;
   return massKg * gravity * MARGIN * distance / height;
  }
+ /** The part of the tipping force that turned wheels may bring drive and brakes up to together. The
+  * same as {@link RollStability#WHEELS_HOLD}, the part that the wheels take by themselves in a roll. */
+ static final double TURNED = .8;
+ /**
+  * How much of its sideways grip a turned wheel uses, from 0 to 1, so that it doesn't throw the
+  * vehicle over its own front or rear wheels. Across the tire is partly along the vehicle for a wheel
+  * that is turned far: at 45 degrees seven tenths of its grip pushes or brakes the vehicle, on top of
+  * the drive and brakes that {@link #limit} holds back. The official quad, reversing at 45 km/h on
+  * full lock, got its rear wheels off the ground that way and went over its front ones.
+  *
+  * <p>{@code driven} is what drive, brakes and rolling put along the vehicle this tick over all wheels,
+  * and {@code side} the part of each tire's sideways force along it, all in newtons and signed. Only
+  * the wheels that push the way they push together give anything up, and what the others hold against
+  * them counts, so that the sum comes out at what is allowed. The answer has a share per wheel, and
+  * {@code limit} is {@link #limit}. Below {@link #TURNED} of the tipping force nothing changes, which
+  * is always for an ordinary car. Beyond it the front slides a little instead. A turned wheel always
+  * keeps what the drive's own limit leaves free, so the vehicle still steers at full throttle.
+  *
+  * <p>{@code lean} is how far the nose is up from the ground under it, in radians, and {@code weight}
+  * the vehicle's in newtons. Leaning the way the wheels push it over brings the center of mass closer
+  * to the wheels it would go over, and higher, so less is enough to finish it: see {@link #left}. The
+  * quad reverses with its nose 5 to 9 degrees down, and from 17 on kept going over with the force that
+  * a level one takes.
+  */
+ static double[] sideShares(double driven, double[] side, double limit, double weight, double lean) {
+  double[] shares = new double[side.length];
+  java.util.Arrays.fill(shares, 1);
+  if (!Double.isFinite(limit)) return shares;
+  double sum = 0, pushing = 0;
+  for (double one : side) sum += one;
+  for (double one : side) if (one * sum > 0) pushing += Math.abs(one);
+  double tipsAt = limit / MARGIN * left(limit / MARGIN / weight, lean * Math.signum(sum));
+  double room = Math.max(tipsAt * TURNED - driven * Math.signum(sum), tipsAt * (TURNED - MARGIN));
+  double tooMuch = Math.abs(sum) - room;
+  if (tooMuch > 0) for (int i = 0; i < side.length; i++) if (side[i] * sum > 0) shares[i] = 1 - tooMuch / pushing;
+  return shares;
+ }
+ /**
+  * What is left of the force that tips a level vehicle once it leans {@code lean} radians toward going
+  * over, from 1 to 0. {@code reach} is how far the wheels it goes over stand from the center of mass,
+  * as a part of that center's height. At {@code atan(reach)} the center is straight above those wheels.
+  */
+ static double left(double reach, double lean) {
+  if (!(lean > 0)) return 1;
+  double slope = Math.tan(Math.min(lean, Math.PI / 2 - .01));
+  return Math.max(0, (1 - slope / reach) / (1 + slope * reach));
+ }
 }

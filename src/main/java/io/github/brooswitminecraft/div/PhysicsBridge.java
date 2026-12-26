@@ -4140,6 +4140,19 @@ public final class PhysicsBridge {
    // mathematically equivalent either way (same real shared angular velocity), and the actual
    // native applyImpulseAtPoint call MUST target the real owning half's own local point
    // regardless of which basis sized the impulse above.
+   // A wheel turned far pushes along the vehicle with its side grip too: no further than the
+   // vehicle can take without going over its front or rear wheels (TipSafeForce.sideShares).
+   if (Double.isFinite(tipSafeLimit)) {
+    double driven=0;
+    double[] side=new double[hits.size()];
+    for (int i=0;i<hits.size();i++) {
+     driven+=results[i].longitudinal()*hits.get(i).forward().dot(bodyForward);
+     side[i]=results[i].lateral()*hits.get(i).right().dot(bodyForward);
+    }
+    double[] shares=TipSafeForce.sideShares(driven,side,tipSafeLimit,mass*gravity,Math.asin(Math.clamp(bodyForward.y,-1,1))-Math.asin(Math.clamp(grade,-1,1)));
+    for (int i=0;i<hits.size();i++) if (shares[i]<1)
+     results[i]=new io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.FrictionResult(results[i].longitudinal(),results[i].lateral()*shares[i]);
+   }
    // What this tick's tire forces do to the roll, for RollStability below.
    double tireRollMoment=0, totalNormalLoad=0;
    for (int i=0;i<hits.size();i++) {
