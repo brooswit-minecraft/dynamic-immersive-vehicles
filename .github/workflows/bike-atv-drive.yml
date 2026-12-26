@@ -42,13 +42,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: trimotor, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', again: 1}
-          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '994:5:0,994:5:0', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', again: 1}
-          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steep,new-2@steep,new-3@steep,new-4@steep', expect: '', judge: '', cuts: '', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', again: 1}
-          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@flatwall,new-2@flatwall,new-3@flatwall,new-4@flatwall', expect: '', judge: '', cuts: '', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', again: 1}
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut', expect: '', judge: '', cuts: '994:5:0,994:5:0', hull: '', vary: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut', expect: '', judge: '', cuts: '994:5:0,994:5:0', hull: '.8 .9 .95 1.5', vary: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 2}
+          - {pack: mtsofficialpack, vehicle: trimotor, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 2}
+          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
+          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '997:5:0,997:5:0', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
+          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.85 .85 .05 1.1', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
+          - {pack: belroftmotors, vehicle: akara, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.8 .9 .95 1.5', vary: '', wheel: '', again: 2}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -89,6 +89,7 @@ jobs:
           TRACE_TRUCK: '${{ matrix.truck }}'
           RAMP_HALF: '${{ matrix.half }}'
           DIVT_HULL: '${{ matrix.hull }}'
+          DIVT_WHEEL: '${{ matrix.wheel }}'
           VARY: '${{ matrix.vary }}'
           RAMP_RISE: '2'
           CUTS: '${{ matrix.cuts }}'

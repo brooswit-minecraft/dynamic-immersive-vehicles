@@ -421,7 +421,7 @@ public final class QuadTrace {
         double work = (System.nanoTime() - began) / 1e6;
         double gap = before == 0 ? 0 : (began - before) / 1e6;
         tick++;
-        String phase = refitAt > 0 && tick - refitAt < 130 ? "tow+" + (tick - refitAt) : state.startsWith("on-") && since < 12 || state.startsWith("off-") && since >= 148 ? state + "+" + since : "";
+        String phase = refitAt > 0 && tick - refitAt < 130 ? "tow+" + (tick - refitAt) : state.startsWith("on-") && since < 12 || state.startsWith("off-") && (since < 12 || since >= 148) ? state + "+" + since : "";
         if (!phase.isEmpty()) say(String.format(Locale.ROOT, "WORK %s server=%d %.3f ms", phase, server.getTickCount(), work));
         int count = 0;
         EntityVehicleF_Physics car = null;
@@ -746,11 +746,12 @@ public final class QuadTrace {
             }
             boolean rolls = place.types.stream().anyMatch(type -> type.startsWith("ground_wheel"));
             AItemPart best = null; // sold without wheels or seats: the first medium wheel, or else the first part that fits
+            String wanted = System.getenv("DIVT_WHEEL") == null || System.getenv("DIVT_WHEEL").isEmpty() ? "wheelmedium" : System.getenv("DIVT_WHEEL");
             for (String pack : List.of(own, "unuparts", "mtsofficialpack")) {
                 for (AItemPack<?> item : items(pack)) {
                     if (item instanceof AItemPart part && part.isPartValidForPackDef(place, host.subDefinition, true)
                             && !(rolls && part.definition.systemName.contains("pontoon"))
-                            && (best == null || part.definition.systemName.contains("wheelmedium") && !best.definition.systemName.contains("wheelmedium"))) {
+                            && (best == null || part.definition.systemName.contains(wanted) && !best.definition.systemName.contains(wanted))) {
                         best = part;
                     }
                 }

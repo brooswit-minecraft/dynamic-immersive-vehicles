@@ -74,7 +74,7 @@ if lift in s:
     once(head, '''  private static int divtLifts, divtPieces; private static long divtFetch;
 ''' + head + '''
    divtPieces=0; divtFetch=0; long from=System.nanoTime();
-   if (System.getenv("DIVT_NOLIFT")!=null) { System.out.println("DIVT LIFT "+divtTick(v)+" none looked for"); return 0; }
+   if (System.getenv("DIVT_NOLIFT")!=null && divtLifts>=5) { System.out.println("DIVT LIFT "+divtTick(v)+" none looked for"); return 0; }
    double lifted=divtLift(level,v,q,oldUnderside,min,max);
    long whole=System.nanoTime()-from;
    System.out.println(String.format(java.util.Locale.ROOT,"DIVT LIFT %d no=%d %s us=%.1f fetching=%.1f pieces=%d lift=%.4f size=%.2fx%.2fx%.2f",
