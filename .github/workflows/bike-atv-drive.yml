@@ -37,8 +37,8 @@ jobs:
           for j in $(find ~/.gradle src -name '*.jar'); do
             if unzip -l "$j" 2>/dev/null | grep -q 'entities/instances/PartEngine.class'; then
               for c in entities.instances.PartEngine entities.instances.PartPropeller; do
-                echo "NAMES $c"; javap -p -cp "$j" minecrafttransportsimulator.$c 2>/dev/null | grep -E 'Vector|elocity|peed|xial|RPM|rpm|itch' | grep -v '(' | cut -c1-120
-                javap -p -c -cp "$j" minecrafttransportsimulator.$c 2>/dev/null | awk '/^  [a-z].*\(/{split($0,q,"("); n=split(q[1],w," "); m=w[n]} /(putfield|getfield)/&&/elocity|motion|axialVelocity|speedFactor|AxisVector/{print "USES " m " " $2 " " $6}' | sort | uniq -c | cut -c1-150
+                echo "NAMES $c"
+                javap -p -c -cp "$j" minecrafttransportsimulator.$c 2>/dev/null | awk '/^  [a-z].*\(/{split($0,q,"("); n=split(q[1],w," "); m=w[n]} m=="update"&&/^ +[0-9]+:/{o=$2; r=""; if($0 ~ /\/\//){split($0,k,"// "); n=split(k[2],w,"/"); r=w[n]} a[++t]=o " " r} END{for(x=1;x<=t;x++) if(a[x] ~ /irstreamLinear|engineAxialVel|desiredLinearVel|airDensity|currentRPM/) for(y=x-14;y<=x+10;y++) keep[y]=1; for(x=1;x<=t;x++) if(keep[x]) printf "SEQ %d %s\n",x,a[x]}' | cut -c1-80 | head -260
               done; break
             fi
           done
