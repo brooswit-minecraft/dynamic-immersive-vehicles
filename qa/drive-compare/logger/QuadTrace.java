@@ -145,7 +145,9 @@ public final class QuadTrace {
                 var at = new net.minecraft.core.BlockPos(cx + dx, y, cz + dz);
                 boolean wall = where.equals("wall") && Math.abs(dx) == 2 && Math.abs(dz) <= 2 && y <= 162;
                 boolean roof = where.equals("roof") && y == 163 && Math.abs(dx) <= 2 && Math.abs(dz) <= 3;
-                level.setBlock(at, wall ? stone : roof ? net.minecraft.world.level.block.Blocks.IRON_TRAPDOOR.defaultBlockState().setValue(net.minecraft.world.level.block.TrapDoorBlock.HALF, net.minecraft.world.level.block.state.properties.Half.TOP) : air, 2);
+                boolean bud = where.equals("bud") && y == 163 && dx == 0 && dz == 1; // half a block wide, three sixteenths high
+                level.setBlock(at, wall ? stone : roof ? net.minecraft.world.level.block.Blocks.IRON_TRAPDOOR.defaultBlockState().setValue(net.minecraft.world.level.block.TrapDoorBlock.HALF, net.minecraft.world.level.block.state.properties.Half.TOP)
+                        : bud ? net.minecraft.world.level.block.Blocks.SMALL_AMETHYST_BUD.defaultBlockState().setValue(net.minecraft.world.level.block.AmethystClusterBlock.FACING, net.minecraft.core.Direction.DOWN) : air, 2);
             }
             if (where.equals("slope")) { // the ground sinks ahead of it, half a block in two
                 int halves = (dz + 10) / 2;
@@ -194,6 +196,10 @@ public final class QuadTrace {
         } else if (state.startsWith("off-") || state.startsWith("on-")) { // the skids or wheels come off, and go on again
             brake = 1;
             String where = state.substring(state.indexOf('-') + 1);
+            if (since == 1 || state.startsWith("on-") ? since <= 60 || since >= 138 : since >= 157) {
+                var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+                say(String.format(Locale.ROOT, "REFITTICK %s %d server=%d world=%d %.4f %.4f %.4f %.3f %.3f", state, since, server.getTickCount(), server.overworld().getGameTime(), craft.position.x, craft.position.y, craft.position.z, craft.orientation.angles.x, craft.orientation.angles.z));
+            }
             if (state.startsWith("off-")) {
                 if (since == 1) {
                     for (APart part : craft.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false);
@@ -220,7 +226,7 @@ public final class QuadTrace {
                 fastest = Math.max(fastest, Math.sqrt(speed * speed + climb * climb));
                 if (since == 140) {
                     say(String.format(Locale.ROOT, "REFIT %s y=%.3f to %.3f, highest %.3f lowest %.3f, moved %.3f %.3f, at most %.2f m/s, nose %.1f roll %.1f", where, fromY, y, most, least, x - fromX, z - fromZ, fastest, nose, roll));
-                    go(where.equals("level") ? "off-wall" : where.equals("wall") ? "off-roof" : where.equals("roof") ? "off-slope" : "end");
+                    go(where.equals("level") ? "off-wall" : where.equals("wall") ? "off-roof" : where.equals("roof") ? "off-bud" : where.equals("bud") ? "off-slope" : "end");
                 }
             }
         } else if (state.equals("up-the-ramp")) { // up a slope, and back down by its own weight, tail first

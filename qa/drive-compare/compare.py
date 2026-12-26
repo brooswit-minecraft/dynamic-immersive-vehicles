@@ -19,6 +19,7 @@ import quad_trace as old  # noqa: E402
 from active_suite import SuiteError, require  # noqa: E402
 import trailer_path
 from judge import faults  # noqa: E402
+from refit import refit  # noqa: E402
 
 DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=1600"
 SETTINGS = "dynamic-immersive-vehicles.json"
@@ -676,6 +677,8 @@ def drive(name, base, work, vehicle, neoforge, project):
         print(f"REST {name} server {line}")
     for line in seen.get("clientRest", []):
         print(f"REST {name} client {line}")
+    if STATE["air"] and scene == "refit":
+        STATE.setdefault("refit", {})[name] = refit(name, said, (logs / "client.log").read_text(encoding="utf-8", errors="replace").splitlines())
     print("RESULT " + json.dumps(result), flush=True)
     for row in data[max(0, first - 60):end:2]:
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))
@@ -781,7 +784,7 @@ def main():
     judged = {}
     for result in results:
         print("FINAL " + json.dumps(result))
-        judged[result["run"]] = faults(result)
+        judged[result["run"]] = STATE["refit"][result["run"]] if result["run"] in STATE.get("refit", {}) else faults(result)
         print(f"JUDGED {result['run']}: {judged[result['run']] or 'upright, no jackknife, no jump'}")
     if args.expect_fault:  # a build that is known to fail: this drive shows that the judging notices it
         missed = [run for run, found in judged.items() if not found]

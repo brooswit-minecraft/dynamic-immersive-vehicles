@@ -39,6 +39,7 @@ final class DriveProbe {
     private Vec3 from;
     private double top;
     private final java.util.ArrayDeque<Vec3> track = new java.util.ArrayDeque<>();
+    private String shown = "";
     private int rolling;
     private int readAsStanding;
     private int readAsDouble;
@@ -136,6 +137,11 @@ final class DriveProbe {
                 top = Math.max(top, Math.abs(vehicle.axialVelocity));
                 // Over the last 10 ticks it covered 1 block or more, so it can't be standing now.
                 track.add(place());
+                if ("refit".equals(System.getenv("TRY_AIR_PLAN"))) { // where this client has it, whenever that changes
+                    String now = String.format(Locale.ROOT, "%.3f %.3f %.3f %.2f %.2f", vehicle.position.x, vehicle.position.y, vehicle.position.z, vehicle.orientation.angles.x, vehicle.orientation.angles.z);
+                    if (!now.equals(shown)) System.out.println("REFITSEEN world=" + game.level.getGameTime() + " " + now);
+                    shown = now;
+                }
                 if (track.size() > 10) {
                     double even = track.poll().distanceTo(place()) / 10 / vehicle.speedFactor;
                     if (even * vehicle.speedFactor > 0.1) {
