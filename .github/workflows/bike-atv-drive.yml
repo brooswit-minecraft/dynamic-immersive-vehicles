@@ -132,7 +132,7 @@ jobs:
           for f in $(find build/drive -name '*.log'); do echo "BODIES $f $(grep -c 'DIVT B' "$f")"; grep -hoE 'DIVT B .*' "$f" | head -25; done
       - name: Show the movement stream
         if: always()
-        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIVT [NW] .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
+        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIVT [NW] .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIV chassisEndTaper.*' $r/server.log | head -5; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"

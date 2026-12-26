@@ -26,7 +26,7 @@ before(' public static void step(EntityVehicleF_Physics vehicle) {', r''' privat
   }
   var r=v.orientation; boolean ok=Double.isFinite(r.angles.x+r.angles.y+r.angles.z);
   if ((!ok || Math.abs(r.m12)>.9) && divtBroken++<600) System.out.println("DIVT N "+java.time.Instant.now()+" "+v.definition.systemName+(ok?" steep":" BROKEN")+" angles="+r.angles.x+","+r.angles.y+","+r.angles.z
-    +" row1="+r.m10+","+r.m11+","+r.m12+" q="+q.x+","+q.y+","+q.z+","+q.w+" size-1="+(q.lengthSquared()-1)+" v="+vfull(velocity)+" w="+vfull(angular));
+    +" row1="+r.m10+","+r.m11+","+r.m12+" q="+q.x+","+q.y+","+q.z+","+q.w+" size-1="+(q.lengthSquared()-1)+" v="+velocity.x+","+velocity.y+","+velocity.z+" w="+angular.x+","+angular.y+","+angular.z);
  }
 ''')
 before('   pendingInheritedVelocity.stage(v, existingBody.captureReplacementState(v));', '   existingBody.divtRebuilt(v);\n')
