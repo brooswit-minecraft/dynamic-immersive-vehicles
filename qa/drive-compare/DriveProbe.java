@@ -94,7 +94,7 @@ final class DriveProbe {
                     KeyMapping.click(game.options.keyUse.getKey());
                 }
                 for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(level).getEntitiesOfType(EntityVehicleF_Physics.class)) {
-                    if (!found.definition.motorized.isTrailer) {
+                    if (!found.definition.motorized.isTrailer && !(found.definition.packID + ":" + found.definition.systemName).equals(System.getenv("TRY_TRAILER"))) {
                         vehicle = found;
                     }
                 }
@@ -190,7 +190,7 @@ final class DriveProbe {
     private static int vehicles() {
         int count = 0;
         for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(Minecraft.getInstance().level).getEntitiesOfType(EntityVehicleF_Physics.class)) {
-            if (!found.definition.motorized.isTrailer) {
+            if (!found.definition.motorized.isTrailer && !(found.definition.packID + ":" + found.definition.systemName).equals(System.getenv("TRY_TRAILER"))) {
                 count++;
             }
         }
