@@ -11,6 +11,9 @@ class TipSafeForceTest {
  private static double limit(double mass, double front, double rear, double height) {
   return TipSafeForce.limit(mass, GRAVITY, new double[]{front, front, -rear, -rear}, new double[]{-height, -height, -height, -height});
  }
+ private static double astride(double limit, double way, double angle) {
+  return TipSafeForce.astride(limit, 350, GRAVITY, new double[]{.66, .66, -.65, -.65}, new double[]{-.84, -.84, -.84, -.84}, way, angle, 0);
+ }
  @AfterEach void clearConfig() { Overrides.setForTest(Map.of(), Map.of(), Map.of()); }
 
  @Test void quadStaysClearOfTippingEitherWay() {
@@ -136,5 +139,37 @@ class TipSafeForceTest {
   Overrides.setForTest(Map.of(), Map.of("pack:quad", configured), Map.of());
   lines = TuningProvenance.render("vehicle pack:quad", TuningProvenance.explainVehicle("pack:quad"));
   assertTrue(lines.stream().noneMatch(l -> l.contains("lowered for a vehicle it would tip over")));
+ }
+ @Test void astrideTheFootOfARampLessTipsIt() {
+  double weight = 350 * GRAVITY, limit = limit(350, .66, .65, .84), leans = Math.atan(.65 / .84);
+  assertEquals(limit, astride(limit, 1, 0), 0);
+  assertEquals(limit, astride(limit, 1, -.3), 0);
+  // Tilted back by 20 degrees, a third of its weight tips it, where on the flat it takes three quarters.
+  assertEquals(.65 * weight * Math.tan(leans - Math.toRadians(20)), astride(limit, 1, Math.toRadians(20)), 1e-9);
+  double last = limit;
+  for (double angle = .02; angle < 1.5; angle += .02) {
+   double now = astride(limit, 1, angle);
+   assertTrue(now < last || now == 0 && last == 0, "at " + angle);
+   last = now;
+  }
+  assertEquals(0, last);
+  // In reverse the front axle, a little further off, is the one it would tip over.
+  assertTrue(astride(limit, -1, .3) > astride(limit, 1, .3));
+ }
+ @Test void anOrdinaryCarKeepsTheClimbingForceAstrideASteepFoot() {
+  double weight = 1450 * GRAVITY;
+  double[] along = {1.4, 1.4, -1.4, -1.4}, below = {-.8, -.8, -.8, -.8};
+  double limit = TipSafeForce.limit(1450, GRAVITY, along, below);
+  assertTrue(TipSafeForce.astride(limit, 1450, GRAVITY, along, below, 1, Math.atan(.5), 0) > .4 * weight);
+ }
+ @Test void whatHoldsItOnTheSlopeStays() {
+  double[] along = {.66, -.65}, below = {-.84, -.84};
+  assertEquals(900, TipSafeForce.astride(2000, 350, GRAVITY, along, below, 1, .6, 900), 1e-9);
+  assertEquals(2000, TipSafeForce.astride(2000, 350, GRAVITY, along, below, 1, .6, 9000), 0);
+  assertEquals(0, TipSafeForce.astride(2000, 350, GRAVITY, along, below, 1, 1.2, -900), 0);
+ }
+ @Test void noTippingLimitStaysNoneAstride() {
+  assertEquals(Double.POSITIVE_INFINITY, astride(Double.POSITIVE_INFINITY, 1, .3));
+  assertEquals(2000, astride(2000, 0, .3));
  }
 }

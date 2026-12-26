@@ -2801,6 +2801,9 @@ public final class PhysicsBridge {
   private final HillForce.Tracker hill = new HillForce.Tracker();
   private final HitchLoad hitchLoad = new HitchLoad();
   private final WheelRoad wheelRoad = new WheelRoad();
+  /** How much steeper the vehicle stands than the road under its hindmost wheels, driving forward and
+   * in reverse, as of last tick's contacts ({@link WheelRoad#astride}). */
+  private double astrideForward, astrideReverse;
   /** The force, in newtons and along the world direction its wheels roll in, that this vehicle's
    * own brakes could put on the ground the last time it was stepped, with the grip it had there. */
   private final Vector3d brakesNow = new Vector3d();
@@ -3635,6 +3638,18 @@ public final class PhysicsBridge {
     }
    return trailers;
   }
+  /** That limit for driving in the selected gear, lower while this body stands astride the foot of a
+   * ramp ({@link TipSafeForce#astride}). A vehicle that tows keeps the limit: what hangs on its hitch
+   * holds it down or lifts it, which that calculation doesn't know about. */
+  private double tipSafeDrive(double limit, EntityVehicleF_Physics v, List<PartGroundDevice> wheels, Vector3d[] places, double gravity, double pull) {
+   double way=selectedGearSign(v), astride=way>0?astrideForward:way<0?astrideReverse:0;
+   if (!(astride>0) || !v.towingConnections.isEmpty()) return limit;
+   double[] z=wheelsAlong(places), contactY=new double[places.length];
+   for (int i=0;i<z.length;i++) contactY[i]=places[i].y-wheels.get(i).getHeight()/2-center.y;
+   return TipSafeForce.astride(limit,mass,gravity,z,contactY,way,astride,pull);
+  }
+  /** Where each wheel is along the vehicle, from its center of mass. */
+  private double[] wheelsAlong(Vector3d[] places) { return java.util.Arrays.stream(places).mapToDouble(place -> place.z-center.z).toArray(); }
   /** {@link RollStability#support} for the wheels this body stands on right now. {@code comShift}
    * is what the two-body chassis adds to a height above {@link #center} to measure it from the
    * assembly's real center of mass (0 for a single body). */
@@ -3736,7 +3751,7 @@ public final class PhysicsBridge {
    if (hillPull>0 || tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
     if (configured != null && configured.driveForce != null) throttlePull=0;
-    if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,TipSafeForce.onSlope(tipSafeLimit,hillPull));
+    if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,TipSafeForce.onSlope(tipSafeDrive(tipSafeLimit,v,wheels,wheelPlaces,gravity,hillPull),hillPull));
     if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;
@@ -4254,8 +4269,14 @@ public final class PhysicsBridge {
      hits.set(i,hits.get(i).onRoad(wheelPush[i]));
     }
     hill.loaded(WheelRoad.grade(slopes,loads),bodyForward);
+    double[] along=wheelsAlong(wheelPlaces);
+    double whole=hill.slope(bodyForward);
+    astrideForward=wheelRoad.astride(along,whole,1);
+    astrideReverse=wheelRoad.astride(along,whole,-1);
    } else {
     wheelRoad.forget();
+    // A nose that comes up there is still on that ramp, for as long as the slope is remembered.
+    if (!hill.measures()) astrideForward=astrideReverse=0;
     java.util.Arrays.fill(wheelPush,up);
    }
    // MINECRAFT-532: opt-in contact-aware axle drive-force sharing - deliberately AFTER the
