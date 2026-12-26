@@ -561,6 +561,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     STATE["scene"] = scene
     STATE["reload"] = extra if extra and extra.startswith("reload") else ""
     os.environ.pop("DIVT_GAS", None)
+    os.environ["TRY_RUN"] = build
     os.environ["TRY_AIR_PLAN"] = scene if STATE["air"] else ""
     if scene.startswith("restart"):
         os.environ["DIVT_GAS"] = ".8"

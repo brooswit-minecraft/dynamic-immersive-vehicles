@@ -175,7 +175,7 @@ public final class QuadTrace {
             throttle = within(since / 40.0, 0, 1);
             rudder = within(2 * yaw + side + 8 * yawRate, -30, 30);
             double lift = 9;
-            elevator = speed > 24 ? within(2 * (lift - nose) - 12 * noseRate, -25, 25) : 0;
+            elevator = speed > 19 ? within(2 * (lift - nose) - 12 * noseRate, -25, 25) : 0;
             aileron = within(-1.5 * roll - 10 * rollRate, -20, 20);
             if (high > 2) go("climb");
             if (since > 700) go("never-off");
@@ -187,7 +187,9 @@ public final class QuadTrace {
             double wantedRoll = within(.8 * yaw + .3 * side - .8 * right * .3, -12, 12);
             aileron = within(1.5 * (wantedRoll - roll) - 10 * rollRate, -20, 20);
             rudder = within(.5 * yaw + 6 * yawRate, -15, 15);
-            throttle = within(.6 + ((state.equals("descend") ? 27 : 29) - speed) * .12, 0, 1);
+            double wantedSpeed = state.equals("descend") ? 23 : 26;
+            power = within(power + .003 * (wantedSpeed - speed), 0, 1);
+            throttle = within(power + .12 * (wantedSpeed - speed) - (state.equals("descend") && climb > wantedClimb + .5 ? .3 : 0), 0, 1);
             if (state.equals("climb") && (high > 12 || since > 200)) go("level");
             else if (state.equals("level")) {
                 boolean folds = since == 5 ? gear(craft, 1) : since == 65 && gear(craft, 0);
@@ -204,7 +206,7 @@ public final class QuadTrace {
             // a helicopter: the throttle for its height, a leaning rotor for its place
             double wantedHigh = state.equals("let-down") ? high - 1 : 5;
             double wantedClimb = state.equals("let-down") ? (high > 1.5 ? -1 : -.5) : within((wantedHigh - high) * .5, -1, 1.5);
-            double wantedZ = state.equals("tail-to-the-wall") ? 979 : 985;
+            double wantedZ = state.equals("tail-to-the-wall") ? 979 : 992;
             if (high > .3 || !state.equals("spin-up")) {
                 power = within(power + .004 * (wantedClimb - climb), 0, 1);
                 throttle = within(power + .08 * (wantedClimb - climb), 0, 1);
@@ -212,11 +214,13 @@ public final class QuadTrace {
                 throttle = power = within(since / 600.0, 0, 1);
             }
             double wantedAhead = within((wantedZ - z) * .4, -1.2, 1.2), wantedRight = within((x - line) * .4, -1.2, 1.2);
-            double wantedNose = within(-3 * (wantedAhead - ahead), -8, 8), wantedRoll = within(3 * (wantedRight - right), -8, 8);
+            double wantedNose = within(-2 * (wantedAhead - ahead), -6, 6), wantedRoll = within(2 * (wantedRight - right), -6, 6);
             if (high > .3) {
-                elevator = within(.8 * (wantedNose - nose) - 14 * noseRate, -20, 20);
-                aileron = within(.8 * (wantedRoll - roll) - 14 * rollRate, -20, 20);
-                rudder = within(yaw + 15 * yawRate, -20, 20);
+                // Immersive Vehicles alone turns at once with the stick; a body with weight needs the turn stopped
+                double slow = String.valueOf(System.getenv("TRY_RUN")).startsWith("iv") ? 1 : 9;
+                elevator = within(.6 * (wantedNose - nose) - slow * noseRate, -20, 20);
+                aileron = within(.6 * (wantedRoll - roll) - slow * rollRate, -20, 20);
+                rudder = within(yaw + (slow > 1 ? 9 : 1) * yawRate, -20, 20);
             }
             if (state.equals("spin-up") && high > 4) go("hover");
             else if (state.equals("spin-up") && since > 1300) go("shut-down");
@@ -241,10 +245,10 @@ public final class QuadTrace {
         if (since % 25 == 0) {
             for (APart part : craft.allParts) {
                 if (part instanceof minecrafttransportsimulator.entities.instances.PartPropeller propeller) {
-                    say(String.format(Locale.ROOT, "PROP %s rotor=%s diameter=%s rpm=%.1f pitch=%.2f pull-speed=%.3f thr=%.2f factor=%.4f mass=%.0f", part.definition.systemName, propeller.definition.propeller.isRotor, propeller.definition.propeller.diameter,
-                            number(propeller, "currentRPM"), number(propeller, "currentPitch"), number(propeller, "desiredLinearVelocity"), throttle, craft.speedFactor, craft.currentMass));
+                    say(String.format(Locale.ROOT, "PROP %s rotor=%s diameter=%s rpm=%.1f pitch=%.2f pull-speed=%.3f air-speed=%.3f thr=%.2f factor=%.4f mass=%.0f", part.definition.systemName, propeller.definition.propeller.isRotor, propeller.definition.propeller.diameter,
+                            number(propeller, "currentRPM"), number(propeller, "currentPitch"), number(propeller, "desiredLinearVelocity"), number(propeller, "airstreamLinearVelocity"), throttle, craft.speedFactor, craft.currentMass));
                 } else if (part instanceof PartEngine engine) {
-                    say(String.format(Locale.ROOT, "ENG running=%s rpm=%.0f", engine.running, engine.rpm));
+                    say(String.format(Locale.ROOT, "ENG running=%s rpm=%.0f own-motion=%.3f vehicle-motion=%.3f", engine.running, engine.rpm, engine.motion.length(), craft.motion.length()));
                 }
             }
         }
@@ -348,6 +352,7 @@ public final class QuadTrace {
                 describe(trailer);
             }
         }
+        jolt(car, server);
         if (age == (air ? 385 : 80)) {
             seat(car, server);
             hulls();
@@ -365,6 +370,37 @@ public final class QuadTrace {
                 number(engine, "engineTargetRPM"), number(engine, "engineForceValue"),
                 car.groundDeviceCollective.groundedGroundDevices.size(), car.currentMass, steer(car), towed(car, trailer)));
         out.flush();
+    }
+
+    private double[] was;
+
+    /** Whatever stands around a vehicle whose speed changes by more than 3 m/s from one tick to the next. */
+    private void jolt(EntityVehicleF_Physics car, MinecraftServer server) {
+        double[] now = {car.position.x, car.position.y, car.position.z, 0, 0, 0};
+        if (was != null) {
+            double change = 0;
+            for (int i = 0; i < 3; i++) {
+                now[3 + i] = 20 * (now[i] - was[i]);
+                change += (now[3 + i] - was[3 + i]) * (now[3 + i] - was[3 + i]);
+            }
+            if (change > 9 && age > 90) {
+                var level = server.overworld();
+                var around = new net.minecraft.world.phys.AABB(now[0] - 7, now[1] - 3, now[2] - 7, now[0] + 7, now[1] + 4, now[2] + 7);
+                StringBuilder seen = new StringBuilder();
+                for (var entity : level.getEntities((net.minecraft.world.entity.Entity) null, around, any -> true)) {
+                    seen.append(String.format(Locale.ROOT, " %s(%.1f %.1f %.1f)", net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()), entity.getX(), entity.getY(), entity.getZ()));
+                }
+                int blocks = 0;
+                StringBuilder above = new StringBuilder();
+                for (var place : net.minecraft.core.BlockPos.betweenClosed((int) Math.floor(around.minX), 160, (int) Math.floor(around.minZ), (int) Math.floor(around.maxX), 164, (int) Math.floor(around.maxZ))) {
+                    if (!level.getBlockState(place).isAir() && blocks++ < 12) {
+                        above.append(" ").append(place.getX()).append(",").append(place.getY()).append(",").append(place.getZ()).append("=").append(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(place).getBlock()));
+                    }
+                }
+                say(String.format(Locale.ROOT, "JOLT tick %d at %.2f %.2f %.2f from (%.2f %.2f %.2f) to (%.2f %.2f %.2f) m/s, entities:%s blocks above the floor: %d%s", tick, now[0], now[1], now[2], was[3], was[4], was[5], now[3], now[4], now[5], seen, blocks, above));
+            }
+        }
+        was = now;
     }
 
     private static String towed(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer) {
@@ -531,10 +567,12 @@ public final class QuadTrace {
             if (done || !needed) {
                 continue;
             }
+            boolean rolls = place.types.stream().anyMatch(type -> type.startsWith("ground_wheel"));
             AItemPart best = null; // sold without wheels or seats: the first medium wheel, or else the first part that fits
             for (String pack : List.of(own, "unuparts", "mtsofficialpack")) {
                 for (AItemPack<?> item : items(pack)) {
                     if (item instanceof AItemPart part && part.isPartValidForPackDef(place, host.subDefinition, true)
+                            && !(rolls && part.definition.systemName.contains("pontoon"))
                             && (best == null || part.definition.systemName.contains("wheelmedium") && !best.definition.systemName.contains("wheelmedium"))) {
                         best = part;
                     }
