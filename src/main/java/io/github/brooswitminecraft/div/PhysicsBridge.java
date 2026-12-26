@@ -1122,8 +1122,14 @@ public final class PhysicsBridge {
    drawTogether(v);
    return true;
   } catch (RuntimeException transientFailure) {
-   return false;
+   return letGo(hitches, v, desired);
   }
+ }
+ /** Whether a failed attempt has still left {@code trailer} as it should be: without a hitch. One that
+  * went with the towing vehicle's boxes can fail to be taken away, and is gone all the same. The trailer
+  * then keeps its body while it waits, instead of being put back at the hitch all at once. */
+ static <K> boolean letGo(HitchRegistry<K> hitches, K trailer, K desired) {
+  return desired == null && !hitches.isJointed(trailer);
  }
  /**
   * MINECRAFT-525: {@code pos1}/{@code pos2} are the confirmed BODY-LOCAL anchor offsets (ticket

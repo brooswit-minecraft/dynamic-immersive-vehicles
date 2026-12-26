@@ -768,6 +768,32 @@ class PhysicsBridgeClassificationTest {
   }, dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle.class);
  }
 
+ /** The hitch went with the truck's boxes, and taking it away fails. It is gone all the same, so the
+  * trailer keeps its body. A hitch that could not be made still rolls back. */
+ @Test void aHitchThatFailsToGoDoesNotCostTheTrailerItsBody() {
+  for (boolean wanted : new boolean[] {false, true}) {
+   var registry = new BodyRegistry<String, VehicleBody>();
+   var hitches = new HitchRegistry<String>();
+   boolean[] trailerActive = {true};
+   var trailer = bodyThatCanTow(trailerActive);
+   registry.activate("trailer", trailer);
+   hitches.reconcile("trailer", "truck", () -> (dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle)fake(asked -> switch (asked) {
+    case "isValid" -> false;
+    case "remove" -> throw new IllegalStateException("its box is gone");
+    default -> throw new AssertionError(asked);
+   }, dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle.class));
+   String desired = wanted ? "truck" : null;
+   boolean kept = PhysicsBridge.reconcileOrRollBack(registry, hitches, "trailer", hitches.isCoherentlyJointedTo("trailer", desired), () -> {
+    try { hitches.reconcile("trailer", desired, () -> { throw new IllegalStateException("no box to hitch it to"); }); return true; }
+    catch (RuntimeException failed) { return PhysicsBridge.letGo(hitches, "trailer", desired); }
+   }, VehicleBody::remove);
+   assertFalse(hitches.isJointed("trailer"));
+   assertEquals(!wanted, kept);
+   assertEquals(!wanted, trailerActive[0], "wanted a hitch: " + wanted);
+   assertSame(wanted ? null : trailer, registry.get("trailer"));
+  }
+ }
+
  /** The other way round: the truck's boxes are gone, and the trailer, whose own are still there, has its
   * turn before the truck has cleared its body away. */
  @Test void aTrailerIsNeverHitchedToATruckWhoseBoxesAreGone() {
