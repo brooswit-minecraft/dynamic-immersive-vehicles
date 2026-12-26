@@ -46,6 +46,7 @@ public final class QuadTrace {
     private boolean apart;
     private boolean again;
     private boolean other;
+    private EntityVehicleF_Physics second; // for the plan "dense": one like it that stands across the blocks, 40 blocks ahead
 
     private static void phase(String name, int tick) {
         try (var file = new java.io.FileWriter("air-phases.txt", true)) {
@@ -132,6 +133,29 @@ public final class QuadTrace {
         return false;
     }
 
+    /** Sets another one like it on the ground 40 blocks ahead, turned by 45 degrees, so that the box around its hull holds the most blocks. */
+    private void across(EntityVehicleF_Physics craft) {
+        for (AItemPack<?> item : items(craft.definition.packID)) {
+            if (second == null && item instanceof minecrafttransportsimulator.items.instances.ItemVehicle vehicle && vehicle.definition.systemName.equals(craft.definition.systemName)) {
+                var player = WrapperPlayer.getWrapperFor(net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer().getPlayerList().getPlayers().get(0));
+                EntityVehicleF_Physics made = new EntityVehicleF_Physics(craft.world, player, vehicle, null);
+                made.position.set(craft.position.x, craft.position.y + .1, craft.position.z + 40);
+                made.prevPosition.set(made.position);
+                var o = made.orientation;
+                o.m00 = o.m22 = Math.cos(Math.PI / 4);
+                o.m02 = Math.sin(Math.PI / 4);
+                o.m20 = -o.m02;
+                o.m01 = o.m10 = o.m12 = o.m21 = 0;
+                o.m11 = 1;
+                made.prevOrientation.set(o);
+                second = made;
+                craft.world.spawnEntity(made);
+                made.addPartsPostAddition(player, null);
+            }
+        }
+        say("REFIT second one stands: " + (second != null));
+    }
+
     private double fromX, fromY, fromZ, most, least, fastest;
 
     /** Builds what stands around the craft while its skids are off, and takes the last thing away. */
@@ -142,9 +166,11 @@ public final class QuadTrace {
             var layers = (net.minecraft.world.level.block.state.properties.IntegerProperty) block.getStateDefinition().getProperty("layers");
             var o = craft.orientation;
             int laid = 0, highest = layers.getPossibleValues().stream().mapToInt(n -> n).max().orElse(1);
-            for (int bx = (int) Math.floor(craft.position.x) - 10; bx <= craft.position.x + 10; bx++) for (int bz = (int) Math.floor(craft.position.z) - 10; bz <= craft.position.z + 10; bz++) {
+            for (int bx = (int) Math.floor(craft.position.x) - 16; bx <= craft.position.x + 16; bx++) for (int bz = (int) Math.floor(craft.position.z) - 16; bz <= craft.position.z + 16; bz++) {
                 double dx = bx + .5 - craft.position.x, dz = bz + .5 - craft.position.z, across = dx * o.m00 + dz * o.m20, along = dx * o.m02 + dz * o.m22;
-                boolean hull = Math.abs(across) < 1.69 + .8 && along > -8.2 - .8 && along < 3.63 + .8;
+                boolean hull = false;
+                for (var group : craft.definition.collisionGroups) for (var box : group.collisions) hull |= Math.abs(across - box.pos.x) < box.width / 2 + .8 && Math.abs(along - box.pos.z) < box.width / 2 + .8;
+                for (var place : craft.definition.parts) hull |= Math.abs(across - place.pos.x) < 1.3 && Math.abs(along - place.pos.z) < 1.3;
                 for (int y = 160; y <= 165 && !hull; y++) {
                     level.setBlock(new net.minecraft.core.BlockPos(bx, y, bz), block.defaultBlockState().setValue(layers, 1 + Math.floorMod(bx * 7 + bz * 5 + y * 3, highest)), 2);
                     laid++;
@@ -185,7 +211,7 @@ public final class QuadTrace {
             state = "waggle";
             restY = lastY = y;
             lastX = x;
-            line = x > 193 ? 215 : 171;
+            line = x > 193 ? 215 : x < 150 ? 130 : 171;
             lastZ = z;
             lastNose = nose;
             lastRoll = roll;
@@ -203,6 +229,8 @@ public final class QuadTrace {
             aileron = 20 * Math.sin(since * .4);
             rudder = 20 * Math.sin(since * .3);
             brake = 1;
+            if (plan.equals("dense") && since == 1) across(craft);
+            if (second != null && since % 10 == 5 && since < 40) fit(second);
             if (since == 100) go(plan.equals("fly") || plan.equals("turn") ? "run-up" : plan.equals("taxi") ? "taxi" : plan.equals("tail") ? "up-the-ramp" : plan.equals("gear") ? "gear-up" : plan.equals("refit") ? "off-level" : plan.equals("dense") ? "off-dense1" : "spin-up");
         } else if (state.equals("gear-up") || state.equals("gear-down")) {
             brake = 1;
@@ -211,44 +239,39 @@ public final class QuadTrace {
             if (since == 200) go(state.equals("gear-up") ? "gear-down" : "end");
         } else if (state.startsWith("off-") || state.startsWith("on-")) { // the skids or wheels come off, and go on again
             brake = 1;
+            EntityVehicleF_Physics one = second != null ? second : craft;
+            double px = one.position.x, py = one.position.y, pz = one.position.z;
             String where = state.substring(state.indexOf('-') + 1);
             if (since == 1 || state.startsWith("on-") ? since <= 60 || since >= 138 : since >= 157) {
                 var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
-                say(String.format(Locale.ROOT, "REFITTICK %s %d server=%d world=%d %.4f %.4f %.4f %.3f %.3f", state, since, server.getTickCount(), server.overworld().getGameTime(), craft.position.x, craft.position.y, craft.position.z, craft.orientation.angles.x, craft.orientation.angles.z));
+                say(String.format(Locale.ROOT, "REFITTICK %s %d server=%d world=%d %.4f %.4f %.4f %.3f %.3f", state, since, server.getTickCount(), server.overworld().getGameTime(), one.position.x, one.position.y, one.position.z, one.orientation.angles.x, one.orientation.angles.z));
             }
             if (state.startsWith("off-")) {
                 if (since == 1) {
-                    if (where.equals("dense1")) { // half across the blocks, so that the most of them lie in the box around the hull
-                        o.m00 = o.m22 = Math.cos(Math.PI / 4);
-                        o.m02 = Math.sin(Math.PI / 4);
-                        o.m20 = -o.m02;
-                        o.m01 = o.m10 = o.m12 = o.m21 = 0;
-                        o.m11 = 1;
-                    }
-                    for (APart part : craft.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false);
-                    for (APart part : new java.util.ArrayList<>(craft.partsInSlots)) {
+                    for (APart part : one.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false);
+                    for (APart part : new java.util.ArrayList<>(one.partsInSlots)) {
                         if (part != null && part.placementDefinition.types.stream().anyMatch(type -> type.startsWith("ground_"))) {
                             say("REFIT " + where + " takes off " + part.definition.systemName);
-                            craft.removePart(part, false, false);
+                            one.removePart(part, false, false);
                         }
                     }
                 }
-                if (since == 100) around(craft, where);
+                if (since == 100) around(one, where);
                 if (since == 160) go("on-" + where);
             } else {
                 if (since == 1) {
-                    fromX = x;
-                    fromY = y;
-                    fromZ = z;
-                    most = least = y;
+                    fromX = px;
+                    fromY = py;
+                    fromZ = pz;
+                    most = least = py;
                     fastest = 0;
-                    fit(craft);
+                    fit(one);
                 }
-                most = Math.max(most, y);
-                least = Math.min(least, y);
+                most = Math.max(most, py);
+                least = Math.min(least, py);
                 fastest = Math.max(fastest, Math.sqrt(speed * speed + climb * climb));
                 if (since == 140) {
-                    say(String.format(Locale.ROOT, "REFIT %s y=%.3f to %.3f, highest %.3f lowest %.3f, moved %.3f %.3f, at most %.2f m/s, nose %.1f roll %.1f", where, fromY, y, most, least, x - fromX, z - fromZ, fastest, nose, roll));
+                    say(String.format(Locale.ROOT, "REFIT %s y=%.3f to %.3f, highest %.3f lowest %.3f, moved %.3f %.3f, at most %.2f m/s, nose %.1f roll %.1f", where, fromY, py, most, least, px - fromX, pz - fromZ, fastest, Math.toDegrees(Math.asin(within(one.orientation.m12, -1, 1))), Math.toDegrees(Math.atan2(one.orientation.m10, one.orientation.m11))));
                     go(where.equals("level") ? "off-wall" : where.equals("wall") ? "off-roof" : where.equals("roof") ? "off-bud" : where.equals("bud") ? "off-slope" : where.startsWith("dense") && !where.equals("dense5") ? "off-dense" + (where.charAt(5) - '0' + 1) : "end");
                 }
             }
@@ -258,7 +281,7 @@ public final class QuadTrace {
             if (high > 1.6 || since > 500) go("back-into-the-wall");
         } else if (state.equals("back-into-the-wall")) {
             if (since == 1) for (APart part : craft.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false); // an idling propeller still pulls
-            if (since > 500) go("end");
+            if (since > 700) go("end");
         } else if (state.equals("taxi") || state.startsWith("turn-") || state.equals("ahead")) { // about the field at a walk to a run, the nose wheel hard over
             throttle = power = within(power + .01 * (4 - speed) - (since == 1 && state.equals("taxi") ? .5 : 0), 0, 1);
             rudder = state.equals("turn-left") ? -20 : state.equals("turn-right") ? 20 : 0;
@@ -379,6 +402,7 @@ public final class QuadTrace {
         began = System.nanoTime();
         if (air) {
             for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(event.getServer().overworld()).getEntitiesOfType(EntityVehicleF_Physics.class)) {
+                if (found == second) continue;
                 pilot(found);
             }
         }
@@ -399,6 +423,7 @@ public final class QuadTrace {
                 trailer = found;
                 continue;
             }
+            if (found == second) continue;
             count++;
             car = found;
         }

@@ -32,7 +32,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           # An aircraft's own plans (QuadTrace.fly).
-          "fly": (171, (), "fly"), "turn": (171, (), "turn"), "taxi": (171, (), "taxi"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "dense": (171, (), "dense"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
+          "fly": (171, (), "fly"), "turn": (171, (), "turn"), "taxi": (171, (), "taxi"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "dense": (171, (), "dense"), "tail": (130, (2, 3, 5, 6, 8, 10, 11, 13, 14, 16), "tail"),
           "handback": (171, (), "handback"), "refittow": (171, (), "refittow"),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True),
           # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
@@ -98,8 +98,9 @@ def make_ground(server):
         else:
             make_ramp(server, x, layers)
     if STATE["air"]:
-        for x in (171, 215):  # a wall for the tail, 10 blocks behind the start
-            server.run(f"fill {x - 8} 160 973 {x + 8} 169 974 minecraft:stone_bricks", r"Successfully filled", 60)
+        for x in (130, 171, 215):  # a wall for the tail, 10 blocks behind the start
+            z = 978 if x == 130 else 973  # nearer on the ramp's line, where the plane rolls back to it by its own weight
+            server.run(f"fill {x - 8} 160 {z} {x + 8} 169 {z + 1} minecraft:stone_bricks", r"Successfully filled", 60)
         for z in range(935, 1136, 8):
             server.run(f"fill 140 170 {z} 203 223 {min(z + 7, 1135)} minecraft:air", r"Successfully filled|No blocks were filled", 60)
         server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
