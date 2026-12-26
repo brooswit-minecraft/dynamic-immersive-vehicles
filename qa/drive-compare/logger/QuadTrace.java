@@ -238,6 +238,16 @@ public final class QuadTrace {
         if (since % 10 == 0 && !state.equals("end")) {
             say(String.format(Locale.ROOT, "FLY %s t=%d x=%.2f high=%.2f z=%.2f nose=%.1f roll=%.1f yaw=%.1f speed=%.1f climb=%.2f thr=%.2f el=%.1f ail=%.1f rud=%.1f", state, since, x, high, z, nose, roll, yaw, speed, climb, throttle, elevator, aileron, rudder));
         }
+        if (since % 25 == 0) {
+            for (APart part : craft.allParts) {
+                if (part instanceof minecrafttransportsimulator.entities.instances.PartPropeller propeller) {
+                    say(String.format(Locale.ROOT, "PROP %s rotor=%s diameter=%s rpm=%.1f pitch=%.2f pull-speed=%.3f thr=%.2f factor=%.4f mass=%.0f", part.definition.systemName, propeller.definition.propeller.isRotor, propeller.definition.propeller.diameter,
+                            number(propeller, "currentRPM"), number(propeller, "currentPitch"), number(propeller, "desiredLinearVelocity"), throttle, craft.speedFactor, craft.currentMass));
+                } else if (part instanceof PartEngine engine) {
+                    say(String.format(Locale.ROOT, "ENG running=%s rpm=%.0f", engine.running, engine.rpm));
+                }
+            }
+        }
         craft.parkingBrakeVar.setTo(0, false);
         craft.throttleVar.setTo(throttle, false);
         craft.brakeVar.setTo(brake, false);
