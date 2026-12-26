@@ -980,7 +980,8 @@ public final class PhysicsBridge {
  private static Vector3d[] boxToBuild(EntityVehicleF_Physics v) {
   boolean ground = Classification.eligible(v.definition, installedGroundDevices(v), installedPropellers(v),
     Overrides.isOptedOut(v.definition.packID + ":" + v.definition.systemName));
-  return ground ? Body.computeChassisBounds(v) : BuoyantBody.hullBounds(v.definition);
+  boolean standsOnGear = planTick(Classification.isFlightVehicle(v.definition), hasFloatDevice(v), installedPropellers(v)).stepper() != Stepper.GROUND;
+  return ground ? Body.computeChassisBounds(v, standsOnGear) : BuoyantBody.hullBounds(v.definition);
  }
  /** Whether the given towing vehicle's own active VehicleBody exposes {@link HitchAnchor} - a
   * ground/flight/rotor {@code Body} or (MINECRAFT-545) a float-only {@link BuoyantBody} - rather
