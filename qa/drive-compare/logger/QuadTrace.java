@@ -165,12 +165,20 @@ public final class QuadTrace {
             var block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.parse("dynamicterrain:layered_sandstone"));
             var layers = (net.minecraft.world.level.block.state.properties.IntegerProperty) block.getStateDefinition().getProperty("layers");
             var o = craft.orientation;
+            // the whole hull is one box around all of these, so no block may stand inside that
+            double left = 1.3, right = -1.3, back = 1.3, front = -1.3;
+            for (var group : craft.definition.collisionGroups) for (var box : group.collisions) {
+                left = Math.min(left, box.pos.x - box.width / 2); right = Math.max(right, box.pos.x + box.width / 2);
+                back = Math.min(back, box.pos.z - box.width / 2); front = Math.max(front, box.pos.z + box.width / 2);
+            }
+            for (var place : craft.definition.parts) {
+                left = Math.min(left, place.pos.x - .5); right = Math.max(right, place.pos.x + .5);
+                back = Math.min(back, place.pos.z - .5); front = Math.max(front, place.pos.z + .5);
+            }
             int laid = 0, highest = layers.getPossibleValues().stream().mapToInt(n -> n).max().orElse(1);
             for (int bx = (int) Math.floor(craft.position.x) - 16; bx <= craft.position.x + 16; bx++) for (int bz = (int) Math.floor(craft.position.z) - 16; bz <= craft.position.z + 16; bz++) {
                 double dx = bx + .5 - craft.position.x, dz = bz + .5 - craft.position.z, across = dx * o.m00 + dz * o.m20, along = dx * o.m02 + dz * o.m22;
-                boolean hull = false;
-                for (var group : craft.definition.collisionGroups) for (var box : group.collisions) hull |= Math.abs(across - box.pos.x) < box.width / 2 + .8 && Math.abs(along - box.pos.z) < box.width / 2 + .8;
-                for (var place : craft.definition.parts) hull |= Math.abs(across - place.pos.x) < 1.3 && Math.abs(along - place.pos.z) < 1.3;
+                boolean hull = across > left - .9 && across < right + .9 && along > back - .9 && along < front + .9; // half a block's diagonal and a little room
                 for (int y = 160; y <= 165 && !hull; y++) {
                     level.setBlock(new net.minecraft.core.BlockPos(bx, y, bz), block.defaultBlockState().setValue(layers, 1 + Math.floorMod(bx * 7 + bz * 5 + y * 3, highest)), 2);
                     laid++;

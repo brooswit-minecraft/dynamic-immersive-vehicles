@@ -19,8 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: 07efe43a933537d2c6f3f185d2c18238b989cd80}
-          - {name: before, ref: e4a15fb36ff25e16599ba353da570cad9f761ca2}
+          - {name: child, ref: 90472a9487f16c06ec90815a4e42e1e52f2041f7}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -43,9 +42,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@dense', expect: '', judge: '', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: trimotor, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@dense', expect: '', judge: '', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@tail', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: trimotor, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', again: 1}
+          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '994:5:0,994:5:0', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', again: 1}
+          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steep,new-2@steep,new-3@steep,new-4@steep', expect: '', judge: '', cuts: '', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', again: 1}
+          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@flatwall,new-2@flatwall,new-3@flatwall,new-4@flatwall', expect: '', judge: '', cuts: '', hull: '.85 .85 .15 1.2', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', again: 1}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut', expect: '', judge: '', cuts: '994:5:0,994:5:0', hull: '', vary: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut', expect: '', judge: '', cuts: '994:5:0,994:5:0', hull: '.8 .9 .95 1.5', vary: '', again: 1}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -85,6 +88,8 @@ jobs:
           ALSOFT_DRIVERS: 'null'
           TRACE_TRUCK: '${{ matrix.truck }}'
           RAMP_HALF: '${{ matrix.half }}'
+          DIVT_HULL: '${{ matrix.hull }}'
+          VARY: '${{ matrix.vary }}'
           RAMP_RISE: '2'
           CUTS: '${{ matrix.cuts }}'
           RAMP_TOP: '16'
@@ -111,6 +116,7 @@ jobs:
           cp build/drive.log build/judged.log
           for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT [HK] .*' $r/server.log || true; done >> build/judged.log
           if [ '${{ matrix.judge }}' = flight ]; then python3 flight/tools/drive/flight.py < build/judged.log
+          elif [ '${{ matrix.judge }}' = refit ]; then grep -hE '^(REFITSUM|JUDGED|failed runs)' build/judged.log
           else python3 judge/tools/drive/judge.py ${{ matrix.judge }} < build/judged.log; fi
       # Numbers only: how near Immersive Vehicles wants a hook to be.
       - name: Numbers of the pack's vehicles

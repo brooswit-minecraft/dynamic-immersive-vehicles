@@ -143,8 +143,10 @@ final class DriveProbe {
                                 one.orientation.angles.x, one.orientation.angles.y, one.orientation.angles.z));
                     }
                 }
-                if ("refit".equals(System.getenv("TRY_AIR_PLAN"))) { // where this client has it, whenever that changes
-                    String now = String.format(Locale.ROOT, "%.3f %.3f %.3f %.2f %.2f", vehicle.position.x, vehicle.position.y, vehicle.position.z, vehicle.orientation.angles.x, vehicle.orientation.angles.z);
+                if ("refit".equals(System.getenv("TRY_AIR_PLAN")) || "dense".equals(System.getenv("TRY_AIR_PLAN"))) { // where this client has it, whenever that changes
+                    EntityVehicleF_Physics it = vehicle; // on dense ground the one that stands across the blocks, 40 blocks ahead
+                    if ("dense".equals(System.getenv("TRY_AIR_PLAN"))) for (EntityVehicleF_Physics one : WrapperWorld.getWrapperFor(game.level).getEntitiesOfType(EntityVehicleF_Physics.class)) if (one.position.z > vehicle.position.z + 20) it = one;
+                    String now = String.format(Locale.ROOT, "%.3f %.3f %.3f %.2f %.2f", it.position.x, it.position.y, it.position.z, it.orientation.angles.x, it.orientation.angles.z);
                     if (!now.equals(shown)) System.out.println("REFITSEEN world=" + game.level.getGameTime() + " " + now);
                     shown = now;
                 }

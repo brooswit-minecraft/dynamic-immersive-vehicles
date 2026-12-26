@@ -27,7 +27,7 @@ SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
 RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
-        "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-3": ("new", None), "new-bare": ("new", "bare"),
+        "new-1": ("new", None), "new-4": ("new", None), "new-5": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-3": ("new", None), "new-bare": ("new", "bare"),
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
@@ -617,6 +617,18 @@ def drive(name, base, work, vehicle, neoforge, project):
     STATE["scene"] = scene
     STATE["reload"] = extra if extra and extra.startswith("reload") else ""
     os.environ.pop("DIVT_GAS", None)
+    for each in ("DIVT_NOLIFT", "DIVT_BACK", "DIVT_EVEN"):
+        os.environ.pop(each, None)
+    os.environ.pop("DIVT_FIXTURE", None)
+    if scene == "steepcut":
+        os.environ["DIVT_FIXTURE"] = "1"
+    if scene == "dense" and build.startswith("base"):  # the same scene and the same build, only nothing looks for the ground below the hull
+        os.environ["DIVT_NOLIFT"] = "1"
+    if os.environ.get("VARY"):  # one shape of the nose per run: "BACK=0,BACK=.1,EVEN=1"
+        shape, _, value = os.environ["VARY"].split(",")[STATE.setdefault("turn", 0)].partition("=")
+        STATE["turn"] += 1
+        os.environ["DIVT_" + shape] = value
+        print(f"VARIANT {name} {shape}={value} hull={os.environ.get('DIVT_HULL')}", flush=True)
     os.environ["TRY_RUN"] = build
     os.environ["TRY_AIR_PLAN"] = scene if STATE["air"] else ""
     os.environ["TRY_SEEN"] = "1" if scene in ("handback", "refittow") else ""
@@ -847,7 +859,7 @@ def main():
         print(f"known to fail, and not noticed: {missed or 'none'}")
         return 1 if missed or failed else 0
     if STATE["air"]:  # the road's limits don't fit a flight: flight.py judges it in a step of its own
-        judged = {run: found for run, found in judged.items() if run in STATE.get("refit", {})}
+        judged = {run: found for run, found in judged.items() if run in STATE.get("refit", {}) and not run.startswith("base")}
     failed += [run for run, found in judged.items() if found]
     print(f"failed runs: {failed or 'none'}")
     return 1 if failed else 0
