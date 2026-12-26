@@ -133,8 +133,11 @@ public final class ChassisEndTaper {
   * already stays square. Each end is worked out by itself and never starts past its own axle, so
   * the hull between the axles is left as it is.
   *
-  * @return {@code null} when nothing is needed, or when the wheels don't carry both ends (one
-  *         axle only, like many trailers, whose nose may be what it rests on)
+  * <p>When the axles are close together, like most trailers', the hull rests on them and on one of
+  * its ends. That end keeps its square corner and only the other one is worked out.
+  *
+  * @return {@code null} when nothing is needed, or when the axles are close together under the
+  *         hull's middle, where it may tip either way
   */
  public static Config derive(double hullRear, double hullFront, double hullBottom, double targetHeight,
    double[] axleZ, double[] wheelBottom, double[] radius) {
@@ -142,11 +145,18 @@ public final class ChassisEndTaper {
   if (axleZ.length < 2 || !(half > 0 && targetHeight > 0)) return null;
   double foremost = Double.NEGATIVE_INFINITY, rearmost = Double.POSITIVE_INFINITY;
   for (double z : axleZ) { foremost = Math.max(foremost, z); rearmost = Math.min(rearmost, z); }
-  if (foremost - rearmost < half / 2) return null;
+  // Axles close together don't carry both ends. The hull's weight, taken at its middle, then leans on
+  // the end away from them, as an uncoupled trailer does on its nose: that end has to stay as it is.
+  // The other end only hangs behind the wheels and scrapes the ground when a truck pulls the nose
+  // up a ramp, so it is worked out like any other. With the weight between the axles, neither is sure.
+  boolean carriesBoth = foremost - rearmost >= half / 2;
+  double middle = (hullFront + hullRear) / 2;
+  boolean restsOnFront = !carriesBoth && foremost < middle - DERIVED_SAME_AXLE, restsOnRear = !carriesBoth && rearmost > middle + DERIVED_SAME_AXLE;
+  if (!carriesBoth && !restsOnFront && !restsOnRear) return null;
   double[] mirrored = new double[axleZ.length];
   for (int i = 0; i < mirrored.length; i++) mirrored[i] = -axleZ[i];
-  var front = derivedEnd(hullFront, foremost, hullBottom, targetHeight, half, axleZ, wheelBottom, radius);
-  var rear = derivedEnd(-hullRear, -rearmost, hullBottom, targetHeight, half, mirrored, wheelBottom, radius);
+  var front = restsOnFront ? null : derivedEnd(hullFront, foremost, hullBottom, targetHeight, half, axleZ, wheelBottom, radius);
+  var rear = restsOnRear ? null : derivedEnd(-hullRear, -rearmost, hullBottom, targetHeight, half, mirrored, wheelBottom, radius);
   if (front == null && rear == null) return null;
   double frontLength = front != null ? front.length : rear.length, rearLength = rear != null ? rear.length : frontLength;
   // Ends that are nearly as long share the shorter length: that saves a box and stays clear of both axles.

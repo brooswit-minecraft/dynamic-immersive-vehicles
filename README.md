@@ -1269,9 +1269,13 @@ stops at the first slab of a ramp.
 DIV works the slant out for every wheeled ground vehicle from its own shape: how
 far the box reaches past the last axle at each end, how high it sits and how big
 the wheels are. An end that already clears a half-block step, and past the tire
-a slope of one slab per block, stays square. So does a vehicle with a single
-axle, or one on tracks or skids. A rise never uses more than 60% of the
-collider's height.
+a slope of one slab per block, stays square. So does a vehicle on tracks or
+skids. A rise never uses more than 60% of the collider's height.
+
+A trailer's axles usually sit close together behind its middle. Its nose is what
+it rests on when it is let go, so the nose stays square; its tail, which would
+scrape when the truck pulls the nose up a ramp, gets a slant like any other end.
+With the axles right under the middle both ends stay square.
 
 `chassisEndTaperLength`, `chassisEndTaperFrontRise` and
 `chassisEndTaperRearRise` (all in blocks) replace that with your own numbers for
