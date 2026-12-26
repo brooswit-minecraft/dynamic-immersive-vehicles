@@ -143,7 +143,7 @@ public final class QuadTrace {
         for (int dx = -5; dx <= 5; dx++) for (int dz = -10; dz <= 6; dz++) {
             for (int y = 160; y <= 166; y++) {
                 var at = new net.minecraft.core.BlockPos(cx + dx, y, cz + dz);
-                boolean wall = where.equals("wall") && Math.abs(dx) == 2 && Math.abs(dz) <= 2 && y <= 162;
+                boolean wall = where.equals("wall") && Math.abs(dx) == 3 && Math.abs(dz) <= 2 && y <= 162; // five blocks apart, for a hull 3.4 wide
                 boolean roof = where.equals("roof") && y == 163 && Math.abs(dx) <= 2 && Math.abs(dz) <= 3;
                 boolean bud = where.equals("bud") && y == 163 && dx == 0 && dz == 1; // half a block wide, three sixteenths high
                 level.setBlock(at, wall ? stone : roof ? net.minecraft.world.level.block.Blocks.IRON_TRAPDOOR.defaultBlockState().setValue(net.minecraft.world.level.block.TrapDoorBlock.HALF, net.minecraft.world.level.block.state.properties.Half.TOP)

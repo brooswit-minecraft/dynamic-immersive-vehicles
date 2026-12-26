@@ -50,7 +50,7 @@ final class DriveProbe {
         LocalPlayer player = game.player;
         ClientLevel level = game.level;
         age++;
-        int longest = stage > 4 ? 3000 : 900;
+        int longest = stage <= 4 ? 900 : "refit".equals(System.getenv("TRY_AIR_PLAN")) ? 6000 : 3000;
         if (age == longest) {
             Screenshot.grab(game.gameDirectory, "sickos-drive.png", game.getMainRenderTarget(), message -> { });
         }

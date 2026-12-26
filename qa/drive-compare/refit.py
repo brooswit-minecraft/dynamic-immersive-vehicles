@@ -8,6 +8,7 @@ LEANS = {"slope": 20}  # degrees; the ground there leans 14
 LEVEL = 5
 AWAY = .5     # blocks along the ground, from the first tick with the skids on to the last
 STILL = .005  # blocks in the last tick
+PRESSED = .03  # the same under the low roof, which the skids' own springs hold the hull against
 APART = .05   # blocks between where server and client have it at the end
 SOON = 5      # ticks after a part goes off or on in which the body may be built anew
 
@@ -45,7 +46,7 @@ def refit(name, server, client):
         there = [s for s in seen if s[0] <= end[2] + 1][-1:]
         apart = dist(there[0][1:4], end[3:6]) if there else float("inf")
         says = [(lean > LEANS.get(where, LEVEL), f"leans {lean:.1f} degrees"), (away > AWAY, f"ends {away:.2f} blocks away"),
-                (steps[-1][0] > STILL, f"still moves {steps[-1][0]:.3f} blocks a tick"), (apart > APART, f"client and server are {apart:.3f} blocks apart")]
+                (steps[-1][0] > (PRESSED if where == "roof" else STILL), f"still moves {steps[-1][0]:.3f} blocks a tick"), (apart > APART, f"client and server are {apart:.3f} blocks apart")]
         most = max(steps)
         print(f"REFITSUM {name} {where}: height {before[0][4] if before else float('nan'):.3f} -> {end[4]:.3f}, highest {max(r[4] for r in rows):.3f}, way {sum(s for s, _ in steps):.3f}, most in one tick {most[0]:.3f} at {most[1]}, "
               f"last over .01 at {max((t for s, t in steps if s > .01), default=0)}; " + ", ".join(text for _, text in says))
