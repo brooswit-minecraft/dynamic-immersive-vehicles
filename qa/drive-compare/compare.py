@@ -17,6 +17,7 @@ import prove_sickos_world as world  # noqa: E402
 import sickos_pack  # noqa: E402
 import quad_trace as old  # noqa: E402
 from active_suite import SuiteError, require  # noqa: E402
+import passive
 from judge import faults  # noqa: E402
 
 DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=1600"
@@ -28,7 +29,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "rampsteer": (100, (4, 8, 12, 16), True),
-          "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
+          "back": (171, (), "back"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
 FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
 
 
@@ -64,7 +65,7 @@ def make_ground(server):
             box = f"{x} {{}} {z} {min(x + 66, 275)} {{}} {min(z + 66, 1135)}"
             server.run("fill " + box.format(160, 166) + " minecraft:air", r"Successfully filled|No blocks were filled", 60)
             server.run("fill " + box.format(159, 159) + " minecraft:stone", r"Successfully filled", 60)
-    for x, layers in {(x, layers) for x, layers, _ in SCENES.values()}:
+    for x, layers in {(x, layers) for x, layers, _ in SCENES.values() if layers}:
         make_ramp(server, x, layers)
     server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
     server.run("save-all flush", r"Saved the game", 300)
@@ -273,9 +274,55 @@ def ramp_script(said):
                 key("keyup", each)
         said.append(f"{name} {time.monotonic() - began:.1f}s{' STOPPED AT THE EDGE' if edge else ''}")
         STATE["marks"].append((name, int(rows()[-1]["tick"])))
+    def back_straight(name, until, limit, top=.1):
+        """Backs up as a driver would: steers the truck after the trailer before the angle grows."""
+        began, held = time.monotonic(), set()
+        turn = lambda a, b: (b - a + 180) % 360 - 180
+        try:
+            while time.monotonic() - began < limit:
+                time.sleep(0.02)
+                data = rows()
+                now, then = data[-1], data[max(0, len(data) - 5)]
+                if until(float(now["z"])):
+                    break
+                fold = lambda row: turn(float(row["yaw"]), float(row["tyaw"]))
+                miss = fold(now) + 2 * (fold(now) - fold(then)) + max(-8, min(8, .5 * turn(0, float(now["tyaw"]))))
+                want = {"d"} if miss > 1.5 else {"a"} if miss < -1.5 else set()
+                if speed(data, len(data) - 1) < top:
+                    want.add("s")
+                for each in held - want:
+                    key("keyup", each)
+                for each in want - held:
+                    key("keydown", each)
+                held = want
+        finally:
+            for each in held:
+                key("keyup", each)
+        said.append(f"{name} {time.monotonic() - began:.1f}s")
+        STATE["marks"].append((name, int(rows()[-1]["tick"])))
     never = lambda z: False
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
+    if steer == "back":  # level ground: forward, back with no steering, back with a driver's corrections, turns both ways
+        stop = lambda data: speed(data, len(data) - 1) <= STOPPED
+        cruise("forward", None, lambda z: z > 1015, 20)
+        press("brake", ["s"], stop, 6)
+        cruise("back unsteered", None, lambda z: z < 997, 25, top=.15, go="s")
+        press("brake backing", ["w"], stop, 6)
+        cruise("pull straight", None, lambda z: z > 1035, 25)
+        press("brake", ["s"], stop, 6)
+        back_straight("back corrected", lambda z: z < 1020, 25)
+        press("brake backing", ["w"], stop, 6)
+        cruise("forward left", "a", never, 2.5)
+        cruise("forward again", None, never, 4)
+        press("brake", ["s"], stop, 6)
+        cruise("back steered", "a", never, 3.5, top=.15, go="s")
+        press("brake backing", ["w"], stop, 6)
+        cruise("pull out", None, never, 5)
+        press("brake", ["s"], stop, 6)
+        time.sleep(1.5)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        return
     cruise("approach", None, lambda z: z > FOOT + 1, 12)
     if steer in ("crest", "crestgo"):  # stop with the hitch over the crest, let go, take it again, change the hook, drive on
         cruise("over the crest", None, lambda z: z > crest + 4, 20)
@@ -367,6 +414,12 @@ def summarize(name, data):
         joined = [i for i in span if int(data[i]["towing"]) > 0]
         if joined:
             out["trailer"]["sharpest angle while coupled"] = round(max(map(angle, joined)), 1)
+            spans = {f"{number}:{what}": (int(data[a]["tick"]), int(data[b]["tick"])) for number, ((_, a), (what, b)) in enumerate(zip(marks, marks[1:]))}
+            out["trailer"]["sharpest angle in"] = {what: round(max((angle(i) for i in joined if a <= int(data[i]["tick"]) <= b), default=0), 1) for what, (a, b) in spans.items()}
+            try:
+                out["trailer"]["against a trailer that only rolls"] = passive.study([(int(data[i]["tick"]), *(f(i, k) for k in ("x", "z", "yaw", "tx", "tz", "tyaw"))) for i in joined], spans)
+            except ZeroDivisionError:
+                pass
         out["trailer"]["coupled at the end"] = int(data[end]["towing"])
     hop = lambda k, i: ((f(i, k + "x") - f(i - 1, k + "x")) ** 2 + (f(i, k + "y") - f(i - 1, k + "y")) ** 2 + (f(i, k + "z") - f(i - 1, k + "z")) ** 2) ** .5 / max(1, int(data[i]["tick"]) - int(data[i - 1]["tick"]))
     out["farthest in one tick"] = {who: round(max(hop(k, i) for i in range(first + 1, end + 1)), 3) for who, k in (("driven vehicle", ""), ("trailer", "t")) if not k or os.environ.get("TRY_TRAILER")}
