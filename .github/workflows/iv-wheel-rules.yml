@@ -20,7 +20,7 @@ jobs:
           J=$(ls build/packs/[Ss]able*.jar | head -1)
           set +e +o pipefail
           mkdir x && cd x && unzip -q ../$J && for n in $(find . -name '*.jar'); do unzip -qo $n -d .; done
-          calls() { javap -p -c -cp . "$1" | awk '/^  [a-z].*\(/ {print "## " $0} /invoke|if[a-z_]* |ireturn|instanceof|getfield|getstatic|iconst|ldc/' | sed -E 's/^ *[0-9]+: //;s/#[0-9]+(, *[0-9]+)? *\/\/ //;s/([a-z0-9_]+\/)+//g' | cut -c1-130; }
+          calls() { javap -p -c -cp . "$1" | awk '/^  [a-z].*\(/ {print "## " $0} /invoke|if[a-z_]* |ireturn|instanceof|getfield|getstatic|iconst|dconst|ldc/' | sed -E 's/^ *[0-9]+: //;s/#[0-9]+(, *[0-9]+)? *\/\/ //;s/([a-z0-9_]+\/)+//g' | cut -c1-130; }
           for c in $(grep -rlE 'onUnloaded|wouldBeLoaded' --include=*.class . | grep -v '\$' | sed 's/^\.\///;s/\.class$//' | sort -u); do echo "==== $c"; done
-          for c in $(grep -rlE 'onUnloaded|wouldBeLoaded|PhysicsChunkTicket' --include=*.class . | sed 's/^\.\///;s/\.class$//' | sort -u | head -12); do echo "==== $c"; calls "$c" | awk '/^##/ {keep=/[uU]nload|[lL]oaded|[tT]icket|tick|addObject|isActive|[sS]tep/} keep' | head -150; done
+          for c in $(grep -rlE 'onUnloaded|wouldBeLoaded|PhysicsChunkTicket' --include=*.class . | sed 's/^\.\///;s/\.class$//' | sort -u | grep ChunkTicketManager); do echo "==== $c"; calls "$c" | awk '/^##/ {keep=/[uU]nload|[lL]oaded|[tT]icket|tick|addObject|isActive|[sS]tep/} keep' | head -150; done
           true
