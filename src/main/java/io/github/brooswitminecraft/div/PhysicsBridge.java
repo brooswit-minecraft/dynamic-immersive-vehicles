@@ -920,9 +920,14 @@ public final class PhysicsBridge {
  }
  /** Whether the given towing vehicle's own active VehicleBody exposes {@link HitchAnchor} - a
   * ground/flight/rotor {@code Body} or (MINECRAFT-545) a float-only {@link BuoyantBody} - rather
-  * than no body at all. */
+  * than no body at all, or one whose boxes are gone. */
  private static boolean isHitchableBody(EntityVehicleF_Physics towingVehicle) {
-  return registry.get(towingVehicle) instanceof HitchAnchor;
+  return canHoldAHitch(registry, towingVehicle);
+ }
+ /** A trailer can be asked before its towing vehicle has cleared away a body without boxes. It lets go
+  * then, keeps its own body, and is hitched again once the towing vehicle has a new one. */
+ static <K, B extends VehicleBody> boolean canHoldAHitch(BodyRegistry<K, B> registry, K towing) {
+  return registry.get(towing) instanceof HitchAnchor && !lostItsBoxes(registry, towing);
  }
  /**
   * MINECRAFT-545 safety gate: a {@code mounted} or {@code restricted} angular lock between TWO
