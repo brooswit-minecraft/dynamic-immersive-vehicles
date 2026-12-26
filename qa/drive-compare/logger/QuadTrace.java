@@ -147,6 +147,7 @@ public final class QuadTrace {
         }
         if (age == (air ? 385 : 80)) {
             seat(car, server);
+            hulls();
         }
         if (age == 120) {
             describe(car);
@@ -375,6 +376,32 @@ public final class QuadTrace {
             }
         }
         return text.toString();
+    }
+
+    /** Which solid boxes each vehicle has, by what Immersive Vehicles lets them collide with. Numbers only. */
+    private static void hulls() {
+        var seen = new java.util.HashSet<String>();
+        for (String pack : List.of("mtsofficialpack", "unucivil", "iv_tcp_v3_civil", "iv_tcp_v3_utility", "belroftmotors")) {
+            for (AItemPack<?> item : items(pack)) {
+                if (!(item.definition instanceof minecrafttransportsimulator.jsondefs.JSONVehicle car) || car.collisionGroups == null || !seen.add(pack + car.systemName)) {
+                    continue;
+                }
+                var lows = new java.util.TreeMap<String, String>();
+                boolean trailer = car.motorized != null && car.motorized.isTrailer;
+                for (var group : car.collisionGroups) {
+                    double low = 1e9, high = -1e9, rear = 1e9, front = -1e9;
+                    for (var box : group.collisions) {
+                        low = Math.min(low, box.pos.y - box.height / 2);
+                        high = Math.max(high, box.pos.y + box.height / 2);
+                        rear = Math.min(rear, box.pos.z - box.width / 2);
+                        front = Math.max(front, box.pos.z + box.width / 2);
+                    }
+                    String kind = (group.collisionTypes == null ? "null" : new java.util.TreeSet<>(group.collisionTypes.stream().map(type -> type.name().substring(0, 2)).toList()).toString()) + (group.animations == null || group.animations.isEmpty() ? "" : "a");
+                    lows.merge(kind, String.format(Locale.ROOT, "%.2f..%.2f/%.1f..%.1f", low, high, rear, front), (a, b) -> trailer ? a + " " + b : Double.parseDouble(a.substring(0, a.indexOf(".."))) <= Double.parseDouble(b.substring(0, b.indexOf(".."))) ? a : b);
+                }
+                say("hulls " + (trailer ? "TRAILER " : "") + pack + ":" + car.systemName + " " + lows);
+            }
+        }
     }
 
     private static void say(String text) {
