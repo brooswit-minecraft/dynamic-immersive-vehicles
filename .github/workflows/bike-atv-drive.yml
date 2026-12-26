@@ -11,10 +11,10 @@ concurrency:
   cancel-in-progress: false
 env:
   # JUDGE_REF: main, whose tools/drive/judge.py judges every drive as it stands.
-  # NEW_REF: main with the exact heads of all 20 open pull requests; HOLD_REF: the same with #98 as it was before it looked at the truck too
-  NEW_REF: 4f96334dc691858b9720abda4c16876fc151cecb
+  # NEW_REF: main with the exact heads of all 20 open pull requests; HOLD_REF: the same with #98 as it was before a trailer kept its body when its hitch went with the truck
+  NEW_REF: ec4ebb8f3db0b6e33f75841ecaf1b166437462ed
   JUDGE_REF: ff4f17d62afd16e9142b01411e96eb197fa2244a
-  HOLD_REF: b9a108f549a1d09fcd8e3ff3eccff42cced33b54
+  HOLD_REF: d4ccf94284977e653073853cab2c3b4ade09d92b
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -53,6 +53,8 @@ jobs:
           ''')
           a=' private static PhysicsConstraintHandle createHitch(HitchAnchor towing, HitchAnchor trailer, TowingConnection connection) {\n'
           put(a,'  if (divtTruck>=0) System.out.println("DIVT G makes a hitch, truck\'s boxes="+towing.box().isActive());\n')
+          i=s.index(' private static boolean reconcileHitch('); a='  } catch (RuntimeException transientFailure) {\n'; j=s.index(a,i)+len(a)
+          s=s[:j]+'   if (divtTruck>=0 && divtTruck<12) System.out.println("DIVT G hitch attempt failed: "+transientFailure+" at "+java.util.Arrays.stream(transientFailure.getStackTrace()).limit(5).map(e->e.getFileName()+":"+e.getMethodName()+":"+e.getLineNumber()).toList());\n'+s[j:]
           s=s.replace(' public static boolean active(EntityVehicleF_Physics v) {',' private static int divtTruck=-1;\n public static boolean active(EntityVehicleF_Physics v) {',1)
           open(p,'w').write(s)
           PY
@@ -97,7 +99,7 @@ jobs:
           assert s.count(a)==1
           s=s.replace(a,'''   if (level.getServer().getTickCount()%5==0) {
               var line=new StringBuilder("DIVT F "+level.getServer().getTickCount()+" "+v.definition.systemName+String.format(java.util.Locale.ROOT," v=%.3f grade=%.4f pull=%.0f mass=%.0f drive=%.0f brake=%.0f/%.2f tip=%.0f dl=%.0f bl=%.0f hd=%.0f hb=%.0f nose=%.3f stands=%b/%b hitch=%.0f mu=%.2f |",
-                velocity.dot(bodyForward),grade,hillPull,mass,drive,groundBrakeForce,brakeMagnitude,tipSafeLimit,driveLimit,brakeLimit,hillDriveForce,hillBrakeForce,noseUp,frontStands,rearStands,hitchLoad.now(),tuning.friction));
+                velocity.dot(bodyForward),grade,hillPull,mass,drive,groundBrakeForce,brakeMagnitude,tipSafeLimit,driveLimit,brakeLimit,hillDriveForce,hillBrakeForce,noseUp,true,true,hitchLoad.now(),tuning.friction));
               for (int i=0;i<hits.size();i++) line.append(String.format(java.util.Locale.ROOT," %.1f:%.0f:%.0f:%.0f",wheelZ[hits.get(i).wheelIndex()],hits.get(i).normal(),results[i].longitudinal(),results[i].lateral()));
               System.out.println(line);
              }
@@ -165,6 +167,17 @@ jobs:
         include:
           - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@cresttruck', expect: '', judge: '--need-joint'}
           - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'hold-1@cresttruck', expect: '', judge: '--need-joint'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '28', runs: 'new-1@rampsteer', expect: '', judge: ''}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer', expect: '', judge: ''}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hillcare', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@recover', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@recover', expect: '', judge: '--need-joint'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
