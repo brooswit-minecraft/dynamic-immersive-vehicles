@@ -12,11 +12,13 @@ It judges the forces only. How well a trailer recovers and whether a vehicle fee
 import json
 import re
 import sys
-from math import isfinite
+from math import dist, isfinite
 
 UPRIGHT = .5        # up vector's height, truck and trailer: 60 degrees from level. The test ramp is 14, a car towed by its nose 33.
 JACKKNIFE = 90      # degrees between a truck and the trailer it holds
-STEP = .5           # blocks in one tick: twice what these drives reach, so more is a throw or a jump
+STEP = .5           # blocks in one tick: twice what these drives reach, so more is a throw or a jump, unless the rows show it was driven
+JOLT = .05          # blocks per tick by which a driven step may change from one tick to the next: braking hard on the flat stays under .04, throws passed .2
+PEDAL = .1          # throttle from which a driver counts as pressing it
 SIDEWAYS = .06      # blocks per tick across the trailer's own axle, over two ticks: good drives stay under .03 and Immersive Vehicles alone under .05
 MOVED = .5          # blocks a phase has to cover, unless its name says that it may stand
 DROVE_ON = 3        # blocks after the last change of hook
@@ -52,7 +54,70 @@ def called(name):
     return name.split(":", 1)[-1]
 
 
-def faults(result):
+def path(lines, run):
+    """tick -> its row, from the drive's ROW lines, or None when two of them disagree."""
+    rows = {}
+    for line in lines:
+        text = line.split(f"ROW {run} ", 1)[1].strip() if f"ROW {run} " in line else ""
+        try:
+            row = [float(value) for value in text.split(",")]
+        except ValueError:
+            continue
+        if len(row) > 13 and all(map(isfinite, row)) and rows.setdefault(int(row[0]), row) != row:
+            return None
+    return rows
+
+
+def not_driven(rows, result, who, told):
+    """Why the rows don't show that a step over the limit was driven, or "" when they do.
+    A driven one is reached from everyday speed, and left to it again, bit by bit, on the wheels, with the throttle pressed.
+    A throw, a jump and a vehicle put elsewhere change their step at once, however fast it went before."""
+    span = result.get(TICKS)
+    if not rows or not (isinstance(span, list) and len(span) == 2 and all(map(whole, span))):
+        return "no rows show how"
+    trailer = who == "trailer"
+    place, wheels = (15, 21) if trailer else (1, 12)
+    rows = [rows[tick] for tick in sorted(rows) if span[0] <= tick <= span[1]]
+    if len(rows) < 3 or any(len(row) <= wheels for row in rows):
+        return "no rows show how"
+    steps = []  # (blocks moved per tick as a vector, how many blocks that is, ticks, row before, row after)
+    for before, after in zip(rows, rows[1:]):
+        ticks = after[0] - before[0]
+        move = [(b - a) / ticks for a, b in zip(before[place:place + 3], after[place:place + 3])]
+        steps.append((move, dist(move, (0, 0, 0)), ticks, before, after))
+    unpressed = 0
+    for i, (move, size, ticks, before, after) in enumerate(steps):
+        first = last = i
+        while first > 0 and steps[first][1] > STEP / 2:
+            first -= 1
+        while last < len(steps) - 1 and steps[last][1] > STEP / 2:
+            last += 1
+        if max(step[1] for step in steps[first:last + 1]) <= STEP:
+            continue  # not on the way to a step over the limit, or back from one
+        tick = f"at tick {int(after[0])}"
+        if ticks > ROWS:
+            return f"no rows between tick {int(before[0])} and {int(after[0])}"
+        if min(before[wheels], after[wheels]) < 1:
+            return f"it has no wheel on the ground {tick}"
+        if trailer and min(before[14], after[14]) < 1:
+            return f"nothing pulls it {tick}"
+        if i == 0:
+            continue
+        change = dist(steps[i - 1][0], move) / ticks
+        if change > JOLT:
+            return f"its step changes by {change:.2f} blocks at once {tick}"
+        if max(before[8], after[8]) < PEDAL:
+            unpressed += max(0, size - steps[i - 1][1])
+    if steps[0][1] > STEP / 2 or steps[-1][1] > STEP:
+        return "the rows don't show it from everyday speed"
+    if unpressed > JOLT:
+        return f"it gains {unpressed:.2f} blocks a tick with the throttle off"
+    # A row every second tick shows the mean of two steps. When they change bit by bit, the greater is that close to it.
+    return "" if -.002 <= told - max(step[1] for step in steps) <= JOLT / 2 else "the rows don't show that step"
+
+
+def faults(result, rows=None):
+    """rows: what path() read of this drive. Without them a step over the limit is always a fault."""
     found = []
     phases = drive_phases(result)
     if all(called(name).startswith(STANDS) for name in phases):
@@ -74,8 +139,9 @@ def faults(result):
     steps = result.get("farthest in one tick")
     for who in ["driven vehicle"] + ["trailer"] * ("trailer" in result):
         step = measured(found, steps, who, f"the farthest step of the {who}")
-        if step is not None and step > STEP:
-            found.append(f"the {who} moves {step} blocks in one tick")
+        why = not_driven(rows, result, who, step) if step is not None and step > STEP else ""
+        if why:
+            found.append(f"the {who} moves {step} blocks in one tick, and {why}")
     return found
 
 
@@ -295,7 +361,8 @@ def main(lines, options=()):
     expect_fault, failed = "--expect-fault" in options, False
     joints = joint_lines(lines, [result["run"] for result in results])
     for result in results:
-        found, unseen = faults(result), ""
+        same = [other for other in results if other["run"] == result["run"]]
+        found, unseen = faults(result, path(lines, result["run"]) if all(other == result for other in same) else None), ""
         if "trailer" in result:
             broken, unseen = joint_check(lines, joints.get(result["run"], []), result)
             found += broken + [unseen] * bool(unseen and "--need-joint" in options)

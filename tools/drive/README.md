@@ -19,7 +19,7 @@ that only rolls. That is a measurement and has no limit.
 | Fault | Limit | Why there |
 | --- | --- | --- |
 | The vehicle or trailer tips over | up vector below 0.5 | 60° from level. The test ramp is 14°, a car towed by its nose stands at 33° |
-| Something jumps | more than 0.5 blocks in a tick | twice the speed these drives reach |
+| Something jumps | more than 0.5 blocks in a tick | twice the speed most drives reach. Not when the rows show that it was driven that fast, see below |
 | The trailer is pushed sideways over its axle | more than 0.06 blocks a tick, over two ticks | good drives stay below 0.03 and Immersive Vehicles alone below 0.05; dragged trailers passed 0.1. Over single ticks Immersive Vehicles alone trembles up to 0.07 and is back the next tick |
 | It jackknifes | 90° while coupled | not when its wheels rolled all the way there, see below |
 | It doesn't drive on after coupling | less than 3 blocks | |
@@ -42,6 +42,21 @@ through the whole drive:
 Rows and looks from before or after the declared drive don't count, neither as proof nor as a fault.
 
 Change a limit only with the drive that shows why.
+
+## A fast car and a jump
+
+Half a block in a tick is 10 blocks a second, and on a long flat field an ordinary car gets there. Such a step is no fault when
+the drive's rows show the whole way up to it, from less than 0.25 blocks a tick and back:
+
+- the step never changes by more than 0.05 blocks from one tick to the next, in any direction. Braking hard on the flat
+  changes it by up to 0.04, and vehicles that were thrown by 0.2 to 0.6, whatever their speed before
+- a wheel is on the ground in every row, and a trailer is held
+- it gains its speed with the throttle pressed
+- the rows are at most 4 ticks apart, don't contradict each other, and show the step the result names
+
+Without all of that the step counts, and the judge says what is missing. On a ramp a fast car mostly has a wheel in the air or
+hits the slope harder than that, so there the limit stays as it was. A push as gentle as braking, while the driver presses the
+throttle, looks like driving and isn't told apart.
 
 ## Folding in reverse
 
