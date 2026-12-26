@@ -17,7 +17,7 @@ import prove_sickos_world as world  # noqa: E402
 import sickos_pack  # noqa: E402
 import quad_trace as old  # noqa: E402
 from active_suite import SuiteError, require  # noqa: E402
-import passive
+import trailer_path
 from judge import faults  # noqa: E402
 
 DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=1600"
@@ -29,7 +29,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "rampsteer": (100, (4, 8, 12, 16), True),
-          "back": (171, (), "back"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
+          "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
 FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
 
 
@@ -300,9 +300,30 @@ def ramp_script(said):
                 key("keyup", each)
         said.append(f"{name} {time.monotonic() - began:.1f}s")
         STATE["marks"].append((name, int(rows()[-1]["tick"])))
+    def push_back(name, turn, angle, blocks, limit, top=.1):
+        """Backs up with the wheel held one way until the trailer stands at this angle or the truck has gone this far."""
+        fold = lambda row: abs((float(row["yaw"]) - float(row["tyaw"]) + 540) % 360 - 180)
+        begun = rows()[-1]
+        gone = lambda row: ((float(row["x"]) - float(begun["x"])) ** 2 + (float(row["z"]) - float(begun["z"])) ** 2) ** .5
+        cruise(name, turn, lambda z: fold(rows()[-1]) >= angle or gone(rows()[-1]) >= blocks, limit, top=top, go="s")
+    def pull(name, blocks, limit, top=.2):
+        begun = rows()[-1]
+        cruise(name, None, lambda z: ((float(rows()[-1]["x"]) - float(begun["x"])) ** 2 + (z - float(begun["z"])) ** 2) ** .5 >= blocks, limit, top=top)
     never = lambda z: False
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
+    if steer == "recover":  # level ground: fold the trailer to a measured angle with the same steering, then pull it straight
+        stop = lambda data: speed(data, len(data) - 1) <= STOPPED
+        cruise("forward", None, lambda z: z > 1000, 20)
+        press("brake", ["s"], stop, 6)
+        for what, turn, angle, blocks in (("same 2 blocks", "a", 180, 2), ("to 35", "d", 35, 12), ("to 35 the other way", "a", 35, 12), ("to 60", "d", 60, 14)):
+            push_back("back " + what, turn, angle, blocks, 12)
+            press("brake backing", ["w"], stop, 6)
+            pull("pull after " + what, 12, 8)
+            press("brake", ["s"], stop, 6)
+        time.sleep(1.5)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        return
     if steer == "back":  # level ground: forward, back with no steering, back with a driver's corrections, turns both ways
         stop = lambda data: speed(data, len(data) - 1) <= STOPPED
         cruise("forward", None, lambda z: z > 1015, 20)
@@ -391,7 +412,7 @@ def summarize(name, data):
         out[f"{number}:{what}"] = {"ticks": b - a, "blocks": round(path, 2), "speed": [round(speed(data, a), 3), round(speed(data, b), 3)],
                                    "yaw": round(yaw, 1), "roll": [round(min(rolls), 1), round(max(rolls), 1), round(rolls[-1], 1)],
                                    "minUp": round(min(f(i, "upY") for i in span), 3), "nose": [round(min(f(i, "noseUp") for i in span), 1), round(max(f(i, "noseUp") for i in span), 1)],
-                                   "throttle": round(max(f(i, "throttle") for i in span), 2), "grounded": [min(int(data[i]["grounded"]) for i in span), max(int(data[i]["grounded"]) for i in span)],
+                                   "throttle": round(max(f(i, "throttle") for i in span), 2), "steer": [min(f(i, "steer") for i in span), max(f(i, "steer") for i in span)], "grounded": [min(int(data[i]["grounded"]) for i in span), max(int(data[i]["grounded"]) for i in span)],
                                    "rpm": round(f(b, "rpm")), "gear": f(b, "gear"),
                                    # what the pressed key really did: braking, or driving after a gear change
                                    "braked": sum(f(i, "brake") > .1 for i in span), "drove": sum(f(i, "throttle") > .1 for i in span)}
@@ -417,7 +438,7 @@ def summarize(name, data):
             spans = {f"{number}:{what}": (int(data[a]["tick"]), int(data[b]["tick"])) for number, ((_, a), (what, b)) in enumerate(zip(marks, marks[1:]))}
             out["trailer"]["sharpest angle in"] = {what: round(max((angle(i) for i in joined if a <= int(data[i]["tick"]) <= b), default=0), 1) for what, (a, b) in spans.items()}
             try:
-                out["trailer"]["against a trailer that only rolls"] = passive.study([(int(data[i]["tick"]), *(f(i, k) for k in ("x", "z", "yaw", "tx", "tz", "tyaw"))) for i in joined], spans)
+                out["trailer"]["against a trailer that only rolls"] = trailer_path.study([(int(data[i]["tick"]), *(f(i, k) for k in ("x", "z", "yaw", "tx", "tz", "tyaw"))) for i in joined], spans)
             except ZeroDivisionError:
                 pass
         out["trailer"]["coupled at the end"] = int(data[end]["towing"])
