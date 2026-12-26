@@ -17,6 +17,7 @@ import prove_sickos_world as world  # noqa: E402
 import sickos_pack  # noqa: E402
 import quad_trace as old  # noqa: E402
 from active_suite import SuiteError, require  # noqa: E402
+from judge import faults  # noqa: E402
 
 DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=1600"
 SETTINGS = "dynamic-immersive-vehicles.json"
@@ -26,7 +27,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-bare": ("new", "bare"),
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
-SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "crest": (100, (4, 8, 12, 16), "crest"), "rampsteer": (100, (4, 8, 12, 16), True),
+SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "rampsteer": (100, (4, 8, 12, 16), True),
           "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
 FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
 
@@ -276,12 +277,13 @@ def ramp_script(said):
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
     cruise("approach", None, lambda z: z > FOOT + 1, 12)
-    if steer == "crest":  # stop with the hitch over the crest, let go, take it again, change the hook, drive on
+    if steer in ("crest", "crestgo"):  # stop with the hitch over the crest, let go, take it again, change the hook, drive on
         cruise("over the crest", None, lambda z: z > crest + 4, 20)
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         (STATE["csv"].parent / "qa-watch").write_text("now", encoding="utf-8")
         press("stand", [], lambda data: False, 3)
-        for what, seconds in (("qa-uncouple", 4), ("qa-recouple", 4), ("qa-rehook", 4)):
+        # "crestgo" couples from a distance and drives off at once, while the trailer is still being drawn to the hitch
+        for what, seconds in (("qa-uncouple", 4), ("qa-recouple", 4), ("qa-rehook", 4)) if steer == "crest" else (("qa-uncouple", 4), ("qa-recouple", .3)):
             (STATE["csv"].parent / what).write_text("now", encoding="utf-8")
             press(what, [], lambda data: False, seconds)
             if what == "qa-uncouple":  # a little ahead of the trailer, so that it's coupled from a distance
@@ -365,6 +367,9 @@ def summarize(name, data):
         joined = [i for i in span if int(data[i]["towing"]) > 0]
         if joined:
             out["trailer"]["sharpest angle while coupled"] = round(max(map(angle, joined)), 1)
+        out["trailer"]["coupled at the end"] = int(data[end]["towing"])
+    hop = lambda k, i: ((f(i, k + "x") - f(i - 1, k + "x")) ** 2 + (f(i, k + "y") - f(i - 1, k + "y")) ** 2 + (f(i, k + "z") - f(i - 1, k + "z")) ** 2) ** .5 / max(1, int(data[i]["tick"]) - int(data[i - 1]["tick"]))
+    out["farthest in one tick"] = {who: round(max(hop(k, i) for i in range(first + 1, end + 1)), 3) for who, k in (("driven vehicle", ""), ("trailer", "t")) if not k or os.environ.get("TRY_TRAILER")}
     if STATE["scene"]:
         span = range(first, end + 1)
         far = max(span, key=lambda i: f(i, "z"))
@@ -531,6 +536,7 @@ def main():
     parser.add_argument("--runs", required=True)
     parser.add_argument("--trailer", default="")
     parser.add_argument("--air", action="store_true")
+    parser.add_argument("--expect-fault", action="store_true")
     parser.add_argument("--bootstrap", required=True, type=Path)
     parser.add_argument("--installer", required=True, type=Path)
     args = parser.parse_args()
@@ -609,8 +615,16 @@ def main():
                     print(f"SERVER {log.name} {len(lines)} lines")
                     print("\n".join("SERVER " + line[:220] for line in lines[-45:]))
         print("::endgroup::", flush=True)
+    judged = {}
     for result in results:
         print("FINAL " + json.dumps(result))
+        judged[result["run"]] = faults(result)
+        print(f"JUDGED {result['run']}: {judged[result['run']] or 'upright, no jackknife, no jump'}")
+    if args.expect_fault:  # a build that is known to fail: this drive shows that the judging notices it
+        missed = [run for run, found in judged.items() if not found]
+        print(f"known to fail, and not noticed: {missed or 'none'}")
+        return 1 if missed or failed else 0
+    failed += [run for run, found in judged.items() if found]
     print(f"failed runs: {failed or 'none'}")
     return 1 if failed else 0
 
