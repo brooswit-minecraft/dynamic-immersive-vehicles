@@ -322,4 +322,65 @@ class HillForceTest {
   }
   assertEquals(BRAKE, HillForce.brake(BRAKE, HillForce.unheld(0, 0)), "nothing on the flat");
  }
+ // --- The way the ground pushes.
+
+ private static HillForce.Tracker standsOn(double along, double across, double yaw, double[]... wheels) {
+  var tracker = new HillForce.Tracker();
+  for (int i = 0; i < 100; i++) tracker.update(on(along, across, yaw, wheels), heading(yaw));
+  return tracker;
+ }
+ /** A body with its nose {@code nose} degrees up and leaned over by {@code roll} degrees. */
+ private static Quaterniond body(double yaw, double nose, double roll) {
+  return new Quaterniond().rotateY(yaw).rotateX(Math.toRadians(-nose)).rotateZ(Math.toRadians(roll));
+ }
+ private static Vector3d push(HillForce.Tracker road, Quaterniond body) {
+  Vector3d up = body.transform(new Vector3d(0, 1, 0)), forward = body.transform(new Vector3d(0, 0, 1));
+  return road.drivesOnIt(up, forward) ? WheelRoad.push(up, forward, road.slope(forward)) : up;
+ }
+ private static void assertSame(Vector3d expected, Vector3d actual) {
+  assertEquals(0, expected.distance(actual), 1e-9, () -> expected + " but was " + actual);
+ }
+
+ @Test void aTruckThatStandsNoseUpOnAFlatRoadIsNotPushedBackwards() {
+  // Measured: a tow truck that stands 4.4 degrees nose-up. Along its own up that is .84 m/s2
+  // backwards, and with its trailer it drives with .44.
+  for (double yaw : new double[]{0, 1, 2.5, -1.7})
+   for (double nose : new double[]{-12, -4.4, 0, 4.4, 12})
+    assertSame(new Vector3d(0, 1, 0), push(standsOn(0, 0, yaw, CAR), body(yaw, nose, 0)));
+ }
+ @Test void aRampPushesStraightOutOfItselfWhateverTheNoseDoes() {
+  double steep = Math.tan(Math.toRadians(14));
+  for (double yaw : new double[]{0, 1, -1.7})
+   for (double nose : new double[]{10, 14, 18})
+    assertSame(body(yaw, 14, 0).transform(new Vector3d(0, 1, 0)), push(standsOn(steep, 0, yaw, CAR), body(yaw, nose, 0)));
+ }
+ @Test void aBodyInLineWithItsRoadIsPushedExactlyAsBefore() {
+  double steep = Math.tan(Math.toRadians(14));
+  var body = body(.7, 14, 0);
+  assertSame(body.transform(new Vector3d(0, 1, 0)), push(standsOn(steep, 0, .7, CAR), body));
+  assertSame(new Vector3d(0, 1, 0), push(standsOn(0, 0, .7, CAR), body(.7, 0, 0)));
+ }
+ @Test void aLeanSidewaysStaysInThePush() {
+  double[][] bike = {{0, .8}, {0, -.8}};
+  for (double roll : new double[]{-35, -10, 10, 35}) {
+   var level = body(.4, 0, roll);
+   assertSame(level.transform(new Vector3d(0, 1, 0)), push(standsOn(0, 0, .4, bike), level));
+   var push = push(standsOn(0, 0, .4, bike), body(.4, 5, roll));
+   assertEquals(0, push.dot(heading(.4)), 1e-9, "nothing along the road");
+   assertEquals(1, push.length(), 1e-12);
+   assertEquals(Math.sin(Math.toRadians(roll)), push.dot(new Vector3d(-1, 0, 0).rotateY(.4)), 2e-3);
+  }
+ }
+ @Test void inTheAirAndInAWheelieItStaysTheBodysOwn() {
+  var body = body(.4, 25, 3);
+  var up = body.transform(new Vector3d(0, 1, 0));
+  assertSame(up, push(new HillForce.Tracker(), body));
+  var tracker = standsOn(0, 0, .4, CAR);
+  for (int i = 0; i <= HillForce.REMEMBER; i++) tracker.update(on(0, 0, .4, new double[]{-.8, -1.5}, new double[]{.8, -1.5}), heading(.4));
+  assertSame(up, push(tracker, body));
+ }
+ @Test void aBodyFarOutOfLineWithItsRoadIsNotDriving() {
+  var body = body(0, 40, 0);
+  assertSame(body.transform(new Vector3d(0, 1, 0)), push(standsOn(0, 0, 0, CAR), body));
+ }
 }
