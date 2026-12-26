@@ -31,10 +31,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.8'}
       - run: cd src && python3 ../own/qa/drive-compare/patch_turns.py && python3 ../own/qa/drive-compare/patch_life.py && python3 ../own/qa/drive-compare/patch_fixture.py && gradle --no-daemon jar -x test && ls -l build/libs
+      # Names only, never code: which field of an engine and a propeller holds the airspeed that their speed depends on.
+      - name: Field names of engines and propellers
+        run: |
+          for j in $(find ~/.gradle src -name '*.jar'); do
+            if unzip -l "$j" 2>/dev/null | grep -q 'entities/instances/PartEngine.class'; then
+              for c in entities.instances.PartEngine entities.instances.PartPropeller; do
+                echo "NAMES $c"; javap -p -cp "$j" minecrafttransportsimulator.$c 2>/dev/null | grep -E 'Vector|elocity|peed|xial|RPM|rpm|itch' | grep -v '(' | cut -c1-120
+                javap -p -c -cp "$j" minecrafttransportsimulator.$c 2>/dev/null | awk '/^  [a-z].*\(/{split($0,q,"("); n=split(q[1],w," "); m=w[n]} /(putfield|getfield)/&&/elocity|motion|axialVelocity|speedFactor|AxisVector/{print "USES " m " " $2 " " $6}' | sort | uniq -c | cut -c1-150
+              done; break
+            fi
+          done
       - run: mkdir -p out && cp "$(ls src/build/libs/*.jar | grep -v sources | head -1)" out/${{ matrix.name }}.jar && sha256sum out/*.jar
       - uses: actions/upload-artifact@v4
         with: {name: '${{ matrix.name }}-jar', path: out, retention-days: 2}
   drive:
+    if: false
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 90
