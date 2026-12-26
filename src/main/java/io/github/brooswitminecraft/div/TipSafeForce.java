@@ -101,4 +101,25 @@ final class TipSafeForce {
   double tipsAt = limit / MARGIN;
   return Math.max(limit, Math.min(limit + (1 - MARGIN) * Math.min(pull, tipsAt), UPHILL * pull));
  }
+ /** The part of the tipping force that turned wheels may bring drive and brakes up to together. The
+  * same as {@link RollStability#WHEELS_HOLD}, the part that the wheels take by themselves in a roll. */
+ static final double TURNED = .8;
+ /**
+  * How much of its sideways grip a turned wheel uses, from 0 to 1, so that it doesn't throw the
+  * vehicle over its own front or rear wheels. Across the tire is partly along the vehicle for a wheel
+  * that is turned far: at 45 degrees seven tenths of its grip pushes or brakes the vehicle, on top of
+  * the drive and brakes that {@link #limit} holds back. The official quad, reversing at 45 km/h on
+  * full lock, got its rear wheels off the ground that way and went over its front ones.
+  *
+  * <p>{@code driven} is what drive, brakes and rolling put along the vehicle this tick, {@code side}
+  * the part of the tires' sideways force along it, both in newtons over all wheels and signed, and
+  * {@code limit} is {@link #limit}. Below {@link #TURNED} of the tipping force nothing changes, which
+  * is always for an ordinary car. Beyond it the front slides a little instead. A turned wheel always
+  * keeps what the drive's own limit leaves free, so the vehicle still steers at full throttle.
+  */
+ static double sideShare(double driven, double side, double limit) {
+  double tipsAt = limit / MARGIN, room = tipsAt * TURNED - driven * Math.signum(side);
+  room = Math.max(room, tipsAt * (TURNED - MARGIN));
+  return Math.abs(side) > room ? room / Math.abs(side) : 1;
+ }
 }
