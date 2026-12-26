@@ -300,6 +300,12 @@ public final class PhysicsBridge {
   var partOverride = Overrides.effectivePartOverride(partKey);
   return (partOverride != null && partOverride.driveForce != null) ? partOverride.driveForce : vehicleDriveForce;
  }
+ /** What {@link HillForce#atThrottle} may take up of a slope for this engine: nothing when the engine
+  * part has a drive force of its own, which counts exactly as written, like the vehicle's. */
+ static double enginePartPull(String partKey, double pull) {
+  var partOverride = Overrides.effectivePartOverride(partKey);
+  return partOverride != null && partOverride.driveForce != null ? 0 : pull;
+ }
  /**
   * The drive or brake force a vehicle's wheels really use. {@code configured} is what the operator
   * config sets for this vehicle, directly or through a template, or {@code null}: a configured
@@ -1288,6 +1294,19 @@ public final class PhysicsBridge {
    if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed)
     load += restingOnTower(towed, connection.towedVehicle);
   return load;
+ }
+ /** How much the ground rises per block along {@code forward} around the point where a wheel touches
+  * it, or NaN where that can't be told: at a wall, a drop, or a step no wheel climbs. */
+ private static double slopeAt(ServerLevel level, Vector3d touches, Vector3d forward) {
+  double heading = Math.hypot(forward.x, forward.z);
+  if (!(heading > 1e-3)) return Double.NaN;
+  double x = WheelRoad.REACH * forward.x / heading, z = WheelRoad.REACH * forward.z / heading;
+  return WheelRoad.slope(groundAt(level, touches.x + x, touches.y, touches.z + z), groundAt(level, touches.x - x, touches.y, touches.z - z));
+ }
+ private static double groundAt(ServerLevel level, double x, double y, double z) {
+  var hit = level.clip(new ClipContext(new Vec3(x, y + WheelRoad.STEP, z), new Vec3(x, y - WheelRoad.STEP, z),
+    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity)null));
+  return hit.getType() == HitResult.Type.MISS || hit.isInside() ? Double.NaN : hit.getLocation().y;
  }
  /** What slopes pull back, in newtons along {@code forward}, on everything that hangs on {@code v}
   * through joints. Each trailer counts with the ground under its own wheels, so one that is still
@@ -2691,6 +2710,7 @@ public final class PhysicsBridge {
   /** The slope of the ground under this vehicle, from its wheels' contacts. */
   private final HillForce.Tracker hill = new HillForce.Tracker();
   private final HitchLoad hitchLoad = new HitchLoad();
+  private final WheelRoad wheelRoad = new WheelRoad();
   /** The force, in newtons and along the world direction its wheels roll in, that this vehicle's
    * own brakes could put on the ground the last time it was stepped, with the grip it had there. */
   private final Vector3d brakesNow = new Vector3d();
@@ -3552,21 +3572,26 @@ public final class PhysicsBridge {
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double grade=hill.grade(bodyForward);
-   double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,
-     (mass*gravity*grade+jointedTowedPull(v,bodyForward,grade,gravity))*selectedGearSign(v));
+   double hillPull=(mass*gravity*grade+jointedTowedPull(v,bodyForward,grade,gravity))*selectedGearSign(v);
+   double hillWeight=(mass+jointedTowedMass(v))*gravity;
+   double hillDriveForce=HillForce.drive(groundDriveForce,hillWeight,hillPull);
    double hillBrakeForce=HillForce.brake(groundBrakeForce,
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
-   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
+   double throttlePull=hillPull;
+   if (hillPull>0 || tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
+    if (configured != null && configured.driveForce != null) throttlePull=0;
     if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,tipSafeLimit);
     if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;
-   if (aircraft==null) for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
-    rawDrive=Math.signum(engine.currentGearVar.currentValue)*v.throttleVar.currentValue
-      *enginePartDriveForce(engine.definition.packID+":"+engine.definition.systemName, groundDriveForce)
+   if (aircraft==null) for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running) {
+    String engineKey=engine.definition.packID+":"+engine.definition.systemName;
+    rawDrive=Math.signum(engine.currentGearVar.currentValue)
+      *HillForce.atThrottle(enginePartDriveForce(engineKey,groundDriveForce),v.throttleVar.currentValue,enginePartPull(engineKey,throttlePull),hillWeight)
       *gearForceScale(gearRatioMagnitudeAt(engine,(int)engine.currentGearVar.currentValue),
           gearRatioMagnitudeAt(engine,1), Boolean.TRUE.equals(tuning.gearRatioAware));
+   }
    // G29/wheel analog brake pedal strength (ticket MINECRAFT-504, comment 52840/53522) - IV's own
    // brakeVar.currentValue (ComputedVariable) already carries the real 0-1 pedal magnitude from
    // its ControlsJoystick.CAR_BRAKE axis (isActive is merely currentValue>0 - see that class's own
@@ -3706,6 +3731,12 @@ public final class PhysicsBridge {
      int wheelIndex, net.minecraft.core.BlockPos contactBlockPos, net.minecraft.core.Direction contactFace) {
     WheelHit withNormal(double newNormal) {
      return new WheelHit(wheel,radius,arm,start,end,length,compression,localVelocity,newNormal,forward,right,point,
+       skidSteerMultiplier,brakeShareRatio,driveShareRatio,damperUsed,effectiveMassUsed,upperOwned,surface,wheelIndex,contactBlockPos,contactFace);
+    }
+    /** The same wheel rolling along the ground right under it. */
+    WheelHit onRoad(Vector3d push) {
+     Vector3d rolls=WheelRoad.rolls(forward,push);
+     return new WheelHit(wheel,radius,arm,start,end,length,compression,localVelocity,normal,rolls,new Vector3d(push).cross(rolls),point,
        skidSteerMultiplier,brakeShareRatio,driveShareRatio,damperUsed,effectiveMassUsed,upperOwned,surface,wheelIndex,contactBlockPos,contactFace);
     }
     // MINECRAFT-532: lets the post-Phase-1 axle drive-force-sharing pass (below) rebuild this
@@ -4043,6 +4074,27 @@ public final class PhysicsBridge {
     hits.addAll(kept);
    }
    hill.update(hits.stream().map(WheelHit::point).toList(),bodyForward);
+   // Each wheel stands on the ground right under it. Where a ramp starts, the front wheels climb
+   // and the rear ones still stand on the flat, which pushes them straight up and not back.
+   Vector3d[] wheelPush=new Vector3d[hits.size()];
+   if (hill.drivesOnIt(up,bodyForward)) {
+    int[] on=new int[hits.size()];
+    double[] slopes=new double[hits.size()], loads=new double[hits.size()];
+    for (int i=0;i<hits.size();i++) {
+     var h=hits.get(i);
+     on[i]=h.wheelIndex(); loads[i]=h.normal();
+     slopes[i]=slopeAt(level,new Vector3d(h.point()).add(pose.position()),bodyForward);
+    }
+    slopes=wheelRoad.follow(wheels.size(),on,slopes,hill.slope(bodyForward));
+    for (int i=0;i<hits.size();i++) {
+     wheelPush[i]=WheelRoad.push(up,bodyForward,slopes[i]);
+     hits.set(i,hits.get(i).onRoad(wheelPush[i]));
+    }
+    hill.loaded(WheelRoad.grade(slopes,loads),bodyForward);
+   } else {
+    wheelRoad.forget();
+    java.util.Arrays.fill(wheelPush,up);
+   }
    // MINECRAFT-532: opt-in contact-aware axle drive-force sharing - deliberately AFTER the
    // anti-roll pass above, so the per-wheel `load` this consults is the FINAL, already-
    // redistributed contact load, not Phase 1's pre-anti-roll value. Builds grounded/load arrays
@@ -4175,7 +4227,7 @@ public final class PhysicsBridge {
    // velocity/angular, zero correction, no change).
    Vector3d workingVelocity=new Vector3d(comVelocity), workingAngular=new Vector3d(angular);
    // The ground pushes straight out of itself, also under a body that stands nose-up on its springs.
-   Vector3d roadPush=hill.support(up,bodyForward);
+   Vector3d roadPush=WheelRoad.together(wheelPush,hits.stream().mapToDouble(WheelHit::normal).toArray(),up);
    workingVelocity.add(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.gravityAhead(
      DimensionPhysicsData.getGravity(level),DT));
    if (aircraft!=null) {
@@ -4186,7 +4238,7 @@ public final class PhysicsBridge {
    // The hitch holds up what the wheels don't, at its own place: left out, a coupled pair rolls
    // forward on its brakes.
    hitchLoad.support(workingVelocity,workingAngular,
-     hits.stream().map(h->new HitchLoad.Wheel(new Vector3d(h.point()).add(predictorLeverArmCorrection),h.normal())).toList(),
+     java.util.stream.IntStream.range(0,hits.size()).mapToObj(i->new HitchLoad.Wheel(new Vector3d(hits.get(i).point()).add(predictorLeverArmCorrection),hits.get(i).normal(),wheelPush[i])).toList(),
      hitchPoints(v,center).stream().map(at->q.transform(new Vector3d(at)).add(predictorLeverArmCorrection)).toList(),
      roadPush,-mass*DimensionPhysicsData.getGravity(level).dot(roadPush),DT,mass,aggregateInertiaBody,q,inverse);
    // PER-WHEEL brake magnitude (ticket MINECRAFT-504, comment 53603): the analog handbrake is
@@ -4299,7 +4351,7 @@ public final class PhysicsBridge {
     if (wheelGroundContactEvent != null) {
      NeoForge.EVENT_BUS.post(wheelGroundContactEvent);
     }
-    Vector3d force=new Vector3d(roadPush).mul(h.normal()).fma(tire.longitudinal(),forward).fma(tire.lateral(),right);
+    Vector3d force=new Vector3d(wheelPush[i]).mul(h.normal()).fma(tire.longitudinal(),forward).fma(tire.lateral(),right);
     // Captured BEFORE the world-frame point/force below are mutated in place into the
     // local-frame values actually passed to applyImpulseAtPoint - "requested" (world-frame,
     // what stepGround computed) vs "applied" (local-frame, what Sable actually receives) per

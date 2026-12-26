@@ -9,16 +9,25 @@ import java.util.List;
  * 8000 N holds about 3 tonnes, so an 8 tonne truck slows down, stops halfway and rolls back, and
  * its brakes don't hold it there either. A real one shifts down.
  *
- * <p>So on a slope, and only there, a heavy vehicle may also carry its own weight up, to at most
- * {@link #MAX_CLIMB} of that weight. A vehicle light enough for the defaults (about 2 tonnes to
- * drive, 3 to brake) gets exactly the defaults. Like {@link TipSafeForce} this is for defaults
+ * <p>So on a slope, and only there, a vehicle may also carry its own weight up, with no more to
+ * spare than it has on the flat ({@link #SPARE}). On a slope of up to 1 in 4 one that is light
+ * enough for the defaults (about 2 tonnes to drive, 3 to brake) gets exactly the defaults. A slope
+ * of 1 in 2 takes nearly half of any vehicle's weight, so there a car gets more too. Like {@link TipSafeForce} this is for defaults
  * only: a force somebody configured is used as it is.
  */
 final class HillForce {
  private HillForce() {}
- /** The most force a climb may use, as a share of the weight. Enough for a 1-in-4 ramp (.24) with
-  * about as much left over as the truck has on the flat, not for a staircase of slabs (.45). */
+ /** The most force a climb of up to 1 in 4 (.24) may use, as a share of the weight: what that ramp
+  * takes and {@link #SPARE}. */
  static final double MAX_CLIMB = .35;
+ /** What a climb may use beyond what the slope itself takes, as a share of the weight: about as much
+  * as a truck has left over on the flat. */
+ static final double SPARE = .11;
+ /** The most force any climb may use, as a share of the weight: a 1-in-2 slope, a staircase of slabs,
+  * takes .45 of it. Immersive Vehicles climbs that by itself. Steeper ground gets no more. */
+ static final double STEEPEST = .56;
+ /** From this much throttle on a vehicle holds itself on a slope it can climb at all. */
+ static final double HOLDS_FROM = .5;
  /** How far the brakes stay ahead of the slope. */
  static final double HOLD = 1.5;
  /** Slopes less steep than this (a tenth of a degree) are flat: only rounding measures them. */
@@ -35,7 +44,24 @@ final class HillForce {
   * drives, from everything its wheels have to move; {@code weight} is all of that, in newtons. */
  static double drive(double base, double weight, double pull) {
   if (!(pull > 0)) return base;
-  return Math.max(base, Math.min(base + pull, weight * MAX_CLIMB));
+  return Math.max(base, Math.min(base + pull, Math.min(weight * STEEPEST, Math.max(weight * MAX_CLIMB, pull + weight * SPARE))));
+ }
+ /**
+  * The force at part throttle. On the flat half the pedal is half the force. Uphill that share would
+  * first have to hold the vehicle: at .8 throttle on a 1-in-2 slope {@link #STEEPEST} leaves .448 of
+  * the weight, and the slope takes .447. So there the pedal first takes up what the slope takes, all
+  * of it from half throttle on, and only what is on top of that grows evenly up to the full force.
+  * Full throttle is exactly {@code force}, and nothing here is ever more than that.
+  *
+  * @param force what full throttle gives, after every limit
+  * @param pull newtons the slope takes, against the way the vehicle drives
+  * @param weight everything its wheels have to move, in newtons
+  */
+ static double atThrottle(double force, double throttle, double pull, double weight) {
+  double plain = throttle * force;
+  if (!(pull > 0) || !(throttle > 0 && throttle < 1) || !(force > 0)) return plain;
+  double held = Math.min(pull, force);
+  return Math.max(plain, held * Math.min(1, throttle / HOLDS_FROM) + throttle * Math.min(SPARE * weight, force - held));
  }
  /** Either way along the slope: brakes hold a vehicle that points up as well as one that points down.
   * {@code pull} is what the slope takes, in newtons, from everything these brakes have to hold. */
@@ -115,10 +141,14 @@ final class HillForce {
   * stays where it is while the vehicle turns on it, also with no wheel down to measure it again. */
  static final class Tracker {
   private double x, z;
+  /** What the slope under the loaded wheels adds to that, as on a truck that has only its front
+   * wheels on a ramp yet. Zero wherever all wheels stand on the same slope. */
+  private double loadedX, loadedZ;
   private int unknown;
   private boolean measured;
   /** Takes in this tick's contacts. The next tick's forces use the result. */
   void update(List<Vector3d> contacts, Vector3d forward) {
+   loadedX = loadedZ = 0;
    var now = ground(contacts, forward);
    double toX = 0, toZ = 0;
    if (now != null) {
@@ -139,31 +169,32 @@ final class HillForce {
   Vector3d up() { return new Vector3d(-x, 1, -z).normalize(); }
   /** Whether the wheels have told the slope at all, lately. */
   boolean measures() { return measured && unknown <= REMEMBER; }
-  /**
-   * The way the ground pushes a vehicle up through its wheels, as a unit vector.
-   *
-   * <p>Springs push along the body's own {@code up}. A truck whose nose stands 4 degrees up on a
-   * flat road would so be pushed backwards with a fourteenth of its weight, all the time, which is
-   * more than it drives with. A road only pushes straight out of itself. So, along the way the
-   * vehicle points, this follows the ground that the wheels measure and not the body on its
-   * springs. How the body leans sideways stays in it: bikes turn on that.
-   *
-   * @return {@code up} itself while the wheels can't tell the slope: in the air, over a crest for
-   * long, or on one axle as in a wheelie
-   */
-  Vector3d support(Vector3d up, Vector3d forward) {
+  /** The rise per block along the way {@code forward} points, of the plane through all contacts. */
+  double slope(Vector3d forward) {
    double heading = Math.hypot(forward.x, forward.z);
-   if (!measures() || !(heading > 1e-3)) return new Vector3d(up);
-   double fx = forward.x / heading, fz = forward.z / heading;
-   var road = new Vector3d(fx, x * fx + z * fz, fz).normalize();
-   var support = new Vector3d(up).fma(-up.dot(road), road);
-   // Wheels at both ends touch, so body and road are nearly in line. Whatever isn't, isn't driving.
-   return support.length() > MIN_IN_LINE ? support.normalize() : new Vector3d(up);
+   return heading > 1e-3 ? (x * forward.x + z * forward.z) / heading : 0;
+  }
+  /** Whether the body drives on that plane: wheels at both ends touch, so the two are nearly in
+   * line. In the air, over a crest for long, or on one axle as in a wheelie, it doesn't. */
+  boolean drivesOnIt(Vector3d up, Vector3d forward) {
+   double heading = Math.hypot(forward.x, forward.z);
+   if (!measures() || !(heading > 1e-3)) return false;
+   double sine = up.dot(new Vector3d(forward.x / heading, slope(forward), forward.z / heading).normalize());
+   return 1 - sine * sine > MIN_IN_LINE * MIN_IN_LINE;
+  }
+  /** The slope that really pulls: the one under each wheel, by what that wheel carries. The plane
+   * through all contacts tells that late where a ramp starts. {@code grade} is a sine along
+   * {@code forward}; it counts until the next contacts. */
+  void loaded(double grade, Vector3d forward) {
+   double heading = Math.hypot(forward.x, forward.z);
+   if (!(heading > 1e-3) || !(Math.abs(grade) < 1)) return;
+   double more = grade / Math.sqrt(1 - grade * grade) - slope(forward);
+   loadedX = more * forward.x / heading; loadedZ = more * forward.z / heading;
   }
   /** The slope for something that points or pulls along {@code forward}: the vehicle itself, or a
    * truck that turns off in front of its trailer. Zero on the flat, exactly. */
   double grade(Vector3d forward) {
-   double grade = along(x, z, forward);
+   double grade = along(x + loadedX, z + loadedZ, forward);
    return Math.abs(grade) < FLAT ? 0 : grade;
   }
  }

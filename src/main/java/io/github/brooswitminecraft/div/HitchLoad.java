@@ -34,14 +34,15 @@ final class HitchLoad {
   return load;
  }
 
- /** A wheel on the ground: where it touches, seen from the middle of the mass, and what it carries. */
- record Wheel(Vector3dc point, double normal) {}
+ /** A wheel on the ground: where it touches, seen from the middle of the mass, what it carries, and
+  * the way the ground right there pushes. */
+ record Wheel(Vector3dc point, double normal, Vector3dc push) {}
 
  /**
   * Adds a tick of everything that holds a body up: its wheels, and its hitch for what they don't
   * carry. Both in one place, so that the hitch always hears of the wheels' load.
   * @param hitches where it is coupled, seen from the middle of the mass
-  * @param push the way the ground pushes
+  * @param push the way the ground pushes the wheels together, which is also the way the hitch holds
   * @param weight what the body presses on the road with, alone and at rest
   */
  void support(Vector3d velocity, Vector3d angular, List<Wheel> wheels, List<? extends Vector3dc> hitches, Vector3dc push, double weight,
@@ -49,7 +50,7 @@ final class HitchLoad {
   double carried = 0;
   for (Wheel wheel : wheels) {
    carried += wheel.normal();
-   push(velocity, angular, new Vector3d(push).mul(wheel.normal() * dt), wheel.point(), mass, inertiaBody, orientation, inverseOrientation);
+   push(velocity, angular, new Vector3d(wheel.push()).mul(wheel.normal() * dt), wheel.point(), mass, inertiaBody, orientation, inverseOrientation);
   }
   double held = follow(weight, carried, !hitches.isEmpty());
   for (Vector3dc hitch : hitches)
