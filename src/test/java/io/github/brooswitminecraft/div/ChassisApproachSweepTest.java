@@ -22,14 +22,10 @@ class ChassisApproachSweepTest {
  private static DoubleUnaryOperator down(int steps) { return z -> slabs(steps).applyAsDouble(-z); }
  private static final DoubleUnaryOperator FLAT = z -> 0;
 
- /** Where the axle of a wheel sits when its tire rests on the ground around z. */
+ /** Where the axle of a wheel sits around z: the same rule that holds a wheel up in the game. */
  private static double axleHeight(DoubleUnaryOperator ground, double z, double radius) {
-  double y = Double.NEGATIVE_INFINITY;
-  for (int i = -40; i <= 40; i++) {
-   double d = radius * i / 40;
-   y = Math.max(y, ground.applyAsDouble(z + d) + Math.sqrt(radius * radius - d * d));
-  }
-  return y;
+  double under = ground.applyAsDouble(z);
+  return under + radius - WheelRim.stand(radius, 0, 1, i -> under - ground.applyAsDouble(z + WheelRim.REACH[i] * radius)).distance();
  }
 
  /** One vehicle: hull ends, the height of its underside, of each half, its axles and its tires. */
@@ -151,14 +147,21 @@ class ChassisApproachSweepTest {
  @Test void aTallVehicleNeedsNothingAndTouchesNothing() {
   var car = CARS.get("tall");
   for (var slope : SLOPES) for (double deep : sweep(car, null, slope).values()) assertEquals(0, deep);
-  assertEquals(0, car.taper().frontRise());
-  assertEquals(0, car.taper().undersideRaise());
+  assertNull(car.taper());
+ }
+ @Test void aFullBlocksEdgeMeetsTheUprightFrontAndNotTheSlopeUnderIt() {
+  CARS.forEach((name, car) -> {
+   if (car.taper() == null) return;
+   var nose = car.boxes(car.taper()).get("front");
+   assertTrue(nose[1].y <= 1 - ChassisEndTaper.DERIVED_SPRING_GIVE + 1e-9, name + ": the slope ends at " + nose[1].y);
+  });
  }
  @Test void onFlatGroundTheWheelsCarryTheCar() {
   CARS.forEach((name, car) -> sweep(car, car.taper(), FLAT).forEach((box, deep) -> assertEquals(0, deep, name + " " + box)));
  }
  @Test void bothHalvesStillMeetAWallAtTheHullsOwnEnds() {
   CARS.forEach((name, car) -> {
+   if (car.taper() == null) return; // a plain box
    var boxes = car.boxes(car.taper());
    double upper = Double.NEGATIVE_INFINITY, lower = Double.NEGATIVE_INFINITY, tail = Double.POSITIVE_INFINITY;
    for (var p : boxes.get("upper")) upper = Math.max(upper, p.x);
