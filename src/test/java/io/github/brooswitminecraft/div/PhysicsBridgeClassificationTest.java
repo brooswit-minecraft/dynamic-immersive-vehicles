@@ -734,6 +734,21 @@ class PhysicsBridgeClassificationTest {
   assertFalse(staleBody.active, "remove()'s own no-op path must leave the already-dead body exactly as dead, not toggle anything");
  }
 
+ /** The last player leaves a truck and trailer: the engine takes the trailer's boxes away and the truck
+  * lets go in the same tick. The trailer's shape has changed then, but there is nothing left to read. */
+ @Test void aBodyWhoseBoxesAreGoneIsLeftAloneUntilTheNextStepClearsIt() {
+  var registry = new BodyRegistry<String, FakeVehicleBody>();
+  assertFalse(PhysicsBridge.lostItsBoxes(registry, "trailer"), "a vehicle without a body has lost nothing");
+  var body = new FakeVehicleBody();
+  registry.activate("trailer", body);
+  assertFalse(PhysicsBridge.lostItsBoxes(registry, "trailer"));
+  body.active = false;
+  assertTrue(PhysicsBridge.lostItsBoxes(registry, "trailer"));
+  assertTrue(registry.isActive("trailer"), "asking must not clear it: step() releases its hitch too");
+  assertNull(PhysicsBridge.activeOrReclaimStale(registry, new HitchRegistry<String>(), new PhysicsBridge.PendingReplacementState<String, Object>(), "trailer"));
+  assertFalse(PhysicsBridge.lostItsBoxes(registry, "trailer"), "the next call may build a new body");
+ }
+
  // MINECRAFT-545/547 (John's comment 55126): the following tests call
  // PhysicsBridge.removeIndependentResources DIRECTLY - the exact method Body.remove()'s own
  // partial-two-body-survivor branch delegates to - with injected Runnable spies standing in for

@@ -864,6 +864,9 @@ public final class PhysicsBridge {
   // Classification's class doc.
   boolean ground = Classification.eligible(definition, installedGroundDevices, installedPropellers, optedOut);
   boolean floating = !ground && Classification.floatEligible(definition, installedGroundDevices, installedPropellers, towed, optedOut);
+  // The boxes go with the ground they stand on, as when the last player leaves. Nothing below may read
+  // such a body or hitch anything to it: this tick's step() clears it away, and the next call builds a new one.
+  if (lostItsBoxes(registry, v)) return true;
   if (brokenDefinitions.contains(definition)) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "brokenDefinition:"+key); return deactivate(v); }
   if (!ground && !floating) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "ineligible:"+key); return deactivate(v); }
   replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.replacing(v); old.remove(); });
@@ -1540,6 +1543,12 @@ public final class PhysicsBridge {
    return null;
   }
   return body;
+ }
+ /** Whether the physics engine has taken this vehicle's boxes away while the vehicle itself lives on.
+  * {@link #activeOrReclaimStale} clears such a body away when the vehicle is next stepped. */
+ static <K, B extends VehicleBody> boolean lostItsBoxes(BodyRegistry<K, B> registry, K key) {
+  B body = registry.get(key);
+  return body != null && !body.isActive();
  }
  public static void step(EntityVehicleF_Physics vehicle) {
   VehicleBody body = activeOrReclaimStale(registry, hitches, pendingInheritedVelocity, vehicle);
