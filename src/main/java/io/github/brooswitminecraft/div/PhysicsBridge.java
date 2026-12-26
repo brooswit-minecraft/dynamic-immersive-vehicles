@@ -3130,7 +3130,7 @@ public final class PhysicsBridge {
   // geometry above - exposed here, read-only, so createHitch can treat this side of a joint the
   // same way it now treats a BuoyantBody.
   public BoxPhysicsObject box() { return box; }
-  public Vector3dc boxCenter() { return upperBox==null ? center : TwoBodyChassis.lowerCenter(center,halfExtents.y); }
+  public Vector3dc boxCenter() { return upperBox==null ? center : io.github.brooswitminecraft.div.experimental.TwoBodyChassis.lowerCenter(center,halfExtents.y); }
   /**
    * MINECRAFT-545/547 (John's comment 55116 - "partial two-body survivor cleanup"): made
    * idempotent and partial-survivor-safe. The single-body branch now skips the native call
