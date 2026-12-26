@@ -4180,6 +4180,22 @@ public final class PhysicsBridge {
      if (newRatio!=hits.get(i).driveShareRatio()) hits.set(i,hits.get(i).withDriveShareRatio(newRatio));
     }
    }
+   // On a slope the wheels with grip left take over the pull that light wheels can't put down.
+   // Tracks steer by driving one side harder, and a configured front/rear split is somebody's
+   // choice, so both keep their own parts.
+   if (drive!=0 && !hits.isEmpty() && !skidSteer && tuning.driveBiasFront==null) {
+    double even=drive/wheels.size();
+    double[] part=new double[hits.size()], grip=new double[hits.size()];
+    boolean leads=false;
+    for (int i=0;i<part.length;i++) {
+     var h=hits.get(i);
+     part[i]=even*h.driveShareRatio();
+     grip[i]=h.normal()*h.surface().frictionMultiplier()*tirePartFriction(h.wheel().definition.packID+":"+h.wheel().definition.systemName,tuning.friction);
+     leads|=loadShareZ[h.wheelIndex()]*drive>0;
+    }
+    double[] shared=ClimbGrip.share(drive,part,grip,hillPull,leads);
+    if (shared!=part) for (int i=0;i<part.length;i++) hits.set(i,hits.get(i).withDriveShareRatio(shared[i]/even));
+   }
    // Native contact-ownership sync (ticket comment 53182/53182-correction): confirmed by reading
    // the real pinned MTS source (not inferred from naming) that PartEngine.update() - which DOES
    // survive DIV's getForcesAndMotions cancellation, unlike addToForceOutput (see below) - reads
