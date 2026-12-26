@@ -33,7 +33,9 @@ SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "h
           # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
           "steepfull": (245, (8, 16), False), "steepnear": (245, (8, 16), False),
           # From a standstill 4 blocks before it, at 5 m/s at most.
-          "steepfoot": (245, (8, 16), False)}
+          "steepfoot": (245, (8, 16), False),
+          # As in a review of #78: 5.5 blocks before it, .8 throttle below 5 m/s and none above (patch_fixture.py).
+          "steepcut": (245, (8, 16), False)}
 FOOT, RISE, TOP = 1000, int(os.environ.get("RAMP_RISE") or 3), int(os.environ.get("RAMP_TOP") or 20)  # the ramp's first block, its height, the length of its flat top
 
 
@@ -213,7 +215,7 @@ def ramp_script(said):
     crest = FOOT + RISE * len(layers)
 
     def cruise(name, turn, until, limit, top=0.2, go="w"):
-        if STATE["scene"] in ("steepfull", "steepnear") and go == "w":
+        if STATE["scene"] in ("steepfull", "steepnear", "steepcut") and go == "w":
             top = 9
         if STATE["scene"] == "steepfoot" and go == "w":
             top = .25
@@ -515,7 +517,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     jar, extra = RUNS[build]
     STATE["scene"] = scene
     STATE["reload"] = extra if extra and extra.startswith("reload") else ""
-    os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 {994 if scene == 'steepnear' else 996 if scene == 'steepfoot' else 985} 0 1" if scene else "171 160 985 0 1"
+    os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 {994 if scene in ('steepnear', 'steepcut') else 996 if scene == 'steepfoot' else 985} 0 1" if scene else "171 160 985 0 1"
     name = name.replace("@", "-")
     logs, root, game = work / "logs" / name, base / "server", work / name
     logs.mkdir(parents=True)

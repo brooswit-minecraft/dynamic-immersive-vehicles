@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # JUDGE_REF: #100, whose tools/drive/judge.py judges every drive as it stands.
-  JUDGE_REF: 2a82a5bbdb3185ebbbbd452d7b1923fb6928d266
+  JUDGE_REF: 6ad6b6aae9b599997e45c5b7bb46a1a48a703007
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,8 +19,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: parent, ref: 2610728b1fe7004f286ed2f4f96c11af8ff55874}
-          - {name: child, ref: 44affceca4d7356a586225e2ebc781e8812826da}
+          - {name: parent, ref: 5991ac7126428c6ba818100fe1711efd92ff0507}
+          - {name: child, ref: 59014380259ecfa78881d64b9d40d8f62ee99762}
+          - {name: combo, ref: e3a827e208e69f7479addb37d9b21ee353bc61a5}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -31,7 +32,7 @@ jobs:
         with: {distribution: temurin, java-version: '21'}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.8'}
-      - run: cd src && python3 ../own/qa/drive-compare/patch_turns.py && python3 ../own/qa/drive-compare/patch_life.py && gradle --no-daemon jar -x test && ls -l build/libs
+      - run: cd src && python3 ../own/qa/drive-compare/patch_turns.py && python3 ../own/qa/drive-compare/patch_life.py && python3 ../own/qa/drive-compare/patch_fixture.py && gradle --no-daemon jar -x test && ls -l build/libs
       - run: mkdir -p out && cp "$(ls src/build/libs/*.jar | grep -v sources | head -1)" out/${{ matrix.name }}.jar && sha256sum out/*.jar
       - uses: actions/upload-artifact@v4
         with: {name: '${{ matrix.name }}-jar', path: out, retention-days: 2}
@@ -43,7 +44,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepfull,new-1@steepfull', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: parent, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: combo, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -82,6 +84,7 @@ jobs:
           TRACE_TRUCK: '${{ matrix.truck }}'
           RAMP_HALF: '${{ matrix.half }}'
           RAMP_RISE: '2'
+          DIVT_FIXTURE: '1'
           RAMP_TOP: '10'
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
         run: |
@@ -89,7 +92,7 @@ jobs:
           code=0
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
-            --runs "${{ matrix.runs }}" --base build/new/parent.jar --new build/new/child.jar --extra build/packs \
+            --runs "${{ matrix.runs }}" --base build/new/${{ matrix.base }}.jar --new build/new/${{ matrix.new }}.jar --extra build/packs \
             ${{ matrix.air }} ${{ matrix.expect }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar 2>&1 | tee build/drive.log || code=$?
           crash="$(grep -hE 'NullPointerException|captureReplacementState|boxes gone at|DIVT G' build/drive/logs/*/server.log | cut -c1-220 | head -40 || true)"
           echo "CRASH LINES: $crash"
@@ -124,7 +127,7 @@ jobs:
         if: always()
         run: |
           for f in $(find build/drive -name '*.log'); do echo "BODIES $f $(grep -c 'DIVT B' "$f")"; grep -hoE 'DIVT B .*' "$f" | head -25; done
-      # Every server tick of the quad's life: which body drove it, or whether Immersive Vehicles did.
+      # Every server tick of the vehicle's life: which body drove it, or whether Immersive Vehicles did.
       - name: Show every tick's owner
         if: always()
         run: for r in $(ls -d build/drive/logs/*/); do echo "LIFE $r"; grep -hoE 'DIVT L .*' $r/server.log | head -6000; done

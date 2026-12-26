@@ -1,0 +1,26 @@
+"""Only for a throwaway drive, after patch_turns.py and patch_life.py. Two things, both only while DIVT_FIXTURE is set:
+the throttle a review's fixture used (.8 below 5 m/s, none above, from the first press of the key on), and one line of forces every tick."""
+p = 'src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java'
+s = open(p).read()
+
+
+def once(a, b):
+    global s
+    assert s.count(a) == 1, (s.count(a), a)
+    s = s.replace(a, b)
+
+
+once('if (level.getServer().getTickCount()%3==0 || v.position.z>994 && v.position.z<1006) {', 'if (System.getenv("DIVT_FIXTURE")!=null ? divtPressed : level.getServer().getTickCount()%3==0 || v.position.z>994 && v.position.z<1006) {')
+once('   double rawDrive=0;\n', '''   if (System.getenv("DIVT_FIXTURE")!=null) {
+    if (v.throttleVar.currentValue>0) divtPressed=true;
+    if (divtPressed && v.brakeVar.currentValue==0) v.throttleVar.currentValue=Math.hypot(velocity.x,velocity.z)<5?.8:0;
+   }
+   double rawDrive=0;
+''')
+once('  void divtRebuilt(EntityVehicleF_Physics v) {', '  private boolean divtPressed;\n  void divtRebuilt(EntityVehicleF_Physics v) {')
+once('    System.out.println(line);\n', '''    double fx=0,fy=0,fz=0; for (int i=0;i<hits.size();i++) { var h=hits.get(i); var f=new Vector3d(up).mul(h.normal()).fma(results[i].longitudinal(),h.forward()).fma(results[i].lateral(),h.right()); fx+=f.x; fy+=f.y; fz+=f.z; line.append(String.format(java.util.Locale.ROOT," c%.3f@%.2f,%.2f",h.compression(),h.point().y+pose.position().y,h.point().z+pose.position().z)); }
+    int gear=99; double rpm=0; for (var part:v.allParts) if (part instanceof PartEngine e) { gear=(int)e.currentGearVar.currentValue; rpm=e.rpm; }
+    line.append(String.format(java.util.Locale.ROOT," | F=%.0f,%.0f,%.0f com=%.3f,%.3f,%.3f w=%.3f,%.3f,%.3f up=%.3f,%.3f,%.3f gear=%d rpm=%.0f brake=%.2f park=%s mass=%.0f",fx,fy,fz,comVelocity.x,comVelocity.y,comVelocity.z,angular.x,angular.y,angular.z,up.x,up.y,up.z,gear,rpm,v.brakeVar.currentValue,v.parkingBrakeVar.isActive,mass));
+    System.out.println(line);
+''')
+open(p, 'w').write(s)
