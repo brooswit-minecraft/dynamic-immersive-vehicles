@@ -11,6 +11,8 @@ import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import io.github.brooswitminecraft.div.mixin.PartEngineAccessor;
+import io.github.brooswitminecraft.div.mixin.PartPropellerAccessor;
 import io.github.brooswitminecraft.div.mixin.VehicleTowingAccessor;
 import io.github.brooswitminecraft.div.mixin.WorldAccessor;
 import minecrafttransportsimulator.baseclasses.Point3D;
@@ -719,6 +721,15 @@ public final class PhysicsBridge {
  public static List<PartGroundDevice> groundContacts(EntityVehicleF_Physics v) {
   return installedGroundParts(v).stream().filter(g -> Classification.isDrivableGroundDevice(g.definition.ground)).toList();
  }
+ /** What an aircraft or helicopter stands on right now: every installed wheel, tread or skid that
+  * isn't a float. Gear that folds away does so by moving, so where each one is now
+  * ({@link PartPlace#onVehicle}) already says whether it reaches the ground. As for
+  * {@link #groundContacts}, {@code isActiveVar} doesn't count: IV holds the aircraft up on
+  * switched-off wheels too. */
+ public static List<PartGroundDevice> landingGear(EntityVehicleF_Physics v) {
+  return installedGroundParts(v).stream()
+    .filter(g -> !Classification.isFloatDevice(g.definition.ground)).toList();
+ }
  /** The JSON definition of every {@link #installedGroundParts} entry, recomputed fresh from the
   * vehicle's current parts each time it is called. */
  private static List<JSONPart.JSONPartGroundDevice> installedGroundDevices(EntityVehicleF_Physics v) {
@@ -786,6 +797,11 @@ public final class PhysicsBridge {
    var replacementPose = box.getPose();
    var replacementOrientation = new Quaterniond(replacementPose.orientation());
    var replacementCenter = new Vector3d(replacementPose.position());
+   var replacementTurning = handle.getAngularVelocity(new Vector3d());
+   var replacementVelocity = handle.getLinearVelocity(new Vector3d());
+   // A body the engine has lost has nothing to pass on: the vehicle stays where it last was, at rest.
+   if (!FinitePose.ok(replacementCenter, replacementOrientation, replacementVelocity, replacementTurning))
+    return new InheritedRigidBodyVelocity(new Vector3d(), new Vector3d(), new Vector3d(v.position.x, v.position.y, v.position.z));
    if (twoBodyActive)
     replacementCenter.set(io.github.brooswitminecraft.div.experimental.TwoBodyChassis.vehicleWorldPositionFromLowerBody(
       replacementCenter, replacementOrientation, halfHeight));
@@ -800,8 +816,8 @@ public final class PhysicsBridge {
    orientation.m20=replacementMatrix.m02(); orientation.m21=replacementMatrix.m12(); orientation.m22=replacementMatrix.m22();
    orientation.convertToAngles();
    return new InheritedRigidBodyVelocity(
-     handle.getAngularVelocity(new Vector3d()),
-     handle.getLinearVelocity(new Vector3d()),
+     replacementTurning,
+     replacementVelocity,
      new Vector3d(box.getPose().position()));
  }
  /**
@@ -852,7 +868,8 @@ public final class PhysicsBridge {
       || existingBody.twoBodyActive != useTwoBody(Body.EXPERIMENTAL_TWO_BODY_CHASSIS, rebuildPlan)
       // A tapered vehicle whose ground/flotation mode changed rebuilds so the taper follows
       // the same GROUND-only rule it was built under (see Body.endTaperEligibilityChanged).
-      || existingBody.endTaperEligibilityChanged(rebuildPlan) || existingBody.derivedEndTaperChanged(v))) {
+      || existingBody.endTaperEligibilityChanged(rebuildPlan) || existingBody.derivedEndTaperChanged(v)
+      || existingBody.landingGearChanged(v))) {
    // Lower-half rigid motion is the assembly reference (the fixed joint constrains both
    // halves). Re-seed each new center with v + omega x offset, retaining state on failure.
    pendingInheritedVelocity.stage(v, existingBody.captureReplacementState(v));
@@ -3042,6 +3059,10 @@ public final class PhysicsBridge {
    try { bounds = computeChassisBounds(v); } catch (RuntimeException ignored) { return false; }
    Vector3d min=bounds[0], max=bounds[1];
    if (!Double.isFinite(min.x) || max.x<=min.x || max.y<=min.y || max.z<=min.z) return false;
+   // Compare with the hull this body really has, which balances on its landing gear and stands
+   // clear of it.
+   if (standsOnGear) balanceOnGear(v,min,max);
+   if (min.y<hullUnderside && hullUnderside<max.y) min.y=hullUnderside;
    Vector3d freshCenter=new Vector3d(min).add(max).mul(.5);
    Vector3d freshHalf=new Vector3d(max).sub(min).mul(.5);
    return HullChange.needsNewBody(center, halfExtents, freshCenter, freshHalf);
@@ -3090,13 +3111,20 @@ public final class PhysicsBridge {
      throw new InvalidChassisGeometry("Vehicle has no finite chassis collision volume");
     throw new IllegalStateException("every collisionGroup is currently hidden for entity="+v.uniqueUUID+" (e.g. no wheel installed yet) - safe to retry next tick");
    }
+   // The water sees the whole hull; only the collision box stands clear of the landing gear.
+   this.hullVolume = (max.x-min.x)*(max.y-min.y)*(max.z-min.z)*tuning.hullFillFactor;
+   standsOnGear=planTick(flight, hasFloatDevice(v), installedPropellers(v)).stepper()!=Stepper.GROUND;
+   if (standsOnGear) balanceOnGear(v,min,max);
+   hullUnderside=standsOnGear ? hullUnderside(v,min,max) : Double.NEGATIVE_INFINITY;
+   lastSeenUnderside=hullUnderside;
+   if (min.y<hullUnderside) min.y=hullUnderside;
    center=new Vector3d(min).add(max).mul(.5);
    Vector3d half=new Vector3d(max).sub(min).mul(.5);
    halfExtents=new Vector3d(half);
-   this.hullVolume = half.x*2*half.y*2*half.z*2*tuning.hullFillFactor;
    inertiaBody=new Vector3d(mass/3*(half.y*half.y+half.z*half.z),mass/3*(half.x*half.x+half.z*half.z),mass/3*(half.x*half.x+half.y*half.y));
    var r=v.orientation;
-   Quaterniond q=new Quaterniond().setFromNormalized(new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22));
+   // Never start from a turn or a speed that isn't a number: the engine drops such a body at once.
+   Quaterniond q=FinitePose.orLevel(new Quaterniond().setFromNormalized(new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22)));
    Vector3d position=q.transform(new Vector3d(center)).add(v.position.x,v.position.y,v.position.z);
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisReceipt entity="+v.uniqueUUID+" key="+v.definition.packID+":"+v.definition.systemName
      +" mass="+mass+" center="+vfull(center)+" halfExtents="+vfull(halfExtents)+" hullVolume="+hullVolume
@@ -3148,7 +3176,7 @@ public final class PhysicsBridge {
    contactTraceWindow=ChassisContactTrace.windowFor(ChassisContactTrace.CONFIG,vehicleKey,String.valueOf(v.uniqueUUID));
    if (contactTraceWindow!=null) LOGGER.info("[DIV debugChassisContact] chassisContactTraceArmed entity="+v.uniqueUUID
      +" key="+vehicleKey+" ticks="+ChassisContactTrace.CONFIG.ticks()+" (starts on first throttle)");
-   Vector3d initialVelocity=new Vector3d(v.motion.x,v.motion.y,v.motion.z).mul(v.speedFactor*20);
+   Vector3d initialVelocity=FinitePose.orZero(new Vector3d(v.motion.x,v.motion.y,v.motion.z).mul(v.speedFactor*20));
    // Review 53385: consumed (removed) at most once per construction - a genuinely fresh spawn
    // (no entry) keeps today's exact prior behavior (initialVelocity from v.motion, zero angular)
    // unchanged; a chassisBoundsChanged-triggered rebuild (an entry was staged in `active()`
@@ -3313,6 +3341,47 @@ public final class PhysicsBridge {
    endTaperWheels=wheels;
    return ChassisEndTaper.differs(endTaperConfigAtBuild, derivedEndTaper(v,center,halfExtents,twoBodyActive));
   }
+  /** Whether this body was built for an aircraft or helicopter, and the lowest its collision box
+   * reaches because of the landing gear ({@link LandingGear#underside}). */
+  private final boolean standsOnGear;
+  private final double hullUnderside;
+  private double lastSeenUnderside;
+  /** Draws an end of the box in where the airframe's middle isn't over its landing gear
+   * ({@link LandingGear#balanced}). Goes by where the gear is mounted, whether it is folded away or
+   * not, so the weight doesn't move when the gear does. */
+  private static void balanceOnGear(EntityVehicleF_Physics v, Vector3d min, Vector3d max) {
+   double[] z=installedGroundParts(v).stream().filter(g -> !Classification.isFloatDevice(g.definition.ground))
+     .mapToDouble(g -> PartPlace.atRest(g).z).toArray();
+   double[] ends=LandingGear.balanced(z,min.z,max.z);
+   min.z=ends[0]; max.z=ends[1];
+  }
+  private double hullUnderside(EntityVehicleF_Physics v, Vector3d min, Vector3d max) {
+   var gear=landingGear(v).stream()
+     .filter(g -> !LandingGear.foldedAway(PartPlace.onVehicle(g).y,PartPlace.atRest(g).y,g.getHeight())).toList();
+   double[] z=new double[gear.size()], contactY=new double[z.length];
+   for (int i=0;i<z.length;i++) {
+    var place=PartPlace.onVehicle(gear.get(i));
+    z[i]=place.z;
+    contactY[i]=place.y-gear.get(i).getHeight()/2;
+   }
+   // Half the travel is what is left before the suspension bottoms out from rest.
+   return LandingGear.underside(z,contactY,min.z,max.z,min.y,max.y,tuning.suspensionTravel*.5+.05);
+  }
+  /** True when the gear now calls for a clearly different underside than the one this body was
+   * built with and has stopped moving: gear installed, removed, folded away or let down. */
+  boolean landingGearChanged(EntityVehicleF_Physics v) {
+   if (!standsOnGear) return false;
+   double fresh;
+   try {
+    var bounds=computeChassisBounds(v);
+    if (!Double.isFinite(bounds[0].y) || bounds[1].y<=bounds[0].y) return false;
+    balanceOnGear(v,bounds[0],bounds[1]);
+    fresh=hullUnderside(v,bounds[0],bounds[1]);
+   } catch (RuntimeException ignored) { return false; }
+   boolean settled=Math.abs(fresh-lastSeenUnderside)<1e-4;
+   lastSeenUnderside=fresh;
+   return settled && Math.abs(fresh-hullUnderside)>.1;
+  }
   /** True when this vehicle asked for tapered ends and its ground/flotation mode no longer matches
    * the one the taper was (or wasn't) built under - {@code active()} then rebuilds the body. */
   boolean endTaperEligibilityChanged(TickPlan plan) {
@@ -3346,6 +3415,15 @@ public final class PhysicsBridge {
    }
    Quaterniond q=new Quaterniond(pose.orientation()), inverse=new Quaterniond(q).invert();
    Vector3d velocity=handle.getLinearVelocity(new Vector3d()), angular=handle.getAngularVelocity(new Vector3d());
+   if (!FinitePose.ok(pose.position(),q,velocity,angular)) {
+    // Nothing can be worked out from here. The vehicle keeps the place it had last tick, at rest,
+    // and gets a new body there on the next one.
+    LOGGER.error("[DIV] "+v.definition.packID+":"+v.definition.systemName+" entity="+v.uniqueUUID+" lost its place in the physics engine after "+debugStepInvocationCount
+      +" ticks: position="+pose.position()+" rotation="+q+" velocity="+velocity+" turning="+angular+". It goes on from its last known place, "+v.position+".");
+    v.motion.set(0,0,0);
+    remove();
+    return;
+   }
    Vector3d up=q.transform(new Vector3d(0,1,0));
    // Re-derived from the vehicle's current parts every tick, not cached from construction: a
    // rotor propeller installed, removed, or replaced after this body is already active must
@@ -3372,9 +3450,10 @@ public final class PhysicsBridge {
    // Only a step on wheels can brake: whatever tows this must not count on last tick's.
    brakesNow.zero();
    boolean primaryAwake = skipNonGroundForTwoBody ? false : switch (plan.stepper()) {
-    case GROUND -> stepGround(v,pose,q,inverse,angular,velocity,up);
-    case FLIGHT -> stepFlight(v,pose,q,inverse,velocity,up);
-    case ROTOR -> stepRotor(v,q,up,installedPropellers);
+    case GROUND -> stepGround(v,pose,q,inverse,angular,velocity,up,null);
+    // An aircraft's own forces first, then its landing gear, which gets to see them.
+    case FLIGHT -> { stepGround(v,pose,q,inverse,angular,velocity,up,stepFlight(v,q,inverse,velocity,up)); yield true; }
+    case ROTOR -> { stepGround(v,pose,q,inverse,angular,velocity,up,stepRotor(v,q,inverse,up,installedPropellers)); yield true; }
    };
    // MINECRAFT-545/547 (John's comments 54706/54709, gate updated for 55129, construction site
    // fixed for 55138 - "eager massData construction affects ground/flight/two-body paths even
@@ -3408,6 +3487,15 @@ public final class PhysicsBridge {
   }
   public InheritedRigidBodyVelocity captureReplacementState(EntityVehicleF_Physics v) {
    return PhysicsBridge.captureReplacementState(v, box, handle, center, twoBodyActive, halfExtents.y);
+  }
+  private boolean loggedUnusable;
+  /** Whether a force may go to the physics engine, which never recovers from one that isn't a
+   * number. Says so once for each body. */
+  private boolean usable(Vector3d impulse, String what) {
+   if (impulse.isFinite()) return true;
+   if (!loggedUnusable) LOGGER.error("[DIV] left out a "+what+" that is not a number, at tick "+debugStepInvocationCount+": "+impulse);
+   loggedUnusable=true;
+   return false;
   }
   /** {@link TipSafeForce#limit} for this body's wheels as installed right now. A trailer has none:
    * its hitch holds it level, which that calculation doesn't know about. */
@@ -3477,8 +3565,25 @@ public final class PhysicsBridge {
    for (var part : v.allParts) if (part instanceof PartSeat seat && seat.rider != null) return true;
    return false;
   }
-  private boolean stepGround(EntityVehicleF_Physics v, Pose3d pose, Quaterniond q, Quaterniond inverse, Vector3d angular, Vector3d velocity, Vector3d up) {
-   var wheels=groundContacts(v);
+  /** What an aircraft's own step already pushed this body with this tick, in world axes. */
+  private record AircraftImpulse(Vector3d linear, Vector3d torque) {}
+  /**
+   * Suspension, tires, brakes and (for a ground vehicle) drive. {@code aircraft} is null for a
+   * ground vehicle. For an aircraft or helicopter it holds the impulses {@link #stepFlight} or
+   * {@link #stepRotor} applied this tick, and this method only carries, steers and brakes its
+   * landing gear: no wheel drive, no roll assistance, and nothing at all without gear on the
+   * ground. Every force still has one owner.
+   */
+  private boolean stepGround(EntityVehicleF_Physics v, Pose3d pose, Quaterniond q, Quaterniond inverse, Vector3d angular, Vector3d velocity, Vector3d bodyUp,
+    @org.jetbrains.annotations.Nullable AircraftImpulse aircraft) {
+   // Which way the wheels push and roll. For a ground vehicle those are the body's own directions.
+   Quaterniond wheelFrame=aircraft==null?q:new Quaterniond(q).rotateX(LandingGear.lean(inverse.transform(hill.up())));
+   Vector3d up=aircraft==null?bodyUp:wheelFrame.transform(new Vector3d(0,1,0));
+   var wheels=aircraft!=null?landingGear(v):groundContacts(v);
+   if (aircraft!=null && wheels.isEmpty()) {
+    v.groundDeviceCollective.groundedGroundDevices.removeIf(g -> g.definition==null || !Classification.isFloatDevice(g.definition.ground));
+    return false;
+   }
    // Each wheel's place on the vehicle, also when it sits on another part.
    Vector3d[] wheelPlaces=wheels.stream().map(PartPlace::onVehicle).toArray(Vector3d[]::new);
    // Read fresh every tick (never cached - a datapack reload or per-dimension override must take
@@ -3523,7 +3628,7 @@ public final class PhysicsBridge {
     if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,brakeLimit);
    }
    double rawDrive=0;
-   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
+   if (aircraft==null) for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
     rawDrive=Math.signum(engine.currentGearVar.currentValue)*v.throttleVar.currentValue
       *enginePartDriveForce(engine.definition.packID+":"+engine.definition.systemName, groundDriveForce)
       *gearForceScale(gearRatioMagnitudeAt(engine,(int)engine.currentGearVar.currentValue),
@@ -3760,6 +3865,7 @@ public final class PhysicsBridge {
    // for why this deliberately does not get its own Front/Rear pair) and applies to every wheel
    // in that direction, overriding axleDampingRatios for that direction only. See
    // #directionalDampingRatio below for the actual per-wheel resolution.
+   double[] gearSteerSigns=aircraft!=null?LandingGear.steerSigns(loadShareZ,turnsWithSteerArr):null;
    List<WheelHit> hits=new java.util.ArrayList<>();
    int wheelIndex=0;
    for(var wheel:wheels) {
@@ -3870,9 +3976,10 @@ public final class PhysicsBridge {
     // disabled/ambiguous falls back to uniformSteerRadians unchanged, byte-identical to before
     // this ticket.
     double steer=(wheel.placementDefinition.turnsWithSteer
-        ? (ackermannSteerRadians!=null ? ackermannSteerRadians[wheelIdx] : uniformSteerRadians)
+        ? (gearSteerSigns!=null ? uniformSteerRadians*gearSteerSigns[wheelIdx]
+          : ackermannSteerRadians!=null ? ackermannSteerRadians[wheelIdx] : uniformSteerRadians)
         : 0)+toeRadians[wheelIdx];
-    Vector3d forward=q.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
+    Vector3d forward=wheelFrame.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
     Vector3d right=new Vector3d(up).cross(forward);
     double skidSteerMultiplier=skidSteer ? 1-Math.signum(anchor.x)*(v.rudderInputVar.currentValue/EntityVehicleF_Physics.MAX_RUDDER_ANGLE) : 1;
     // MINECRAFT-508/517: tag-driven pavement/dirt/grass/gravel/ice baseline, layered with
@@ -4117,6 +4224,7 @@ public final class PhysicsBridge {
      +" wheelsBeforeDivWrite="+v.groundDeviceCollective.groundedGroundDevices.stream().map(w->w.localOffset.toString()).toList());
    v.groundDeviceCollective.groundedGroundDevices.clear();
    for (var h : hits) v.groundDeviceCollective.groundedGroundDevices.add(h.wheel());
+   if (aircraft!=null && hits.isEmpty()) return false;
    // Phase 2: shared multi-contact friction solve (ticket MINECRAFT-503) - stage every wheel's
    // own vertical/suspension impulse into a working velocity/angular estimate first (production
    // reads velocity/angular ONCE per tick - this `velocity`/`angular` snapshot - and every
@@ -4140,6 +4248,11 @@ public final class PhysicsBridge {
    Vector3d roadPush=hill.support(up,bodyForward);
    workingVelocity.add(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.gravityAhead(
      DimensionPhysicsData.getGravity(level),DT));
+   if (aircraft!=null) {
+    // The tires have to hold against this tick's thrust and wind too, or a braked aircraft creeps.
+    workingVelocity.add(new Vector3d(aircraft.linear()).div(mass));
+    workingAngular.add(q.transform(inverse.transform(new Vector3d(aircraft.torque())).div(aggregateInertiaBody)));
+   }
    // The hitch holds up what the wheels don't, at its own place: left out, a coupled pair rolls
    // forward on its brakes.
    hitchLoad.support(workingVelocity,workingAngular,
@@ -4291,6 +4404,7 @@ public final class PhysicsBridge {
     Vector3d appliedPointLocal=inverse.transform(point), appliedImpulseLocal=inverse.transform(force.mul(DT));
     if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
       +" appliedPointLocal="+vfull(appliedPointLocal)+" appliedImpulseLocal="+vfull(appliedImpulseLocal));
+    if (!usable(appliedPointLocal,"wheel contact") || !usable(appliedImpulseLocal,"wheel force")) continue;
     owner.handle().applyImpulseAtPoint(appliedPointLocal,appliedImpulseLocal);
     if (RECORD_WHEEL_LOADS) lastWheelLoads.put(wheel,h.normal());
     wheel.contactThisTick=true;
@@ -4338,6 +4452,7 @@ public final class PhysicsBridge {
    // inherited `rider` field (IWrapperEntity, null when empty) actually lives - confirmed
    // against this ticket's own extracted MTS source (successful compilation), not a guess. No
    // vehicle-wide "all riders" collection exists; each seat tracks its own.
+   if (aircraft!=null) return contact;
    if (selfRightSet) {
     boolean hasPositiveSupport = totalNormalLoad > 0;
     boolean occupied = occupied(v);
@@ -4351,10 +4466,7 @@ public final class PhysicsBridge {
     // applyTorqueImpulse->applyAngularImpulse->applyLinearAndAngularImpulse passes its torque
     // argument unchanged through to native Rust (sable_rapier lib.rs), which rotates it by the
     // rigid body's own current rotation before applying it - the argument is expected in LOCAL
-    // frame. stepFlight/stepRotor's existing applyTorqueImpulse calls pass WORLD-frame torque
-    // directly - now a CONFIRMED pre-existing latent bug by this same evidence, not copied here;
-    // flagged, not fixed, since that is unrelated shipped code outside this ticket's immediate
-    // change - worth its own fix, separately.
+    // frame. stepFlight and stepRotor convert the same way.
     if (selfRightTorque.lengthSquared() > 0) handle.applyTorqueImpulse(inverse.transform(new Vector3d(selfRightTorque).mul(DT)));
    } else {
     // Every other vehicle: what its own wheels and center of mass call for, which is nothing
@@ -4638,7 +4750,8 @@ public final class PhysicsBridge {
       loggedTwoBodyTowingWarning=true;
      }
     } else {
-     handle.applyImpulseAtPoint(new Vector3d(), new Vector3d(0,0,TowingForces.impulse(towThrust,v.speedFactor,mass,v.currentMass)));
+     var tow=new Vector3d(0,0,TowingForces.impulse(towThrust,v.speedFactor,mass,v.currentMass));
+     if (usable(tow,"towing push")) handle.applyImpulseAtPoint(new Vector3d(), tow);
     }
    }
    return towThrust;
@@ -4710,7 +4823,7 @@ public final class PhysicsBridge {
    * Never reaches a rotorcraft ({@link #stepRotor} never reads this field) or a ground/boat
    * vehicle either.
    */
-  private boolean stepFlight(EntityVehicleF_Physics v, Pose3d pose, Quaterniond q, Quaterniond inverse, Vector3d velocity, Vector3d up) {
+  private AircraftImpulse stepFlight(EntityVehicleF_Physics v, Quaterniond q, Quaterniond inverse, Vector3d velocity, Vector3d up) {
    var motorized = v.definition.motorized;
    Vector3d forward=q.transform(new Vector3d(0,0,1));
    Vector3d right=new Vector3d(up).cross(forward);
@@ -4737,12 +4850,19 @@ public final class PhysicsBridge {
    double buoyant=motorized.isBlimp
      ? FlightForces.blimpBuoyancy(mass,9.81,motorized.ballastVolume,v.ballastControlVar.currentValue)
      : 0;
-   double throttle=0;
-   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running) throttle=v.throttleVar.currentValue;
-   double thrustForce=FlightForces.thrust(throttle,tuning.driveForce);
+   Vector3d thrustForce=new Vector3d();
+   double thrustYaw=installedThrust(v,localVelocity,thrustForce);
+   if (Double.isNaN(thrustYaw)) {
+    double throttle=0;
+    for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running) throttle=v.throttleVar.currentValue;
+    thrustForce.set(0,0,FlightForces.thrust(throttle,tuning.driveForce));
+    thrustYaw=0;
+   }
    Vector3d dragDirection=speed>1e-6 ? new Vector3d(velocity).normalize() : new Vector3d();
-   Vector3d force=new Vector3d(up).mul(lift).fma(buoyant,WORLD_UP).fma(thrustForce,forward).fma(-drag,dragDirection);
-   handle.applyLinearImpulse(force.mul(DT));
+   Vector3d force=new Vector3d(up).mul(lift).fma(buoyant,WORLD_UP).add(q.transform(thrustForce)).fma(-drag,dragDirection);
+   Vector3d linearImpulse=force.mul(DT);
+   // The native calls take the body's own axes, like every call in stepGround and BuoyantForces.
+   if (usable(linearImpulse,"push")) handle.applyLinearImpulse(inverse.transform(new Vector3d(linearImpulse)));
    double wingArm=motorized.wingSpan>0 ? motorized.wingSpan/2 : 1;
    double tailArm=motorized.tailDistance>0 ? motorized.tailDistance : 1;
    double aileronDeflection=Math.toRadians(v.aileronInputVar.currentValue);
@@ -4758,8 +4878,11 @@ public final class PhysicsBridge {
    double effectiveRudderAuthorityScale=FlightForces.gatedControlAuthorityScale(motorized.isBlimp,tuning.rudderAuthorityScale);
    double rollTorque=FlightForces.controlSurfaceForce(aileronDeflection,motorized.aileronArea,dynamicPressure,tuning.controlSurfaceSlope,effectiveAileronAuthorityScale)*wingArm;
    double pitchTorque=FlightForces.controlSurfaceForce(elevatorDeflection,motorized.elevatorArea,dynamicPressure,tuning.controlSurfaceSlope,effectiveElevatorAuthorityScale)*tailArm;
-   double yawTorque=FlightForces.controlSurfaceForce(rudderDeflection-sideslip,motorized.rudderArea,dynamicPressure,tuning.controlSurfaceSlope,effectiveRudderAuthorityScale)*tailArm;
-   Vector3d torque=new Vector3d(forward).mul(rollTorque).fma(pitchTorque,right).fma(yawTorque,up);
+   // The fin turns the nose into the airflow and the rudder against it.
+   double yawTorque=FlightForces.controlSurfaceForce(sideslip-rudderDeflection,motorized.rudderArea,dynamicPressure,tuning.controlSurfaceSlope,effectiveRudderAuthorityScale)*tailArm;
+   // IV's own signs: elevator up lifts the nose, rudder right turns right. A positive turn about
+   // `right` (the body's x) lowers the nose and a positive one about `up` turns left.
+   Vector3d torque=new Vector3d(forward).mul(rollTorque).fma(-pitchTorque,right).fma(yawTorque+thrustYaw,up);
    // MINECRAFT-542: tuning.fixedWingAngularDampingCoefficient is read live off this tick's tuning
    // object, same as stallAngleDegrees/liftSlope/controlSurfaceSlope/parasiticDragMultiplier/
    // oswaldEfficiency above - see applyLiveSafeFields. ADDED to (never substituted for) the
@@ -4794,9 +4917,54 @@ public final class PhysicsBridge {
    double effectiveYawDampingCoefficient = FlightForces.gatedFixedWingAngularDampingCoefficient(aspectRatio, motorized.isBlimp, rawYawDampingCoefficient);
    Vector3d angularVelocity=handle.getAngularVelocity(new Vector3d());
    torque.add(rotorAngularDampingTorque(angularVelocity,forward,right,up,inertiaBody,effectivePitchDampingCoefficient,effectiveRollDampingCoefficient,effectiveYawDampingCoefficient,DT));
-   handle.applyTorqueImpulse(torque.mul(DT));
+   Vector3d torqueImpulse=torque.mul(DT);
+   if (usable(torqueImpulse,"turn")) handle.applyTorqueImpulse(inverse.transform(new Vector3d(torqueImpulse)));
    applyTowingCompensation(v);
-   return true;
+   return new AircraftImpulse(linearImpulse,torqueImpulse);
+  }
+  /**
+   * What every installed propeller and jet pushes with right now ({@link AircraftThrust}), each
+   * along its own axis. {@code force} receives the sum in the body's own axes, in newtons; the
+   * return value is the yaw it causes when one side pulls harder, the only turning effect IV gives
+   * thrust too. NaN when the single {@code driveForce} push along the nose has to stay instead: the
+   * vehicle's own config entry sets {@code driveForce}, or nothing installed can push air.
+   *
+   * <p>A rotor is {@link #stepRotor}'s and a propeller under water {@link BuoyantForces}'.
+   */
+  private double installedThrust(EntityVehicleF_Physics v, Vector3d localVelocity, Vector3d force) {
+   var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
+   if (configured!=null && configured.driveForce!=null) return Double.NaN;
+   // IV only sets this in the force step DIV replaces; its own parts and readouts use it too.
+   v.airDensity=AircraftThrust.airDensity(v.position.y-v.seaLevel,v.world.getMaxHeight());
+   boolean found=false;
+   double yaw=0;
+   for (var part : v.allParts) {
+    if (part.isSpare || part.definition==null) continue;
+    double push;
+    // Like IV, from the part's whole orientation: localOrientation leaves out the part it sits on.
+    Vector3d axis=new Vector3d(
+      v.orientation.m00*part.orientation.m02+v.orientation.m10*part.orientation.m12+v.orientation.m20*part.orientation.m22,
+      v.orientation.m01*part.orientation.m02+v.orientation.m11*part.orientation.m12+v.orientation.m21*part.orientation.m22,
+      v.orientation.m02*part.orientation.m02+v.orientation.m12*part.orientation.m12+v.orientation.m22*part.orientation.m22);
+    double axialSpeed=localVelocity.dot(axis);
+    if (part instanceof PartPropeller propeller && propeller.definition.propeller!=null && !propeller.definition.propeller.isRotor) {
+     found=true;
+     if (propeller.isInLiquid()) continue;
+     push=AircraftThrust.propeller(propeller.definition.propeller.diameter,((PartPropellerAccessor)propeller).div$currentRPM(),
+       propeller.desiredLinearVelocity,axialSpeed,v.airDensity);
+    } else if (part instanceof PartEngine engine && ((PartEngineAccessor)engine).div$jetPowerFactor().currentValue>0) {
+     found=true;
+     if (!engine.running) continue;
+     var values=(PartEngineAccessor)engine;
+     push=AircraftThrust.jet(engine.rpm,values.div$maxSafeRpm().currentValue,values.div$fuelConsumption().currentValue,
+       values.div$bypassRatio().currentValue,values.div$jetPowerFactor().currentValue,v.reverseThrustVar.isActive,axialSpeed,v.airDensity);
+    } else continue;
+    push=AircraftThrust.newtons(push,v.speedFactor);
+    force.fma(push,axis);
+    var place=PartPlace.onVehicle(part);
+    yaw+=push*((place.z-center.z)*axis.x-(place.x-center.x)*axis.z);
+   }
+   return found?yaw:Double.NaN;
   }
   /**
    * A rotorcraft (installed rotor propeller - {@link Classification#isRotorcraft}): no wing, so
@@ -4845,7 +5013,7 @@ public final class PhysicsBridge {
    * 0.0 (the FALLBACK) is a true no-op, so an unconfigured rotorcraft's force - and the resulting
    * {@code handle.applyLinearImpulse} below - is byte-identical to before this ticket.
    */
-  private boolean stepRotor(EntityVehicleF_Physics v, Quaterniond q, Vector3d up, List<JSONPart.JSONPartPropeller> installedPropellers) {
+  private AircraftImpulse stepRotor(EntityVehicleF_Physics v, Quaterniond q, Quaterniond inverse, Vector3d up, List<JSONPart.JSONPartPropeller> installedPropellers) {
    var motorized = v.definition.motorized;
    Vector3d forward=q.transform(new Vector3d(0,0,1));
    Vector3d right=new Vector3d(up).cross(forward);
@@ -4864,7 +5032,9 @@ public final class PhysicsBridge {
    double vertical=RotorForces.verticalComponent(thrust,tiltMagnitude);
    double forwardComp=RotorForces.horizontalComponent(thrust,tiltPitch);
    double lateralComp=RotorForces.horizontalComponent(thrust,tiltRoll);
-   Vector3d force=new Vector3d(up).mul(vertical).fma(forwardComp,forward).fma(lateralComp,right);
+   // IV's own signs: elevator up lifts the nose and pulls the disk back, aileron right banks and
+   // moves right, which is this body's negative x.
+   Vector3d force=new Vector3d(up).mul(vertical).fma(-forwardComp,forward).fma(-lateralComp,right);
    // MINECRAFT-543: tuning.rotorAirDragCoefficient is read live off this tick's tuning object,
    // same as driveForce/cyclicLimitDegrees/etc. above - see applyLiveSafeFields. ADDED to (never
    // substituted for) the thrust force just assembled above - it only ever opposes this body's
@@ -4883,7 +5053,8 @@ public final class PhysicsBridge {
    Vector3d linearVelocity=handle.getLinearVelocity(new Vector3d());
    double referenceArea=motorized.wingArea>0 ? motorized.wingArea : motorized.crossSectionalArea;
    force.add(RotorForces.translationalDragForce(linearVelocity,mass,AIR_DENSITY,motorized.dragCoefficient,referenceArea,tuning.rotorAirDragCoefficient,DT));
-   handle.applyLinearImpulse(force.mul(DT));
+   Vector3d linearImpulse=force.mul(DT);
+   if (usable(linearImpulse,"push")) handle.applyLinearImpulse(inverse.transform(new Vector3d(linearImpulse)));
    double tailArm=motorized.tailDistance>0 ? motorized.tailDistance : 1;
    double rotorRadiusMeters=RotorForces.rotorRadiusMeters(installedPropellers.stream()
      .filter(Classification::isRotor).mapToDouble(p -> p.diameter).max().orElse(0));
@@ -4891,7 +5062,7 @@ public final class PhysicsBridge {
    double pitchTorque=RotorForces.cyclicTorque(tiltPitch,thrust,rotorRadiusMeters,tuning.cyclicAuthorityScale);
    double rudderDeflection=Math.toRadians(v.rudderInputVar.currentValue);
    double yawTorque=RotorForces.yawTorque(rudderDeflection,thrust,tailArm,tuning.yawAuthorityScale);
-   Vector3d torque=new Vector3d(forward).mul(rollTorque).fma(pitchTorque,right).fma(yawTorque,up);
+   Vector3d torque=new Vector3d(forward).mul(rollTorque).fma(-pitchTorque,right).fma(-yawTorque,up);
    // MINECRAFT-537: tuning.rotorAngularDampingCoefficient is read live off this tick's tuning
    // object, same as cyclicLimitDegrees/cyclicAuthorityScale/yawAuthorityScale above - see
    // applyLiveSafeFields. ADDED to (never substituted for) the pilot's own cyclic/yaw control
@@ -4912,9 +5083,10 @@ public final class PhysicsBridge {
    double rollDampingCoefficient=tuning.rotorAngularDampingCoefficientRoll!=null?tuning.rotorAngularDampingCoefficientRoll:tuning.rotorAngularDampingCoefficient;
    double yawDampingCoefficient=tuning.rotorAngularDampingCoefficientYaw!=null?tuning.rotorAngularDampingCoefficientYaw:tuning.rotorAngularDampingCoefficient;
    torque.add(rotorAngularDampingTorque(angularVelocity,forward,right,up,inertiaBody,pitchDampingCoefficient,rollDampingCoefficient,yawDampingCoefficient,DT));
-   handle.applyTorqueImpulse(torque.mul(DT));
+   Vector3d torqueImpulse=torque.mul(DT);
+   if (usable(torqueImpulse,"turn")) handle.applyTorqueImpulse(inverse.transform(new Vector3d(torqueImpulse)));
    applyTowingCompensation(v);
-   return true;
+   return new AircraftImpulse(linearImpulse,torqueImpulse);
   }
  }
 }

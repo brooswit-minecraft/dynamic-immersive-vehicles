@@ -135,6 +135,8 @@ final class HillForce {
    x += (toX - x) * FOLLOW;
    z += (toZ - z) * FOLLOW;
   }
+  /** Straight away from that ground, in the world: up, on the flat. */
+  Vector3d up() { return new Vector3d(-x, 1, -z).normalize(); }
   /** Whether the wheels have told the slope at all, lately. */
   boolean measures() { return measured && unknown <= REMEMBER; }
   /**
