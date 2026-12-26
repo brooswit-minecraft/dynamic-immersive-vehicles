@@ -28,12 +28,14 @@ import minecrafttransportsimulator.jsondefs.JSONCollisionGroup;
 import minecrafttransportsimulator.jsondefs.JSONVehicle;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3d;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -3132,25 +3134,28 @@ public final class PhysicsBridge {
    }
   }
   /** How far up a chassis box that replaces a shallower one has to start to stand on the ground
-   * the old one stood on. Only the top of a block straight below counts as ground, so a wall beside
-   * a vehicle, or one that a rolled one lies against, never lifts it. See {@link HullChange}. */
+   * the old one stood on. Only a block that the box would sink into from above counts as ground, so a
+   * wall beside a vehicle, or one that a rolled one lies against, never lifts it. See
+   * {@link HullChange} and {@link HullSweep}. */
   private static double liftOutOfGround(ServerLevel level, EntityVehicleF_Physics v, Quaterniond q, double oldUnderside, Vector3d min, Vector3d max) {
-   double look=HullChange.lookUp(oldUnderside,min.y,q.transform(new Vector3d(0,1,0)).y), depth=0;
+   double look=HullChange.lookUp(oldUnderside,min.y,q.transform(new Vector3d(0,1,0)).y);
    if (!(look>0)) return 0;
-   double[] xs=HullChange.samples(min.x,max.x), zs=HullChange.samples(min.z,max.z);
-   for (double x : xs) for (double z : zs) {
-    Vec3 low=vec(q.transform(new Vector3d(x,min.y,z)).add(v.position.x,v.position.y,v.position.z));
-    var hit=level.clip(new ClipContext(low.add(0,look,0),low,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
-    if (hit.getType()!=HitResult.Type.MISS && hit.getDirection()==net.minecraft.core.Direction.UP) depth=Math.max(depth,hit.getLocation().y-low.y);
-   }
+   Vector3d half=HullChange.insideItsSides(min,max), middle=q.transform(new Vector3d(min).add(max).mul(.5)).add(v.position.x,v.position.y,v.position.z);
+   double ground=HullSweep.free(new Vector3d(middle).add(0,look,0),half,q,-1,look,solids(level,middle,half,q,look)), depth=look-ground;
    if (!(depth>0)) return 0;
-   double most=depth+2*HullChange.CLEARANCE, room=most;
-   for (double x : xs) for (double z : zs) {
-    Vec3 high=vec(q.transform(new Vector3d(x,max.y,z)).add(v.position.x,v.position.y,v.position.z));
-    var hit=level.clip(new ClipContext(high,high.add(0,most,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
-    if (hit.getType()!=HitResult.Type.MISS) room=Math.min(room,hit.getLocation().y-high.y);
-   }
+   double most=depth+2*HullChange.CLEARANCE, room=HullSweep.free(middle,half,q,1,most,solids(level,middle,half,q,most));
    return HullChange.lift(depth,room);
+  }
+  /** Every solid piece of the blocks that a chassis box touches on its way straight up. */
+  private static List<HullSweep.Piece> solids(ServerLevel level, Vector3d middle, Vector3d half, Quaterniond q, double up) {
+   var turned=new org.joml.Matrix3d().rotation(q);
+   double x=Math.abs(turned.m00)*half.x+Math.abs(turned.m10)*half.y+Math.abs(turned.m20)*half.z;
+   double y=Math.abs(turned.m01)*half.x+Math.abs(turned.m11)*half.y+Math.abs(turned.m21)*half.z;
+   double z=Math.abs(turned.m02)*half.x+Math.abs(turned.m12)*half.y+Math.abs(turned.m22)*half.z;
+   List<HullSweep.Piece> pieces=new ArrayList<>();
+   for (var shape : level.getBlockCollisions(null,new AABB(middle.x-x,middle.y-y,middle.z-z,middle.x+x,middle.y+y+up,middle.z+z)))
+    for (AABB b : shape.toAabbs()) pieces.add(new HullSweep.Piece(b.minX,b.minY,b.minZ,b.maxX,b.maxY,b.maxZ));
+   return pieces;
   }
   public ServerLevel level() { return level; }
   public Overrides.Tuning tuning() { return tuning; }

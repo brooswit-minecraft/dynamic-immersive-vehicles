@@ -50,13 +50,11 @@ final class HullChange {
   return depth > 0 ? Math.max(0, Math.min(depth + CLEARANCE, room - CLEARANCE)) : 0;
  }
 
- /** Points from one side of the chassis to the other, a block apart at most, just inside its edges. */
- static double[] samples(double from, double to) {
-  double inset = Math.min(.02, (to - from) / 4), start = from + inset, length = to - from - 2 * inset;
-  int steps = Math.max(1, (int) Math.ceil(length));
-  double[] at = new double[steps + 1];
-  for (int i = 0; i <= steps; i++) at[i] = start + length * i / steps;
-  return at;
+ /** Half the size of the chassis, a little inside its four sides, so that a wall it touches is
+  * beside it and not below it. */
+ static Vector3d insideItsSides(Vector3d min, Vector3d max) {
+  Vector3d half = new Vector3d(max).sub(min).mul(.5);
+  return new Vector3d(Math.max(half.x - .02, half.x / 2), half.y, Math.max(half.z - .02, half.z / 2));
  }
 
  private HullChange() {}

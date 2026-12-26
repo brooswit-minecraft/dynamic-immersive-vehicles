@@ -63,10 +63,11 @@ class HullChangeTest {
   assertEquals(0, HullChange.lift(.427, 0));
  }
 
- @Test void groundUnderAnyPartOfTheChassisIsFound() {
-  double[] at = HullChange.samples(-8.19, 3.63);
-  assertTrue(at[0] > -8.19 && at[0] < -8.1 && at[at.length - 1] < 3.63 && at[at.length - 1] > 3.6);
-  for (int i = 1; i < at.length; i++) assertTrue(at[i] - at[i - 1] > 0 && at[i] - at[i - 1] <= 1);
-  assertEquals(2, HullChange.samples(-.1, .1).length);
+ @Test void itsSidesAreTakenALittleInAndItsHeightIsNot() {
+  Vector3d half = HullChange.insideItsSides(new Vector3d(-1.2, -1.5, -8.2), new Vector3d(1.2, 2.4, 3.6));
+  assertEquals(1.18, half.x, 1e-9);
+  assertEquals(1.95, half.y, 1e-9);
+  assertEquals(5.88, half.z, 1e-9);
+  assertEquals(.01, HullChange.insideItsSides(new Vector3d(-.02), new Vector3d(.02)).x, 1e-9, "a thin one stays half as wide");
  }
 }
