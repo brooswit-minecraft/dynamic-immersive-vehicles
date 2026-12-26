@@ -3368,19 +3368,15 @@ public final class PhysicsBridge {
    min.z=ends[0]; max.z=ends[1];
    return end==null ? null : new Vector3d[]{new Vector3d(end[0],end[1],end[2]),new Vector3d(end[3],end[4],end[5])};
   }
-  /** Every box {@link #computeChassisBounds} counts, where it is now. */
+  /** Every box {@link #computeChassisBounds} counts now, where it is at rest: an elevator or a door
+   * on the tail that moves doesn't change the tail's solid shape, which would need a new body. */
   private static List<double[]> hullBoxes(EntityVehicleF_Physics v) {
    var boxes=new java.util.ArrayList<double[]>();
    for (var group : v.definition.collisionGroups) {
-    minecrafttransportsimulator.baseclasses.TransformationMatrix place=null;
-    if (group.animations!=null && !group.animations.isEmpty()) {
-     var switchbox=new minecrafttransportsimulator.baseclasses.AnimationSwitchbox(v,group.animations,group.applyAfter);
-     if (!switchbox.runSwitchbox(0f,false)) continue;
-     place=switchbox.netMatrix;
-    }
+    if (group.animations!=null && !group.animations.isEmpty()
+      && !new minecrafttransportsimulator.baseclasses.AnimationSwitchbox(v,group.animations,group.applyAfter).runSwitchbox(0f,false)) continue;
     for (var c : group.collisions) {
-     var at=place==null ? c.pos : c.pos.copy().transform(place);
-     boxes.add(new double[]{at.x-c.width/2,at.y-c.height/2,at.z-c.width/2,at.x+c.width/2,at.y+c.height/2,at.z+c.width/2});
+     boxes.add(new double[]{c.pos.x-c.width/2,c.pos.y-c.height/2,c.pos.z-c.width/2,c.pos.x+c.width/2,c.pos.y+c.height/2,c.pos.z+c.width/2});
     }
    }
    return boxes;
