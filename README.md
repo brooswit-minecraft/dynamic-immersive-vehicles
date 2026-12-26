@@ -602,12 +602,17 @@ whose wheels are all on one axle, and a plane's or helicopter's thrust.
 
 On a slope a heavy vehicle gets more than the defaults, because 8000 N holds
 only about 3 tonnes on a 1-in-4 ramp: its own weight's pull (and that of a
-trailer it tows) is added while it drives uphill, up to 35% of the weight, and
+trailer it tows) is added while it drives uphill, up to 35% of the weight on a
+slope of 1 in 4 and up to 56% on one of 1 in 2, and
 its brakes stay half again ahead of the slope. The slope is measured between the
 points where the wheels touch the ground, so a truck that lifts its nose under
 power on a flat road still gets exactly the defaults
 ([`HillForce`](src/main/java/io/github/brooswitminecraft/div/HillForce.java)).
-Nothing changes on the flat, or for a vehicle under about 2 tonnes. A force you
+At part throttle the pedal first takes up what the slope pulls, all of it from half
+throttle on, and shares out the rest evenly, so a vehicle climbs without its foot on
+the floor. Full throttle gives no more for it.
+Nothing changes on the flat, or at full throttle for a vehicle under about 2 tonnes on
+a slope of up to 1 in 4. A force you
 set yourself is still used exactly as written.
 
 `marineSteerDegrees` (optional, 0-60 degrees) is an independent steering
@@ -1267,8 +1272,24 @@ stops at the first slab of a ramp.
 DIV works the slant out for every wheeled ground vehicle from its own shape: how
 far the box reaches past the last axle at each end, how high it sits and how big
 the wheels are. An end that already clears a half-block step, and past the tire
-a slope of one slab per block, stays square. So does a vehicle on tracks or
-skids. A rise never uses more than 60% of the collider's height.
+a slope of one slab per block, stays square. It has to clear them with 0.15
+blocks to spare, because the springs give that much when a wheel runs into the
+slope and the car hasn't tipped up yet. A vehicle on tracks or skids keeps
+square ends as well. A rise never uses more than 85% of the collider's height.
+It also never ends within 0.15 blocks of the top of a full block: the edge of a
+step one block high meets the upright front of the box, or passes under it and
+meets the tires, instead of the last part of the slant. A car with big tires and
+a high nose can still get its front onto such a step, as it can in Immersive
+Vehicles alone. A higher upright wall stops it level.
+
+A low, long car also gets its whole underside raised. Between axles that far
+apart, the edge at the top of a ramp would lift it off its wheels and it would
+lie there on its belly. The raise is what that edge needs on the same slope of
+one slab per block, with 0.05 blocks to spare, and never more than 35% of
+the collider's height. A vehicle whose underside clears the edge already keeps
+it where it was, and so does a trailer with its axles close together. The
+slanted ends still start from the collider's own underside, so that raising a
+small car's middle doesn't cost its nose the height it needs.
 
 A trailer's axles usually sit close together behind its middle. Its nose is what
 it rests on when it is let go, so the nose stays square; its tail, which would
@@ -1285,7 +1306,8 @@ one vehicle. A length on its own, with no rise, keeps both ends square.
   underside lifts at the bumper (0 or more; leave one out or set it to 0 to keep
   that end square). At least one rise must be above 0, and a rise without a
   length is rejected at load.
-- `chassisEndTaperUndersideRaise` (optional, default 0): lifts the bottom of
+- `chassisEndTaperUndersideRaise` (optional; 0 once you set any of these
+  yourself): lifts the bottom of
   the tapered collider by this much along its whole length, ends included, for
   a low car that would otherwise rest on the middle of its underside at the top
   of a ramp. To keep the centre of mass and every joint where they were, the
@@ -1293,7 +1315,7 @@ one vehicle. A length on its own, with no rise, keeps both ends square.
   chassis that is the lower half, so a gap of the same size opens between the
   lower and upper halves along the sides. The upper half, wheels, suspension and
   visuals do not change. It needs a taper (it is rejected without one) and may
-  be at most a quarter of the collider's height (0.1875 for the Mercedes 230's
+  be at most 35% of the collider's height (0.2625 for the Mercedes 230's
   lower half).
 
 How it is built: Sable 2.0.5, DIV's physics backend, only creates plain boxes
@@ -1305,8 +1327,8 @@ own box, **tilted** by `atan(rise / length)` and fixed-jointed to it with
 contacts between the pieces switched off. The tilted box's bottom face is an
 inclined plane to the contact solver, so an edge pushing on it gets a normal
 tipped back by the taper angle, which turns forward drive into lift. The
-middle of the underside stays where it was unless
-`chassisEndTaperUndersideRaise` is set (ground clearance between the wheels is
+middle of the underside stays where it was unless it is raised, by DIV or by
+`chassisEndTaperUndersideRaise` (ground clearance between the wheels is
 otherwise unchanged), the footprint and visuals do not change, the total mass
 and the centre of mass are preserved exactly, and wheels, suspension and grip
 are untouched. Rotational inertia changes slightly (the trimmed corners); the
