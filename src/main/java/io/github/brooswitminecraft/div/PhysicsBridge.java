@@ -2954,7 +2954,7 @@ public final class PhysicsBridge {
    this.level=level; this.tuning=tuning;
    this.selfRight=Overrides.selfRightingConfig(tuning);
    this.flight=Classification.isFlightVehicle(v.definition);
-   mass=tuning.massKg != null ? tuning.massKg : Math.max(50,v.getMass());
+   mass=tuning.massKg != null ? tuning.massKg : OwnMass.of(v.getMass(), v.towingConnections.stream().mapToDouble(connection -> connection.towedVehicle.getMass()).toArray());
    // Ticket 53373: independent source review found this exact unconditional union is why
    // merc230's own chassis bound came out far too large/low - its pack authors a deep
    // "missing-wheel fallback" collision group (bottom -.47) only meant to be active when a wheel
