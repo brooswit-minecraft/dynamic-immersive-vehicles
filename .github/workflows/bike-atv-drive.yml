@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # NEW_REF: the complete build; HOLD_REF: the complete build before #84's last change
-  NEW_REF: 756c245a865a69efbe1fd67a9fc4adb8440c1434
+  NEW_REF: 8f1131b4336eb09b4c75eeeb8ec18c0ac4097601
   HOLD_REF: bf445c4be9f37929a780f62693f83dadbd43ada2
 jobs:
   build:
@@ -86,7 +86,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill new-2@hill'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill new-2@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
