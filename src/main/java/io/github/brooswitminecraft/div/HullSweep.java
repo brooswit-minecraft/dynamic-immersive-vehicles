@@ -30,11 +30,13 @@ final class HullSweep {
   *         {@code most} when nothing is in its way. A piece it touches with its side is not.
   */
  static double free(Vector3dc center, Vector3dc half, Quaterniondc turn, int up, double most, List<Piece> pieces) {
+  Directions directions = new Directions(half, turn);
   double free = most;
   for (Piece piece : pieces) {
-   double until = until(center, half, turn, up, piece);
+   double until = until(center, directions, up, piece);
    // Whether another one covers it means a look at all of them, so only the nearest are asked.
    if (until < free && !hidden(piece, up, pieces)) free = until;
+   if (free <= 0) return 0; // no piece can be nearer
   }
   return Math.max(0, free);
  }
@@ -52,22 +54,39 @@ final class HullSweep {
   return false;
  }
 
- private static double until(Vector3dc center, Vector3dc half, Quaterniondc turn, int up, Piece piece) {
-  Vector3d[] own = {turn.transform(new Vector3d(1, 0, 0)), turn.transform(new Vector3d(0, 1, 0)), turn.transform(new Vector3d(0, 0, 1))};
-  Vector3d[] world = {new Vector3d(1, 0, 0), new Vector3d(0, 1, 0), new Vector3d(0, 0, 1)};
-  Vector3d size = new Vector3d(piece.maxX - piece.minX, piece.maxY - piece.minY, piece.maxZ - piece.minZ).mul(.5);
-  Vector3d there = new Vector3d(piece.minX, piece.minY, piece.minZ).add(size).sub(center);
+ /** The up to fifteen directions, and how far the turned box reaches along each. They are the same for
+  * every piece, and a large plane on uneven ground can have tens of thousands of those. */
+ private static final class Directions {
+  final double[] x = new double[15], y = new double[15], z = new double[15], reach = new double[15];
+  final int count;
+
+  Directions(Vector3dc half, Quaterniondc turn) {
+   Vector3d[] own = {turn.transform(new Vector3d(1, 0, 0)), turn.transform(new Vector3d(0, 1, 0)), turn.transform(new Vector3d(0, 0, 1))};
+   Vector3d[] world = {new Vector3d(1, 0, 0), new Vector3d(0, 1, 0), new Vector3d(0, 0, 1)};
+   int n = 0;
+   for (int i = 0; i < 15; i++) {
+    Vector3d along = i < 3 ? new Vector3d(world[i]) : i < 6 ? new Vector3d(own[i - 3]) : new Vector3d(world[(i - 6) / 3]).cross(own[(i - 6) % 3]);
+    if (along.lengthSquared() < 1e-9) continue; // the same direction as one of the first six
+    along.normalize();
+    x[n] = along.x;
+    y[n] = along.y;
+    z[n] = along.z;
+    reach[n++] = half.x() * Math.abs(along.dot(own[0])) + half.y() * Math.abs(along.dot(own[1])) + half.z() * Math.abs(along.dot(own[2]));
+   }
+   count = n;
+  }
+ }
+
+ private static double until(Vector3dc center, Directions along, int up, Piece piece) {
+  double sizeX = (piece.maxX - piece.minX) / 2, sizeY = (piece.maxY - piece.minY) / 2, sizeZ = (piece.maxZ - piece.minZ) / 2;
+  double thereX = piece.minX + sizeX - center.x(), thereY = piece.minY + sizeY - center.y(), thereZ = piece.minZ + sizeZ - center.z();
   double from = Double.NEGATIVE_INFINITY, to = Double.POSITIVE_INFINITY, shallowest = Double.POSITIVE_INFINITY, towards = 0;
-  for (int i = 0; i < 15; i++) {
-   Vector3d along = i < 3 ? new Vector3d(world[i]) : i < 6 ? new Vector3d(own[i - 3]) : new Vector3d(world[(i - 6) / 3]).cross(own[(i - 6) % 3]);
-   if (along.lengthSquared() < 1e-9) continue; // the same direction as one of the first six
-   along.normalize();
-   double reach = size.x * Math.abs(along.x) + size.y * Math.abs(along.y) + size.z * Math.abs(along.z)
-     + half.x() * Math.abs(along.dot(own[0])) + half.y() * Math.abs(along.dot(own[1])) + half.z() * Math.abs(along.dot(own[2]));
-   double away = there.dot(along), pace = up * along.y;
+  for (int i = 0; i < along.count; i++) {
+   double reach = sizeX * Math.abs(along.x[i]) + sizeY * Math.abs(along.y[i]) + sizeZ * Math.abs(along.z[i]) + along.reach[i];
+   double away = thereX * along.x[i] + thereY * along.y[i] + thereZ * along.z[i], pace = up * along.y[i];
    if (reach - Math.abs(away) < shallowest) {
     shallowest = reach - Math.abs(away);
-    towards = Math.signum(away) * along.y * up;
+    towards = Math.signum(away) * along.y[i] * up;
    }
    if (Math.abs(pace) < 1e-9) {
     if (Math.abs(away) >= reach) return Double.POSITIVE_INFINITY; // passes by
@@ -75,9 +94,10 @@ final class HullSweep {
     double one = (away - reach) / pace, other = (away + reach) / pace;
     from = Math.max(from, Math.min(one, other));
     to = Math.min(to, Math.max(one, other));
+    if (from >= to) return Double.POSITIVE_INFINITY; // apart along one direction or another all the way
    }
   }
-  if (from >= to || to <= 0) return Double.POSITIVE_INFINITY;
+  if (to <= 0) return Double.POSITIVE_INFINITY;
   if (from >= 0) return from;
   // Already in it: in its way only when it is more in front of the box than beside or behind it.
   return towards > Math.sqrt(.5) ? 0 : Double.POSITIVE_INFINITY;
