@@ -85,6 +85,16 @@ def key(kind, name):
 
 def finished():
     """The whole script is driven: only now may the client leave."""
+    def places():
+        lines = [line.split("DIVP ", 1)[1] for line in (STATE["logs"] / "server.log").read_text(encoding="utf-8").splitlines() if "DIVP " in line]
+        return {line.split()[1]: line for line in lines}
+    until, still, old = time.monotonic() + 60, 0, places()
+    while old and still < 5 and time.monotonic() < until:  # both sides are read once everything stands
+        time.sleep(1)
+        now = places()
+        far = max(max(abs(float(a) - float(b)) for a, b in zip(now[name].split()[2:], old[name].split()[2:])) for name in now if name in old)
+        still, old = still + 1 if far < .05 else 0, now
+    STATE["stood"] = (still >= 5, old)
     (STATE["game"] / "qa-done").write_text("done", encoding="utf-8")
     client.DROVE.append(1)
 
@@ -476,7 +486,8 @@ def drive(name, base, work, vehicle, neoforge, project):
     print("CLIENT " + name + " " + json.dumps(result["client"]), flush=True)
     said = (logs / "server.log").read_text(encoding="utf-8").splitlines()
     print(f"REBUILT {name} " + str(sum("DIVT B " in line for line in said)))
-    rest = {line.split("DIVP ", 1)[1].split()[1]: line.split("DIVP ", 1)[1] for line in said if "DIVP " in line}
+    stood, rest = STATE.get("stood", (False, {}))
+    print(f"REST {name} everything stands: {stood}")
     for line in rest.values():
         print(f"REST {name} server {line}")
     for line in seen.get("clientRest", []):
