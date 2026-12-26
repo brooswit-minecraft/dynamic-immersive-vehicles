@@ -19,7 +19,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: 90472a9487f16c06ec90815a4e42e1e52f2041f7}
+          - {name: old, ref: 07efe43a933537d2c6f3f185d2c18238b989cd80}
+          - {name: child, ref: 7fde89fbe4a5866d4c336549c16679244af674ec}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -42,11 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.85 .85 .15 .8', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
-          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.85 .85 .1 .7', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
-          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.85 .85 .05 .6', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
-          - {pack: belroftmotors, vehicle: brotchen, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.85 .85 .1 .9', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
-          - {pack: belroftmotors, vehicle: akara, item: auto, mods: 'belroft', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepcut,new-2@steepcut,new-3@steepcut,new-4@steepcut', expect: '', judge: '', cuts: '996:5:0,996:5:0', hull: '.85 .85 .1 .7', vary: 'BACK=0,BACK=.1,BACK=.25,EVEN=1', wheel: 'wheelsmall', again: 2}
+          - {pack: mtsofficialpack, vehicle: trimotor, item: auto, mods: 'none', base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 3}
+          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 3}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

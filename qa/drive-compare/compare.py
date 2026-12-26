@@ -133,6 +133,50 @@ def key(kind, name):
     subprocess.run(["xdotool", kind, name], check=True, timeout=20)
 
 
+def leave_and_return():
+    """The player leaves the server, which goes on without anybody, and comes back 25 seconds later."""
+    log, root = STATE["logs"] / "server.log", STATE["csv"].parent
+    def times(words):
+        return log.read_text(encoding="utf-8", errors="replace").count(words)
+    (root / "qa-rejoin").write_text("watch", encoding="utf-8")
+    time.sleep(3)
+    left, joined = times(" left the game"), times(" joined the game")
+    (STATE["game"] / "qa-leave").write_text("leave", encoding="utf-8")
+    for words, count in ((" left the game", left), (" joined the game", joined)):
+        until = time.monotonic() + 120
+        while times(words) <= count:
+            require(time.monotonic() < until, f"nobody{words}")
+            time.sleep(.5)
+        print(f"      a player{words}", flush=True)
+    time.sleep(10)
+
+
+def rejoined(name, label, said):
+    """What the bodies and the vehicles do while nobody is there, after somebody came back, and after a restart."""
+    rows = [line.split("REJOINTICK ", 1)[1].split() for line in said if "REJOINTICK " in line]
+    bodies = [(int(m[1]), m[2]) for m in (re.search(r"DIVT L (\d+) .*?(build|remove) ", line) for line in said) if m]
+    parts, last = [], None
+    for row in rows:
+        if row[1] != last:
+            parts.append([])
+            last = row[1]
+        parts[-1].append(row)
+    for part in parts:
+        first, end = int(part[0][0]), int(part[-1][0])
+        here = [what for at, what in bodies if first <= at <= end]
+        print(f"REJOIN {name} {label} players={part[0][1]} ticks {first}..{end} bodies built {here.count('build')} removed {here.count('remove')}")
+        for one in sorted({row[2] for row in part if len(row) > 4}):
+            mine = [row for row in part if row[2] == one]
+            print(f"REJOIN {name} {label} players={part[0][1]} {one} seen {mine[0][0]}..{mine[-1][0]} from {' '.join(mine[0][3:])} to {' '.join(mine[-1][3:])} "
+                  f"height {min(float(r[4]) for r in mine)}..{max(float(r[4]) for r in mine)}")
+
+
+def nobody(server):
+    server.run("forceload add 150 970 192 1045", r"chunks? in minecraft:overworld|Marked", 300)
+    time.sleep(20)
+    server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
+
+
 def finished():
     """The whole script is driven: only now may the client leave."""
     where = ("x", "y", "z", "noseUp", "rollDeg", "yaw", "tx", "ty", "tz", "tnose", "troll", "tyaw")
@@ -180,6 +224,8 @@ def drive_step(server, words):
             time.sleep(.2)
         time.sleep(.5)
         STATE["marks"] = [(line.split()[0], int(line.split()[1])) for line in (root / "air-phases.txt").read_text(encoding="utf-8").splitlines()]
+        if STATE["scene"] == "dense":
+            leave_and_return()
         finished()
         return None
     if STATE.get("reload"):
@@ -622,7 +668,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     os.environ.pop("DIVT_FIXTURE", None)
     if scene == "steepcut":
         os.environ["DIVT_FIXTURE"] = "1"
-    if scene == "dense" and build.startswith("base"):  # the same scene and the same build, only nothing looks for the ground below the hull
+    if scene == "dense" and build.startswith("base") and os.environ.get("NOLIFT"):  # the same scene and the same build, only nothing looks for the ground below the hull
         os.environ["DIVT_NOLIFT"] = "1"
     if os.environ.get("VARY"):  # one shape of the nose per run: "BACK=0,BACK=.1,EVEN=1"
         shape, _, value = os.environ["VARY"].split(",")[STATE.setdefault("turn", 0)].partition("=")
@@ -666,10 +712,11 @@ def drive(name, base, work, vehicle, neoforge, project):
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
-    for made in ("air-go", "air-phases.txt", "qa-watch", "qa-wheels", "qa-gone", "qa-truckgone", "qa-uncouple", "qa-recouple", "qa-rehook", "qa-refit", "qa-newbody", "qa-handback"):
+    for made in ("air-go", "air-phases.txt", "qa-watch", "qa-wheels", "qa-gone", "qa-truckgone", "qa-uncouple", "qa-recouple", "qa-rehook", "qa-refit", "qa-newbody", "qa-handback", "qa-rejoin"):
         (root / made).unlink(missing_ok=True)
     STATE["game"] = game
     (game / "qa-done").unlink(missing_ok=True)
+    os.environ.pop("TRY_AGAIN", None)
     client.DROVE.clear()
     slow = None
     try:
@@ -751,6 +798,17 @@ def drive(name, base, work, vehicle, neoforge, project):
     for row in data[max(0, first - 60):end:2]:
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))
     require(result["vehicles"] == [1], f"{name}: vehicles in the world: {result['vehicles']}")
+    if STATE["air"] and scene == "dense":
+        rejoined(name, "stay", said)
+        os.environ["TRY_AGAIN"] = "1"
+        try:
+            world.boot(root, "again", logs, nobody)
+        finally:
+            os.environ.pop("TRY_AGAIN", None)
+            if (logs / "again.log").is_file():
+                rejoined(name, "restart", (logs / "again.log").read_text(encoding="utf-8", errors="replace").splitlines())
+            else:
+                print("REJOIN logs", sorted(p.name for p in logs.iterdir()))
     shutil.rmtree(game)
     if slow:
         raise slow

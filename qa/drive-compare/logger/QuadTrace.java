@@ -405,12 +405,20 @@ public final class QuadTrace {
         lastYaw = yaw;
     }
 
+    /** After its chunk was unloaded and loaded again the second one is another object: it stands 40 blocks ahead. */
+    private boolean isSecond(EntityVehicleF_Physics found) {
+        return found == second || "dense".equals(System.getenv("TRY_AIR_PLAN")) && found.position.z > 1005;
+    }
+
+    private static final boolean AGAIN = "1".equals(System.getenv("TRY_AGAIN")); // a second start of the server, with nobody on it
+
     private void before(ServerTickEvent.Pre event) {
+        if (AGAIN) return;
         before = began;
         began = System.nanoTime();
         if (air) {
             for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(event.getServer().overworld()).getEntitiesOfType(EntityVehicleF_Physics.class)) {
-                if (found == second) continue;
+                if (isSecond(found)) continue;
                 pilot(found);
             }
         }
@@ -421,6 +429,14 @@ public final class QuadTrace {
         double work = (System.nanoTime() - began) / 1e6;
         double gap = before == 0 ? 0 : (began - before) / 1e6;
         tick++;
+        if ((AGAIN || tick % 5 == 0) && new java.io.File("qa-rejoin").exists()) {
+            for (EntityVehicleF_Physics one : WrapperWorld.getWrapperFor(server.overworld()).getEntitiesOfType(EntityVehicleF_Physics.class)) {
+                say(String.format(Locale.ROOT, "REJOINTICK %d %d %s %.4f %.4f %.4f %.3f %.3f %d", server.getTickCount(), server.overworld().players().size(), one.definition.systemName + (one.position.z > 1005 ? "-2" : "-1"),
+                        one.position.x, one.position.y, one.position.z, Math.toDegrees(Math.asin(within(one.orientation.m12, -1, 1))), Math.toDegrees(Math.atan2(one.orientation.m10, one.orientation.m11)), one.allParts.size()));
+            }
+            if (tick % 100 == 0) say("REJOINTICK " + server.getTickCount() + " " + server.overworld().players().size() + " alive");
+        }
+        if (AGAIN) return;
         String phase = refitAt > 0 && tick - refitAt < 130 ? "tow+" + (tick - refitAt) : state.startsWith("on-") && since < 12 || state.startsWith("off-") && (since < 12 || since >= 148) ? state + "+" + since : "";
         if (!phase.isEmpty()) say(String.format(Locale.ROOT, "WORK %s server=%d %.3f ms", phase, server.getTickCount(), work));
         int count = 0;
@@ -431,7 +447,7 @@ public final class QuadTrace {
                 trailer = found;
                 continue;
             }
-            if (found == second) continue;
+            if (isSecond(found)) continue;
             count++;
             car = found;
         }

@@ -44,13 +44,33 @@ final class DriveProbe {
     private int readAsStanding;
     private int readAsDouble;
     private final Map<String, Object> seen = new LinkedHashMap<>();
+    private net.minecraft.client.multiplayer.ServerData home;
+    private int gone;
+
+    { // leaves the server when the script asks for it, and comes back 25 seconds later
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, (net.neoforged.neoforge.client.event.ClientTickEvent.Post event) -> {
+            Minecraft game = Minecraft.getInstance();
+            if (gone == 0 && game.level != null && game.getCurrentServer() != null && new java.io.File(game.gameDirectory, "qa-leave").exists()) {
+                home = game.getCurrentServer();
+                gone = 1;
+                System.out.println("REJOIN client leaves " + home.ip);
+                game.level.disconnect();
+                game.disconnect();
+                game.setScreen(new net.minecraft.client.gui.screens.TitleScreen());
+            } else if (gone > 0 && gone < 500 && ++gone == 500) {
+                System.out.println("REJOIN client comes back");
+                net.minecraft.client.gui.screens.ConnectScreen.startConnecting(new net.minecraft.client.gui.screens.TitleScreen(), game,
+                        net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(home.ip), home, false, null);
+            }
+        });
+    }
 
     /** Returns true once there is nothing left to do. */
     boolean tick(Minecraft game) {
         LocalPlayer player = game.player;
         ClientLevel level = game.level;
         age++;
-        int longest = stage <= 4 ? 900 : "refit".equals(System.getenv("TRY_AIR_PLAN")) ? 6000 : 3000;
+        int longest = stage <= 4 ? 900 : "refit".equals(System.getenv("TRY_AIR_PLAN")) ? 6000 : "dense".equals(System.getenv("TRY_AIR_PLAN")) ? 12000 : 3000;
         if (age == longest) {
             Screenshot.grab(game.gameDirectory, "sickos-drive.png", game.getMainRenderTarget(), message -> { });
         }
