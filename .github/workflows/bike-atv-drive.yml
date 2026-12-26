@@ -10,8 +10,8 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # NEW_REF: 5f95be024db6c90754f413cf2d50c667e53123a8 complete build; HOLD_REF: the same without the change that lets wheels with grip take over a climb's pull
-  NEW_REF: fb7f07af67f59b27546cbe3ac9b80bc216138919
+  # NEW_REF: complete build with the newest trailer, hitch and climbing changes; HOLD_REF: not driven here
+  NEW_REF: 10509369afe73ad4328d1699c93e9029ed188fb2
   HOLD_REF: e759ecfd11dc9b654b358b2f0dd556da584ef11c
 jobs:
   build:
@@ -52,9 +52,17 @@ jobs:
              var b=computeChassisBounds(v); var c=new Vector3d(b[0]).add(b[1]).mul(.5); var h=new Vector3d(b[1]).sub(b[0]).mul(.5);
              System.out.println("DIVT B "+System.currentTimeMillis()%1000000+" "+v.definition.systemName+" bounds="+chassisBoundsChanged(v)+" two="+(twoBodyActive!=useTwoBody(EXPERIMENTAL_TWO_BODY_CHASSIS,plan))
                +" eligible="+endTaperEligibilityChanged(plan)+" center="+vfull(center)+"/"+vfull(c)+" half="+vfull(halfExtents)+"/"+vfull(h)
-               +" was="+endTaperConfigAtBuild+" now="+derivedEndTaper(v,center,halfExtents,twoBodyActive)+" wheels="+taperWheels(v).size());
+               +" was="+endTaperConfigAtBuild+" now="+derivedEndTaper(v,center,halfExtents,twoBodyActive)+" wheels="+taperSource(v).wheels().size()+" hook="+taperSource(v).hookZ()+"/"+endTaperSource.hookZ());
             }
           '''+a)
+          # Once a trailer was let go: every tick, each body with its mass, inertia, pose, velocity, shape and joint.
+          a='   Vector3d velocity=handle.getLinearVelocity(new Vector3d()), angular=handle.getAngularVelocity(new Vector3d());\n   if (!FinitePose'
+          assert s.count(a)==1
+          s=s.replace(a,a.replace('   if (!FinitePose','')+'''   if (new java.io.File("qa-uncouple").exists())
+              System.out.println("DIVT K "+level.getServer().getTickCount()+" "+v.definition.systemName+" body="+System.identityHashCode(this)+" mass="+(float)mass+" inertia="+vfull(inertiaBody)
+               +" at="+vfull(new Vector3d(v.position.x,v.position.y,v.position.z))+" q="+qfull(q)+" v="+vfull(velocity)+" w="+vfull(angular)
+               +" ends="+endTaperConfigAtBuild+" hook="+endTaperSource.hookZ()+" towed="+(v.towedByConnection!=null)+" parting="+hitches.isParting(v)+" "+hitches.divt(v));
+          '''+'   if (!FinitePose')
           # What the wheels are asked for and what they really give, every fifth tick.
           a='   if (!wheels.isEmpty()) brakesNow.set('
           assert s.count(a)==1
@@ -92,7 +100,7 @@ jobs:
             var own=joints.get(trailer); if (own==null) return "no joint";
             var l=new org.joml.Vector3d(); var t=new org.joml.Vector3d(); own.getJointImpulses(l,t);
             var f=filters.getOrDefault(trailer,List.of()); int good=0; for (var x : f) if (x.isValid()) good++;
-            return "valid="+own.isValid()+" impulse="+l+" turn="+t+" filters="+good+"/"+f.size();
+            return "joint="+System.identityHashCode(own)+" valid="+own.isValid()+" impulse="+l+" turn="+t+" filters="+good+"/"+f.size();
            }
           '''+a)
           open(p,'w').write(s)
@@ -116,10 +124,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill,new-2@hill'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@crest'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@rampsteer'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -167,7 +175,7 @@ jobs:
           for f in $(find build/drive -name '*.log'); do echo "BODIES $f $(grep -c 'DIVT B' "$f")"; grep -hoE 'DIVT B .*' "$f" | head -25; done
       - name: Show the movement stream
         if: always()
-        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT F .*' $r/server.log | head -4000; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
+        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT F .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"

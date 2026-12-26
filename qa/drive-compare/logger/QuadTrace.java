@@ -44,6 +44,8 @@ public final class QuadTrace {
     private final boolean air = "1".equals(System.getenv("TRY_AIR"));
     private int flying = -1;
     private boolean apart;
+    private boolean again;
+    private boolean other;
 
     private static void phase(String name, int tick) {
         try (var file = new java.io.FileWriter("air-phases.txt", true)) {
@@ -108,7 +110,7 @@ public final class QuadTrace {
         EntityVehicleF_Physics car = null;
         EntityVehicleF_Physics trailer = null;
         for (EntityVehicleF_Physics found : WrapperWorld.getWrapperFor(server.overworld()).getEntitiesOfType(EntityVehicleF_Physics.class)) {
-            if (found.definition.motorized.isTrailer) {
+            if (found.definition.motorized.isTrailer || (found.definition.packID + ":" + found.definition.systemName).equals(System.getenv("TRY_TRAILER"))) {
                 trailer = found;
                 continue;
             }
@@ -139,7 +141,29 @@ public final class QuadTrace {
                 if (held > 0) {
                     car.disconnectTrailer(0);
                 }
+                if (trailer != null) { // as somebody would before letting it go on a slope
+                    say("parking brake of the one let go was " + trailer.parkingBrakeVar.isActive);
+                    trailer.parkingBrakeVar.setTo(1, false);
+                }
                 say("uncoupled at tick " + tick + ": " + held + " before, " + car.towingConnections.size() + " after");
+            }
+            if (!again && trailer != null && new java.io.File("qa-recouple").exists()) {
+                again = true;
+                couple(car, trailer);
+                boolean own = !car.towingConnections.isEmpty();
+                if (!own) {
+                    car.connectTrailer(connection(car, trailer, null), false);
+                }
+                trailer.parkingBrakeVar.setTo(0, false);
+                say("recoupled at tick " + tick + (own ? " the way a player does: " : " directly, as Immersive Vehicles refused: ") + held(car));
+            }
+            if (!other && trailer != null && new java.io.File("qa-rehook").exists() && !car.towingConnections.isEmpty()) {
+                other = true;
+                String was = held(car);
+                car.disconnectTrailer(0);
+                car.connectTrailer(connection(car, trailer, "tow_wheel"), false);
+                trailer.parkingBrakeVar.setTo(0, false);
+                say("hook changed at tick " + tick + ": " + was + " -> " + held(car));
             }
             if (age == 120 && trailer != null) {
                 describe(trailer);
@@ -180,10 +204,41 @@ public final class QuadTrace {
             for (var hitch : car.definition.connectionGroups.get(group).connections) {
                 for (var other : trailer.connectionGroups) {
                     for (var hookup : other.connections) {
-                        if (hitch.type.equals(hookup.type) && hitch.type.startsWith("trailer")) {
+                        if (hitch.type.equals(hookup.type) && (hitch.type.startsWith("trailer") || hitch.type.equals("tow_bumper"))) {
                             return new Object[] {group, hitch.pos, hookup.pos};
                         }
                     }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String held(EntityVehicleF_Physics car) {
+        if (car.towingConnections.isEmpty()) {
+            return "nothing";
+        }
+        var one = car.towingConnections.get(0);
+        return one.hitchConnection.type + " at " + one.hitchConnection.pos + " holds " + one.hookupConnection.type + " at " + one.hookupConnection.pos;
+    }
+
+    /** The truck's own hitch with the hook of that type on the other one, or the hook it already takes when there is none. */
+    private static minecrafttransportsimulator.baseclasses.TowingConnection connection(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer, String wanted) {
+        Object[] pair = match(car, trailer.definition);
+        int[] hitch = place(car, (Point3D) pair[1], null);
+        int[] hook = wanted == null ? null : place(trailer, null, wanted);
+        if (hook == null) {
+            hook = place(trailer, (Point3D) pair[2], null);
+        }
+        return new minecrafttransportsimulator.baseclasses.TowingConnection(car, hitch[0], hitch[1], trailer, hook[0], hook[1]);
+    }
+
+    private static int[] place(EntityVehicleF_Physics vehicle, Point3D at, String type) {
+        for (int group = 0; group < vehicle.definition.connectionGroups.size(); group++) {
+            var own = vehicle.definition.connectionGroups.get(group).connections;
+            for (int i = 0; i < own.size(); i++) {
+                if (at != null ? own.get(i).pos == at : own.get(i).type.equals(type)) {
+                    return new int[] {group, i};
                 }
             }
         }

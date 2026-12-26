@@ -26,7 +26,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-bare": ("new", "bare"),
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
-SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "rampsteer": (100, (4, 8, 12, 16), True),
+SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "crest": (100, (4, 8, 12, 16), "crest"), "rampsteer": (100, (4, 8, 12, 16), True),
           "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
 FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
 
@@ -276,6 +276,18 @@ def ramp_script(said):
     time.sleep(1)
     STATE["marks"].append(("still", int(rows()[-1]["tick"])))
     cruise("approach", None, lambda z: z > FOOT + 1, 12)
+    if steer == "crest":  # stop with the hitch over the crest, let go, take it again, change the hook, drive on
+        cruise("over the crest", None, lambda z: z > crest + 4, 20)
+        press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        press("stand", [], lambda data: False, 3)
+        for what, seconds in (("qa-uncouple", 4), ("qa-recouple", 4), ("qa-rehook", 4)):
+            (STATE["csv"].parent / what).write_text("now", encoding="utf-8")
+            press(what, [], lambda data: False, seconds)
+        cruise("drive on", None, lambda z: z > crest + 13, 12)
+        press("brake on top", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        time.sleep(1.5)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        return
     if steer == "hill":  # stop on the slope, stand there, start again, then back down it
         cruise("up to the middle", None, lambda z: z > FOOT + 7, 12)
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
@@ -424,7 +436,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
-    for made in ("air-go", "air-phases.txt", "qa-uncouple"):
+    for made in ("air-go", "air-phases.txt", "qa-uncouple", "qa-recouple", "qa-rehook"):
         (root / made).unlink(missing_ok=True)
     STATE["game"] = game
     (game / "qa-done").unlink(missing_ok=True)
