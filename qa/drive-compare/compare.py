@@ -154,14 +154,21 @@ def leave_and_return():
 
 def rejoined(name, label, said):
     """What the bodies and the vehicles do while nobody is there, after somebody came back, and after a restart."""
-    rows = [line.split("REJOINTICK ", 1)[1].split() for line in said if "REJOINTICK " in line]
-    bodies = [(int(m[1]), m[2]) for m in (re.search(r"DIVT L (\d+) .*?(build|remove) ", line) for line in said) if m]
-    parts, last = [], None
-    for row in rows:
-        if row[1] != last:
-            parts.append([])
-            last = row[1]
-        parts[-1].append(row)
+    bodies, parts, last, stage = [], [], None, "-"
+    for line in said:
+        if m := re.search(r"DIVT L (\d+) (\S+) .*?(build|remove|again) .*?(#\d+)", line):
+            bodies.append((int(m[1]), m[3]))
+            if label == "restart" and len(bodies) < 60:
+                print(f"REJOIN {name} {label} body {m[1]} {m[2]} {m[3]} {m[4]}")
+        if m := re.search(r"\] STAGE (.*)", line):
+            stage = m[1].strip()
+        if "REJOINTICK " in line:
+            row = line.split("REJOINTICK ", 1)[1].split()
+            if (row[1], stage) != last:
+                parts.append([])
+                last = row[1], stage
+                print(f"REJOIN {name} {label} from tick {row[0]}: chunks {stage}")
+            parts[-1].append(row)
     for part in parts:
         first, end = int(part[0][0]), int(part[-1][0])
         here = [what for at, what in bodies if first <= at <= end]
@@ -173,6 +180,16 @@ def rejoined(name, label, said):
 
 
 def nobody(server):
+    if STATE["scene"] == "towleave":  # the truck stands at about z 1005 and its trailer at 998: both in one chunk, and the truck reaches out of it
+        for stage, command, answer in (("middle", "forceload add 171 1000", r"[Mm]arked|added"), ("and behind", "forceload add 171 985", r"[Mm]arked|added"),
+                                       ("everything", "forceload add 150 960 192 1045", r"[Mm]arked|added"), ("not ahead", "forceload remove 150 1008 192 1045", r"[Uu]nmarked|removed"),
+                                       ("everything again", "forceload add 150 1008 192 1045", r"[Mm]arked|added")):
+            server.run("say STAGE " + stage, r"STAGE " + stage, 30)
+            server.run(command, answer, 300)
+            time.sleep(9)
+        server.run("say STAGE none", r"STAGE none", 30)
+        server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
+        return
     server.run("forceload add 150 970 192 1045", r"chunks? in minecraft:overworld|Marked", 300)
     time.sleep(20)
     server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
@@ -470,7 +487,7 @@ def ramp_script(said):
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
     if steer == "towleave":  # a truck and its trailer stand, the player leaves, comes back, and later the server starts again
-        cruise("forward", None, lambda z: z > 995, 20)
+        cruise("forward", None, lambda z: z > 1004.3, 20)
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         press("stand", [], lambda data: False, 3)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))

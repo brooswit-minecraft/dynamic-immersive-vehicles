@@ -431,8 +431,8 @@ public final class QuadTrace {
         tick++;
         if ((AGAIN || tick % 5 == 0) && new java.io.File("qa-rejoin").exists()) {
             for (EntityVehicleF_Physics one : WrapperWorld.getWrapperFor(server.overworld()).getEntitiesOfType(EntityVehicleF_Physics.class)) {
-                say(String.format(Locale.ROOT, "REJOINTICK %d %d %s %.4f %.4f %.4f %.3f %.3f %d tows=%d towed=%b", server.getTickCount(), server.overworld().players().size(), one.definition.systemName + (one.position.z > 1005 ? "-2" : "-1"),
-                        one.position.x, one.position.y, one.position.z, Math.toDegrees(Math.asin(within(one.orientation.m12, -1, 1))), Math.toDegrees(Math.atan2(one.orientation.m10, one.orientation.m11)), one.allParts.size(), one.towingConnections.size(), one.towedByConnection != null));
+                say(String.format(Locale.ROOT, "REJOINTICK %d %d %s %.4f %.4f %.4f %.3f %.3f %d tows=%d towed=%b trailers=%d loading=%b", server.getTickCount(), server.overworld().players().size(), one.definition.systemName + (one.position.z > 1005 && (System.getenv("TRY_TRAILER") == null || System.getenv("TRY_TRAILER").isEmpty()) ? "-2" : "-1"),
+                        one.position.x, one.position.y, one.position.z, Math.toDegrees(Math.asin(within(one.orientation.m12, -1, 1))), Math.toDegrees(Math.atan2(one.orientation.m10, one.orientation.m11)), one.allParts.size(), one.towingConnections.size(), one.towedByConnection != null, one.towingConnections.stream().map(c -> c.towedVehicle).distinct().count(), one.towingConnections.stream().anyMatch(c -> c.towedVehicle == null)));
             }
             if (tick % 100 == 0) say("REJOINTICK " + server.getTickCount() + " " + server.overworld().players().size() + " alive");
         }

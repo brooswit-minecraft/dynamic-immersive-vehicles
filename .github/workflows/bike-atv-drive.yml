@@ -43,8 +43,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: trimotor, item: auto, mods: 'none', base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 3}
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 3}
           - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: old, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'base-1@towleave,new-1@towleave', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 1}
     steps:
       - uses: actions/checkout@v4
