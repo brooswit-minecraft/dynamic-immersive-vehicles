@@ -58,9 +58,20 @@ each vehicle from IV's own definition at the moment it is needed:
 - **Fixed-wing aircraft and blimps** (`motorized.isAircraft` / `isBlimp`,
   with no installed rotor propeller): a server-owned Sable rigid body using a
   separate flight force model instead of the ground solver - wing lift
-  (thin-airfoil lift slope with a hard stall cutoff), parasitic+induced drag,
-  aileron/elevator/rudder control torques, and throttle-linear thrust from
-  any running engine. A blimp with a configured, nonzero `ballastVolume`
+  (IV's own lift curve and flaps, holding at the stall angle), parasitic+induced drag,
+  aileron/elevator/rudder control torques, and thrust. The thrust is the sum
+  of what every installed propeller and jet pushes with, by IV's own formulas
+  and along each one's own axis, so more or bigger engines pull harder and one
+  dead engine pulls to its side; a vehicle whose own config entry sets
+  `driveForce` keeps that one force along the nose instead, linear in the
+  throttle. Wings, control surfaces and propellers in content packs are made for
+  IV's own airspeed, which is a vehicle's speed through the world divided by its
+  speed factor (0.35), so the forces here are worked out from that too. They are also made
+  for IV's own gravity, which through the world is a third of the physics engine's
+  (3.4 against 11 m/s²). So a plane fast enough for its wings to carry that weight
+  weighs what it does in IV; below that speed the rest comes back bit by bit, and a
+  plane that stands or falls flat keeps its whole weight. On the ground it stands, steers and brakes on its own landing gear
+  (see below). A blimp with a configured, nonzero `ballastVolume`
   additionally gets mass/gravity-compatible neutral-buoyancy lift plus
   ballast trim - gated and scaled the way IV's own ballast system is, not a
   literal displaced-air calculation on that field's raw number (which is
@@ -79,9 +90,24 @@ each vehicle from IV's own definition at the moment it is needed:
   how it is configured. See
   [`FlightForces`](src/main/java/io/github/brooswitminecraft/div/FlightForces.java)
   for the exact model and its stated simplifications (no post-stall/spin
-  behavior, no advance-ratio propeller falloff, no altitude/weather air
-  density, no natural weathercock stability beyond rudder input). No wheel or
-  track device is required for this category to be eligible.
+  behavior, no weather, no pitch stability beyond elevator input) and
+  [`AircraftThrust`](src/main/java/io/github/brooswitminecraft/div/AircraftThrust.java)
+  for the thrust. No wheel or track device is required for this category to be
+  eligible.
+- **Landing gear** (every fixed-wing aircraft, blimp and rotorcraft): installed
+  wheels, treads and skids carry the aircraft through the same suspension, tire
+  grip and brakes a ground vehicle has, whether or not its engines run. They
+  never drive it. Gear that is folded up counts where it is then, so the
+  aircraft comes down on its belly. A steered wheel at the tail turns against the rudder, so the
+  aircraft still turns the way the pilot asks. Floats stay with the water
+  model. The collision box is raised just clear of the gear
+  ([`LandingGear`](src/main/java/io/github/brooswitminecraft/div/LandingGear.java)),
+  because an airframe that rises toward its tail would otherwise rest on the
+  box and not on its wheels.
+  Where the middle of that box, which is where the physics engine puts the
+  weight, isn't over the gear, as on a helicopter with a long tail boom, the far
+  end of the box is drawn in until it is. That end stays solid as a second, very
+  light box held to the first, as wide, low and high as the hull is there.
 - **Rotorcraft** (any vehicle with an installed `isRotor` propeller, e.g. a
   helicopter - checked directly against the installed part, independent of
   the `motorized.isAircraft`/`isBlimp` flag, so a rotor-carrying vehicle with
@@ -89,8 +115,10 @@ each vehicle from IV's own definition at the moment it is needed:
   deactivated or stuck on the ground solver): a server-owned Sable rigid body
   using a separate rotor force model instead of the fixed-wing model above,
   which has no wing for a rotorcraft to generate lift from - collective-pitch
-  vertical thrust from throttle, cyclic tilt from elevator/aileron input that
-  steers that thrust vector forward/sideways for the hover-to-forward-flight
+  vertical thrust from what its own rotors lift with at their size, speed and
+  blade pitch, by IV's own formula (a vehicle whose own config entry sets
+  `driveForce` keeps that force times the collective instead), cyclic tilt
+  from elevator/aileron input that steers that thrust vector forward/sideways for the hover-to-forward-flight
   transition and separately drives attitude (roll/pitch) torque, and
   rudder-driven yaw/anti-torque authority. Unlike a fixed-wing control
   surface, this attitude and yaw authority scales with available thrust, not
@@ -957,13 +985,16 @@ control-surface model for them to act on; see the rotor bullet above):
 | Field | Units | Valid range | Default (unconfigured) |
 | --- | --- | --- | --- |
 | `stallAngleDegrees` | degrees | `(0, 45]` | `15.0` |
-| `liftSlope` | per radian of angle of attack | `(0, 10]` | `6.283185307179586` (`2*pi`) |
+| `liftSlope` | per radian of angle of attack | `(0, 10]` | none: IV's own lift curve |
 | `controlSurfaceSlope` | per radian of aileron/elevator/rudder deflection | `(0, 10]` | `6.283185307179586` (`2*pi`) |
 
 `stallAngleDegrees` is the hard cutoff angle of attack beyond which wing
 lift stops growing (a simplified thin-airfoil model, not a literal
 post-stall/spin simulation - see the fixed-wing bullet above); `liftSlope`
-is how steeply lift grows with angle of attack below that cutoff; and
+is how steeply lift grows with angle of attack below that cutoff, in a
+straight line. Leave it out and the wing lifts as in IV itself, for which
+packs make their wings: a quarter of a sine up to a coefficient of 2 at
+`stallAngleDegrees`, and a little more with the flaps out. And
 `controlSurfaceSlope` is the separate, independently-tunable per-radian
 authority of the aileron/elevator/rudder control surfaces themselves (no
 longer tied to the wing's own `liftSlope`). None of the three has any
@@ -985,7 +1016,7 @@ other per-axis knob to turn off just one axis's authority, e.g. a glider
 with no rudder authority at all), and default to `1.0` - a pure no-op
 reproducing the exact prior shared-`controlSurfaceSlope`-only torque for an
 unconfigured vehicle. `rudderAuthorityScale` scales the yaw torque AFTER the existing
-sideslip-restoring term (`rudderDeflection - sideslip`) is already folded
+sideslip-restoring term (`sideslip - rudderDeflection`) is already folded
 in, so it changes that combined torque's magnitude only, never the
 sideslip-restoring term's own semantics.
 
