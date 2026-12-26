@@ -68,6 +68,36 @@ class FlightForcesTest {
    assertEquals(FlightForces.liftCoefficient(Math.toRadians(degrees), 12, slope), FlightForces.wingLift(Math.toRadians(degrees), 12, slope, 30));
  }
 
+ @Test void aPlaneFastEnoughToFlyWeighsWhatItsWingsAreMadeFor() {
+  // 800 kg weigh 8,800 N here and 2,744 N in Immersive Vehicles alone.
+  double full=800*11-800*9.8*.35;
+  assertEquals(full, FlightForces.weightRelief(800, 11, .35, 2744), 1e-6);
+  assertEquals(full, FlightForces.weightRelief(800, 11, .35, 50000), 1e-6, "never more than that");
+  assertEquals(full/2, FlightForces.weightRelief(800, 11, .35, 1372), 1e-6, "too slow to stay up: the rest of the weight stays");
+ }
+
+ @Test void whatStandsStillOrFallsKeepsItsWholeWeight() {
+  assertEquals(0, FlightForces.weightRelief(800, 11, .35, 0));
+  assertEquals(0, FlightForces.weightRelief(800, 11, .35, -500));
+  assertEquals(0, FlightForces.weightRelief(800, 11, .35, Double.NaN));
+  assertEquals(0, FlightForces.weightRelief(800, 11, 0, 500));
+  assertEquals(0, FlightForces.weightRelief(800, 1.6, .35, 5000), "never heavier than here, as on a moon");
+ }
+
+ @Test void aCessnaRisesOnceItsWingsCarryTheWeightTheyAreMadeFor() {
+  // 820 kg, 18 m² of wing, 5 degrees up: that takes 9.4 m/s.
+  assertTrue(climbForce(8)<0, "too slow at 8 m/s: "+climbForce(8));
+  assertEquals(0, climbForce(9.45), 10);
+  assertTrue(climbForce(13)>0, "up at 13 m/s: "+climbForce(13));
+ }
+
+ private static double climbForce(double speed) {
+  double q=FlightForces.dynamicPressure(1.225, speed)*AircraftThrust.airForceScale(.35);
+  double most=FlightForces.aeroForce(FlightForces.wingLift(Math.toRadians(15), 15, null, 0), 18, q);
+  double lift=FlightForces.aeroForce(FlightForces.wingLift(Math.toRadians(5), 15, null, 0), 18, q);
+  return lift+FlightForces.weightRelief(820, 11, .35, most)-820*11;
+ }
+
  @Test void noWingMeansNoInducedDrag() {
   // Zero/negative aspectRatio (a blimp hull, or a degenerate zero-wing-area config) skips the
   // induced term entirely AND returns the floored native value UNSCALED by
