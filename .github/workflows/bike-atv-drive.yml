@@ -153,9 +153,6 @@ jobs:
           PY
       - run: python3 /tmp/truckgone.py && gradle --no-daemon jar -x test && ls -l build/libs
       - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/new.jar && sha256sum out/new.jar
-      - uses: actions/checkout@v4
-        with: {ref: '${{ env.HOLD_REF }}', path: hold, persist-credentials: false}
-      - run: cd hold && git rev-parse HEAD && python3 -c "p='src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java';s=open(p).read();a=' public static void step(EntityVehicleF_Physics vehicle) {';assert s.count(a)==1;open(p,'w').write(s.replace(a,open('/tmp/lose.txt').read()+a))" && python3 /tmp/truckgone.py && gradle --no-daemon jar -x test && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" ../out/hold.jar && sha256sum ../out/*.jar
       - uses: actions/upload-artifact@v4
         with: {name: new-jar, path: out, retention-days: 2}
   drive:
@@ -166,8 +163,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
+          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: gmcbrig, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_steed_pickup, item: auto, mods: unu, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_rodeo_pickup_root, item: auto, mods: trin, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@steep,base-1@steep,new-1@steep', expect: '', judge: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -205,6 +206,8 @@ jobs:
           ALSOFT_DRIVERS: 'null'
           TRACE_TRUCK: '${{ matrix.truck }}'
           RAMP_HALF: '${{ matrix.half }}'
+          RAMP_RISE: '2'
+          RAMP_TOP: '10'
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
         run: |
           set -o pipefail
@@ -229,6 +232,9 @@ jobs:
           for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT [HK] .*' $r/server.log || true; done >> build/judged.log
           python3 judge/tools/drive/judge.py ${{ matrix.judge }} < build/judged.log
       # Numbers only: how near Immersive Vehicles wants a hook to be.
+      - name: Numbers of the pack's vehicles
+        if: always()
+        run: for j in $(find build/drive/base/server/mods -name '*.jar'); do if unzip -l "$j" | grep -q '/jsondefs/vehicles/'; then python3 qa/drive-compare/list_vehicles.py "$j" | grep -E '^LIST|SLOTS' || true; fi; done
       - name: Reach of a hitch
         if: always()
         run: |

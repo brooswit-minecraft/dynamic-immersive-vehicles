@@ -30,7 +30,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True)}
-FOOT, RISE, TOP = 1000, 3, 20  # the ramp's first block, its height, the length of its flat top
+FOOT, RISE, TOP = 1000, int(os.environ.get("RAMP_RISE") or 3), int(os.environ.get("RAMP_TOP") or 20)  # the ramp's first block, its height, the length of its flat top
 
 
 def make_ramp(server, x, layers):
@@ -218,7 +218,10 @@ def ramp_script(said):
                 data = rows()
                 if until(float(data[-1]["z"])):
                     break
-                want = speed(data, len(data) - 1) < (top() if callable(top) else top)
+                now = speed(data, len(data) - 1)
+                if STATE["scene"].startswith("steep") and go == "w" and float(data[-1]["z"]) < float(data[max(0, len(data) - 5)]["z"]):
+                    now = -now  # rolling back down: a driver keeps his foot on the gas
+                want = now < (top() if callable(top) else top)
                 if want != down:
                     key("keydown" if want else "keyup", go)
                     down = want
@@ -398,6 +401,8 @@ def ramp_script(said):
         press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
     else:
         cruise("on", None, lambda z: z > crest + TOP + 14, 9)
+        if STATE["scene"].startswith("steep"):  # wherever it got to: does the brake hold it?
+            press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
     time.sleep(1.5)
     STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
 
