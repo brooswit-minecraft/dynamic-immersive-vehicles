@@ -871,4 +871,17 @@ class HitchRegistryTest {
   assertFalse(behind[0]);
   assertTrue(hitches.isCoherentlyJointedTo("C", "B"));
  }
+ @Test void onlyTheJointThatHoldsTheTrailerNowMayStillBeMoved() {
+  var hitches = new HitchRegistry<String>();
+  boolean[] gone = {false};
+  var first = fakeJoint(gone);
+  hitches.reconcile("trailer", "truck", coupling("hitch", "nose"), () -> first, (of, made) -> {}, (a, b) -> false);
+  assertTrue(hitches.isHeldBy("trailer", first));
+  var second = fakeJoint(new boolean[1]);
+  hitches.reconcile("trailer", "truck", coupling("hitch", "tail"), () -> second, (of, made) -> {}, (a, b) -> false);
+  assertFalse(hitches.isHeldBy("trailer", first));
+  assertTrue(hitches.isHeldBy("trailer", second));
+  hitches.release("trailer");
+  assertFalse(hitches.isHeldBy("trailer", second));
+ }
 }

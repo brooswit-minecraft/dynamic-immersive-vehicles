@@ -50,6 +50,8 @@ final class HitchRegistry<K> {
  private final Map<K, List<Parting<K>>> partings = new IdentityHashMap<>();
  private record Parting<K>(K towing, List<PhysicsConstraintHandle> filters) {}
  boolean isJointed(K trailer) { return joints.containsKey(trailer); }
+ /** Whether this very joint is the one that holds the trailer, and still works. */
+ boolean isHeldBy(K trailer, PhysicsConstraintHandle joint) { return joints.get(trailer) == joint && joint.isValid(); }
  K partnerOf(K trailer) { return partners.get(trailer); }
  /**
   * Whether {@code trailer} currently holds a joint to exactly {@code desired}, with a still-

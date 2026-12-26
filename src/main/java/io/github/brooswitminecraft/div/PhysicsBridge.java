@@ -2,6 +2,7 @@ package io.github.brooswitminecraft.div;
 
 import net.neoforged.neoforge.common.NeoForge;
 import dev.ryanhcode.sable.api.physics.constraint.GenericConstraintConfiguration;
+import dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle;
 import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.physics.mass.MassData;
@@ -274,6 +275,12 @@ public final class PhysicsBridge {
  // vehicle whose active VehicleBody is a Body (ground/flight/rotor) - a BuoyantBody has no
  // pose/anchor API for a joint to connect to; see Classification's class doc.
  private static final HitchRegistry<EntityVehicleF_Physics> hitches = new HitchRegistry<>();
+ /** Trailers that are still on their way to the hitch they were coupled to from a distance, see {@link HitchDraw}. */
+ private static final java.util.Map<EntityVehicleF_Physics, Drawing> drawings = new java.util.WeakHashMap<>();
+ private static final class Drawing {
+  final GenericConstraintHandle joint; final HitchDraw draw; long tick;
+  Drawing(GenericConstraintHandle joint, HitchDraw draw, long tick) { this.joint = joint; this.draw = draw; this.tick = tick; }
+ }
  static final double DT = .05;
  private PhysicsBridge() {}
  private static Overrides.Tuning tuning(JSONVehicle definition) {
@@ -1104,6 +1111,7 @@ public final class PhysicsBridge {
    // BuoyantBody - createHitch only needs each side's HitchAnchor surface.
    hitches.reconcile(v, desired, coupling(connection), () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
      (towing, filters) -> addHitchContactFilters((HitchAnchor)registry.get(towing), (HitchAnchor)registry.get(v), filters), PhysicsBridge::solidsTouch);
+   drawTogether(v);
    return true;
   } catch (RuntimeException transientFailure) {
    return false;
@@ -1209,11 +1217,36 @@ public final class PhysicsBridge {
      + " linearVelocity=" + (trailerHandle != null ? trailerHandle.getLinearVelocity(new Vector3d()) : "n/a")
      + " angularVelocity=" + (trailerHandle != null ? trailerHandle.getAngularVelocity(new Vector3d()) : "n/a"));
   }
-  var config = new GenericConstraintConfiguration(hitchOffset, hookupOffset,
-    connectionRotationVehicleLocal(connection.towingEntity, connection.hitchConnection.rot),
-    connectionRotationVehicleLocal(connection.towedEntity, connection.hookupConnection.rot).invert(),
-    HitchJoint.lockedAxes(connection.hitchConnection.mounted, connection.hitchConnection.restricted));
-  return SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline().addConstraint(towing.box(), trailer.box(), config);
+  Quaterniond hitchTurn = connectionRotationVehicleLocal(connection.towingEntity, connection.hitchConnection.rot);
+  Quaterniond hookTurn = connectionRotationVehicleLocal(connection.towedEntity, connection.hookupConnection.rot).invert();
+  drawings.remove(connection.towedVehicle);
+  HitchDraw draw = null;
+  if (towing.box().isActive() && trailer.box().isActive()) {
+   towing.box().updatePose(); trailer.box().updatePose();
+   var front = towing.box().getPose(); var back = trailer.box().getPose();
+   draw = HitchDraw.between(hitchOffset, hitchTurn, front.position(), front.orientation(), hookupOffset, hookTurn, back.position(), back.orientation(),
+     connection.hitchConnection.mounted || connection.hitchConnection.restricted);
+  }
+  PhysicsConstraintHandle joint = SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline().addConstraint(towing.box(), trailer.box(),
+    new GenericConstraintConfiguration(hitchOffset, draw == null ? hookupOffset : draw.point(), hitchTurn, draw == null ? hookTurn : draw.turn(),
+      HitchJoint.lockedAxes(connection.hitchConnection.mounted, connection.hitchConnection.restricted)));
+  if (draw != null && joint != null) {
+   if (!(joint instanceof GenericConstraintHandle movable)) { joint.remove(); throw new IllegalStateException("a hitch joint whose ends can't be moved"); }
+   drawings.put(connection.towedVehicle, new Drawing(movable, draw, towing.level().getGameTime()));
+  }
+  return joint;
+ }
+ /** Moves a trailer that was coupled from a distance on towards its hitch, once per game tick. */
+ private static void drawTogether(EntityVehicleF_Physics v) {
+  Drawing drawing = drawings.get(v);
+  if (drawing == null) return;
+  if (!hitches.isHeldBy(v, drawing.joint) || !(registry.get(v) instanceof HitchAnchor trailer)) { drawings.remove(v); return; }
+  long now = trailer.level().getGameTime();
+  if (now == drawing.tick) return;
+  drawing.tick = now;
+  boolean there = drawing.draw.advance(.05);
+  drawing.joint.setFrame2(drawing.draw.point(), drawing.draw.turn());
+  if (there) drawings.remove(v);
  }
  /**
   * Switches off contacts between two coupled vehicles: a joint without locked axes for every pair
