@@ -1,7 +1,4 @@
 package io.github.brooswitminecraft.div;
-
-import java.util.Arrays;
-
 /**
  * How hard a vehicle's wheels can push or brake before the vehicle itself tips over, from its
  * weight, its wheelbase and the height of its center of mass.
@@ -71,7 +68,7 @@ final class TipSafeForce {
   */
  static double[] sideShares(double driven, double[] side, double limit, double weight, double lean) {
   double[] shares = new double[side.length];
-  Arrays.fill(shares, 1);
+  java.util.Arrays.fill(shares, 1);
   if (!Double.isFinite(limit)) return shares;
   double sum = 0, pushing = 0;
   for (double one : side) sum += one;
