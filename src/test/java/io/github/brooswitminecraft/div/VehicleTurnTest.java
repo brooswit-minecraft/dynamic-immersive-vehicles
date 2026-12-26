@@ -33,8 +33,10 @@ class VehicleTurnTest {
    var written = new RotationMatrix();
    VehicleTurn.write(turn, written);
    var again = new RotationMatrix(); again.angles.set(written.angles); again.updateToAngles();
-   assertEquals(written.m12, again.m12, 1e-5, what); assertEquals(written.m11, again.m11, 1e-3, what);
-   assertEquals(written.m22, again.m22, 1e-3, what); assertEquals(written.m00, again.m00, 1e-3, what);
+   assertEquals(written.m12, again.m12, 1e-5, what);
+   assertEquals(written.m11, again.m11, 1e-3, what);
+   assertEquals(written.m22, again.m22, 1e-3, what);
+   assertEquals(written.m00, again.m00, 1e-3, what);
   })));
  }
  @Test void theMatrixIsTheTurnItself() {
