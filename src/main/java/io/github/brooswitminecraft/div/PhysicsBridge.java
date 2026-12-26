@@ -1250,6 +1250,17 @@ public final class PhysicsBridge {
   }
   return thrust;
  }
+ /** Where the hitches that hold {@code v} to its truck or its trailers sit, from {@code center} in its own frame. */
+ private static List<Vector3d> hitchPoints(EntityVehicleF_Physics v, Vector3dc center) {
+  List<Vector3d> points = new java.util.ArrayList<>();
+  TowingConnection towedBy = v.towedByConnection;
+  if (towedBy != null && hitches.isCoherentlyJointedTo(v, towedBy.towingVehicle))
+   points.add(HitchJoint.anchorLocalOffset(center, connectionOffsetVehicleLocal(towedBy.towedEntity, towedBy.hookupConnection.pos), new Vector3d()));
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v))
+    points.add(HitchJoint.anchorLocalOffset(center, connectionOffsetVehicleLocal(connection.towingEntity, connection.hitchConnection.pos), new Vector3d()));
+  return points;
+ }
  /** The mass, in kg, that hangs on {@code v} through joints: each trailer, and what that one tows. */
  private static double jointedTowedMass(EntityVehicleF_Physics v) {
   double mass = 0;
@@ -1258,27 +1269,40 @@ public final class PhysicsBridge {
     mass += towed.mass + jointedTowedMass(connection.towedVehicle);
   return mass;
  }
- /** What slopes pull back, in kg along {@code forward}, on everything that hangs on {@code v}
+ /** What of {@code body}'s weight, in newtons, rests on the hitch of what tows it: its own share, and
+  * what its own trailers put on it. */
+ private static double restingOnTower(Body body, EntityVehicleF_Physics v) {
+  double load = body.hitchLoad.now();
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed)
+    load += restingOnTower(towed, connection.towedVehicle);
+  return load;
+ }
+ /** What slopes pull back, in newtons along {@code forward}, on everything that hangs on {@code v}
   * through joints. Each trailer counts with the ground under its own wheels, so one that is still
   * on the ramp pulls at a truck already over the crest; one that can't measure any, on a single
-  * axle, counts with the ground of what tows it ({@code towingGrade}). */
- private static double jointedTowedPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade) {
+  * axle, counts with the ground of what tows it ({@code towingGrade}). The part of it that rests on
+  * the hitch goes up and down with that too. */
+ private static double jointedTowedPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade, double gravity) {
   double pull = 0;
   for (TowingConnection connection : v.towingConnections)
    if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
     double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
-    pull += towed.mass*grade + jointedTowedPull(connection.towedVehicle, forward, grade);
+    double onHitch = restingOnTower(towed, connection.towedVehicle);
+    pull += HitchLoad.pull(towed.mass*gravity, onHitch, grade) + onHitch*towingGrade + jointedTowedPull(connection.towedVehicle, forward, grade, gravity);
    }
   return pull;
  }
  /** The part of that pull, in newtons, that the trailers' own brakes don't take: a trailer that
-  * brakes along with its truck holds itself, and one that rolls free hangs on the truck's brakes. */
+  * brakes along with its truck holds itself, and one that rolls free hangs on the truck's brakes.
+  * What rests on the hitch presses on the truck's wheels, so that part is always the truck's. */
  private static double jointedUnheldPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade, double gravity) {
   double pull = 0;
   for (TowingConnection connection : v.towingConnections)
    if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
     double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
-    pull += HillForce.unheld(towed.mass*gravity*grade, towed.brakesNow, forward) + jointedUnheldPull(connection.towedVehicle, forward, grade, gravity);
+    double onHitch = restingOnTower(towed, connection.towedVehicle);
+    pull += HillForce.unheld(HitchLoad.pull(towed.mass*gravity, onHitch, grade), towed.brakesNow, forward) + onHitch*towingGrade + jointedUnheldPull(connection.towedVehicle, forward, grade, gravity);
    }
   return pull;
  }
@@ -2655,6 +2679,7 @@ public final class PhysicsBridge {
     EXPERIMENTAL_THROTTLE_RAMP_TICKS>0 ? new io.github.brooswitminecraft.div.experimental.DriveRateLimiter.State() : null;
   /** The slope of the ground under this vehicle, from its wheels' contacts. */
   private final HillForce.Tracker hill = new HillForce.Tracker();
+  private final HitchLoad hitchLoad = new HitchLoad();
   /** The force, in newtons and along the world direction its wheels roll in, that this vehicle's
    * own brakes could put on the ground the last time it was stepped, with the grip it had there. */
   private final Vector3d brakesNow = new Vector3d();
@@ -3428,7 +3453,7 @@ public final class PhysicsBridge {
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double grade=hill.grade(bodyForward);
-   double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
+   double hillPull=(mass*gravity*grade+jointedTowedPull(v,bodyForward,grade,gravity))*selectedGearSign(v);
    double hillWeight=(mass+jointedTowedMass(v))*gravity;
    double hillDriveForce=HillForce.drive(groundDriveForce,hillWeight,hillPull);
    double hillBrakeForce=HillForce.brake(groundBrakeForce,
@@ -4042,8 +4067,9 @@ public final class PhysicsBridge {
    // contacts together instead of each wheel computing its target independently from the stale
    // snapshot alone (the confirmed real mechanism behind the captured rollover - see that
    // class's own doc and ticket comment history for the full derivation/validation). No gravity
-   // is added here - Sable's own engine owns that; `velocity`/`angular` already reflect
-   // whatever Sable has already applied this tick.
+   // force is added here - Sable's own engine owns that; `velocity`/`angular` already reflect
+   // whatever Sable has already applied this tick. The estimate only counts what gravity is about
+   // to do, so that braked wheels hold against it instead of creeping down every slope.
    // Every point/mass/inertia/velocity below uses the AGGREGATE basis computed before Phase 1
    // (review 53280/53282/53285 - this solver's own math divides by inertia throughout, so it
    // must predict against the real joint-coupled response, confirmed empirically to match
@@ -4051,13 +4077,23 @@ public final class PhysicsBridge {
    // inertia). For the single-body path this is exactly today's values (mass/inertiaBody/
    // velocity/angular, zero correction, no change).
    Vector3d workingVelocity=new Vector3d(comVelocity), workingAngular=new Vector3d(angular);
+   workingVelocity.add(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.gravityAhead(
+     DimensionPhysicsData.getGravity(level),DT));
+   double carried=0;
    for (var h:hits) {
+    carried+=h.normal();
     Vector3d verticalImpulse=new Vector3d(up).mul(h.normal()*DT);
     workingVelocity.add(new Vector3d(verticalImpulse).div(mass));
     Vector3d predictorPoint=new Vector3d(h.point()).add(predictorLeverArmCorrection);
     Vector3d torqueBody=inverse.transform(new Vector3d(predictorPoint).cross(verticalImpulse));
     workingAngular.add(q.transform(new Vector3d(torqueBody.x/aggregateInertiaBody.x,torqueBody.y/aggregateInertiaBody.y,torqueBody.z/aggregateInertiaBody.z)));
    }
+   // The hitch holds up what the wheels don't, at its own place: left out, a coupled pair rolls
+   // forward on its brakes.
+   var hitchPoints=hitchPoints(v,center);
+   double onHitch=hitchLoad.follow(-mass*DimensionPhysicsData.getGravity(level).dot(up),carried,!hitchPoints.isEmpty());
+   for (var at:hitchPoints) HitchLoad.push(workingVelocity,workingAngular,new Vector3d(up).mul(onHitch*DT/hitchPoints.size()),
+     q.transform(new Vector3d(at)).add(predictorLeverArmCorrection),mass,aggregateInertiaBody,q,inverse);
    // PER-WHEEL brake magnitude (ticket MINECRAFT-504, comment 53603): the analog handbrake is
    // explicit rear/handbrake-capable-wheel semantics, not just another service brake applied
    // uniformly - a non-steering ("rear") wheel carries max(service,handbrake); a steering

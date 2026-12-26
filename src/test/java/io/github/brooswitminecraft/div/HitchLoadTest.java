@@ -1,0 +1,84 @@
+package io.github.brooswitminecraft.div;
+import io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+/** One body of a braked, coupled pair at rest: its wheels and its hitch hold it up together. */
+class HitchLoadTest {
+ private static final double DT = .05, GRAVITY = 11, MASS = 3000;
+
+ /** Blocks a second a body drifts forward in the end with its brakes on. {@code hitch} is what the
+  * other half really puts on it: up at a trailer's nose, down at a truck's tail. */
+ private static double drift(double slope, double noseUp, double hitch, double hitchZ, double frontZ, double rearZ, boolean counted) {
+  Quaterniond road = new Quaterniond().rotateX(-slope), q = new Quaterniond(road).rotateX(-noseUp), inverse = new Quaterniond(q).invert();
+  Vector3d forward = q.transform(new Vector3d(0, 0, 1)), right = new Vector3d(1, 0, 0);
+  Vector3d out = new Vector3d(0, Math.cos(slope), -Math.sin(slope)), along = new Vector3d(0, Math.sin(slope), Math.cos(slope));
+  Vector3d inertia = new Vector3d(4250, 5000, 1250), gravity = new Vector3d(0, -GRAVITY, 0);
+  double weight = MASS * GRAVITY * Math.cos(slope), wheels = weight - hitch;
+  // The brakes hold it from below its middle, which puts more of it on the downhill wheels.
+  double leans = -1.1 * MASS * GRAVITY * Math.sin(slope);
+  double front = (leans - hitch * hitchZ - wheels * rearZ) / (frontZ - rearZ), rear = wheels - front;
+  assertTrue(front > 0 && rear > 0, "it stands");
+  var load = new HitchLoad();
+  double speed = 0;
+  for (int tick = 0; tick < 600; tick++) {
+   Vector3d working = new Vector3d(along).mul(speed).add(MultiContactFrictionSolver.gravityAhead(gravity, DT)), turning = new Vector3d();
+   var contacts = new MultiContactFrictionSolver.FrictionContact[4];
+   for (int i = 0; i < 4; i++) {
+    double normal = (i < 2 ? front : rear) / 2;
+    Vector3d at = road.transform(new Vector3d(i % 2 == 0 ? .8 : -.8, -1.1, i < 2 ? frontZ : rearZ));
+    contacts[i] = new MultiContactFrictionSolver.FrictionContact(at, forward, right, normal, 1, 1, 1, 1, 1, 1);
+    HitchLoad.push(working, turning, new Vector3d(out).mul(normal * DT), at, MASS, inertia, q, inverse);
+   }
+   double held = load.follow(weight, wheels, counted);
+   HitchLoad.push(working, turning, new Vector3d(out).mul(held * DT), road.transform(new Vector3d(0, -.4, hitchZ)), MASS, inertia, q, inverse);
+   for (var tire : MultiContactFrictionSolver.solveFriction(contacts, MASS, inertia, q, inverse, working, turning, 30000, 0, 1, 1, DT,
+     MultiContactFrictionSolver.FRICTION_SOLVER_ITERATIONS)) speed += tire.longitudinal() * forward.dot(along) * DT / MASS;
+   speed -= GRAVITY * Math.sin(slope) * DT;
+  }
+  // Its average over the two steps Sable makes of a tick.
+  return speed + .25 * GRAVITY * Math.sin(slope) * DT;
+ }
+ private static double truck(double slope, double noseUp, boolean counted) { return drift(slope, noseUp, -4000, -2.8, 1.7, -1.7, counted); }
+ private static double trailer(double slope, double noseUp, boolean counted) { return drift(slope, noseUp, 4000, 2.8, .4, -1.8, counted); }
+
+ @Test void withoutTheHitchBothHalvesRollForwardOnTheirBrakes() {
+  assertTrue(truck(0, 0, false) > .1, "what the game showed: a tenth of a block a second and more");
+  assertTrue(trailer(0, 0, false) > .1);
+ }
+ @Test void withItTheyStandOnTheFlatAndOnASlope() {
+  for (double slope : new double[]{0, .1, .25, -.1, -.25}) {
+   assertEquals(0, truck(slope, 0, true), .01, "truck on " + slope);
+   assertEquals(0, trailer(slope, 0, true), .01, "trailer on " + slope);
+  }
+ }
+ @Test void aTruckThatStandsNoseUpHoldsToo() {
+  assertTrue(truck(0, Math.toRadians(4.7), false) > .05);
+  assertEquals(0, truck(0, Math.toRadians(4.7), true), .02);
+ }
+ @Test void itFindsTheLoadAndLetsGoOfIt() {
+  var load = new HitchLoad();
+  for (int tick = 0; tick < 60; tick++) load.follow(30000, 34000, true);
+  assertEquals(-4000, load.follow(30000, 34000, true), 20, "a truck carries more than itself");
+  assertEquals(-4000, load.follow(30000, 0, true), 20, "nothing is measured in the air");
+  assertEquals(-4000, load.follow(30000, Double.NaN, true), 20);
+  assertEquals(0, load.follow(30000, 34000, false), 0, "uncoupled");
+  assertEquals(-400, load.follow(30000, 34000, true), 1e-9, "a bump moves it by a tenth");
+ }
+ /** The Burro and its trailer, as driven: 8150 and 10000 kg, 31000 N on the hitch. */
+ private static double pairPull(double truckGrade, double trailerGrade) {
+  return 8150 * GRAVITY * truckGrade + HitchLoad.pull(10000 * GRAVITY, 31000, trailerGrade) + 31000 * truckGrade;
+ }
+ @Test void aTruckCarriesTheHitchUpTheRampWhileItsTrailerIsStillOnTheFlat() {
+  double wheels = (8150 * GRAVITY + 31000) * .26;
+  assertEquals(wheels, pairPull(.26, 0), 1e-6);
+  double left = 8150 * GRAVITY * .26, weight = 18150 * GRAVITY;
+  assertTrue(HillForce.drive(8000, weight, left) < wheels, "left out, full throttle doesn't hold it");
+  assertTrue(HillForce.drive(8000, weight, pairPull(.26, 0)) >= wheels + 8000 - 1e-6, "counted, it pulls as on the flat");
+ }
+ @Test void onOneSlopeItMakesNoDifferenceWhoCarriesIt() {
+  assertEquals(18150 * GRAVITY * .2, pairPull(.2, .2), 1e-6);
+  assertTrue(pairPull(0, .2) < 10000 * GRAVITY * .2, "over the crest the truck has that part up already");
+ }
+}
