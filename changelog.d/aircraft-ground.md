@@ -4,7 +4,7 @@ gameplay: untested
 ### Aircraft stand and roll on their landing gear
 
 - Planes and helicopters now stand on their own wheels, treads or skids, with suspension, grip and brakes, so they no longer slide or tip over with the engines off and can taxi and steer on the ground.
-- A helicopter with a long tail stands level on its skids instead of sitting back on its tail and creeping away. For that, DIV's collision box may stop short of the thin end of the tail.
+- A helicopter with a long tail stands level on its skids instead of sitting back on its tail and creeping away. Its whole tail is still solid.
 - A plane's thrust comes from its own propellers and jets, as strong as in Immersive Vehicles alone, instead of one fixed push that ignored them. If you set `driveForce` for a plane yourself, your value still counts, in place of this.
 - Thrust, lift and steering now point the right way whichever way the aircraft faces; before, they were only right for one facing south.
 - Elevator and rudder were reversed under DIV, in planes and helicopters, and now do what they do in Immersive Vehicles alone. A helicopter's cyclic was reversed with them.
