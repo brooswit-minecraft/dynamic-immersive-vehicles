@@ -637,16 +637,24 @@ def drive(name, base, work, vehicle, neoforge, project):
             print(f"AXLE {name} " + line.split("axleLevel ", 1)[1])
         for line in [line for line in text if "[DIV chassisEndTaper]" in line][:6]:
             print(f"TAPER {name} " + line.split("[DIV chassisEndTaper] ", 1)[1][:420])
+        said_by = {}
+        for line in text:
+            if "chassisContact tick=" in line:
+                key = (re.search(r" box=(\S+)", line)[1], re.search(r" verdict=(\S+)", line)[1])
+                said_by[key] = said_by.get(key, 0) + 1
+        print(f"TOUCHES {name} {sorted(said_by.items())}")
         shown = 0
         for line in text:  # which part of the box touches which block, whenever that changes
             if "chassisContact tick=" in line and "block=" in line.split("contacts=", 1)[1].split("] wheels=")[0]:
                 hits = re.findall(r"block=(\S+) face=(\S+) horizontal=(\S+) gap=(\S+) .*?pointLocal=(\([^)]*\)|\[[^\]]*\]|\S+)", line.split("] wheels=")[0])
                 side = [hit for hit in hits if hit[2] == "true"] or hits
                 now = str([(hit[0], hit[1]) for hit in side[:3]])
-                if now != STATE.get("touch") and shown < 60:
+                box = re.search(r" box=(\S+)", line)[1]
+                touch = STATE.setdefault("touch", {})
+                if now != touch.get((name, box)) and shown < 200:
                     shown += 1
                     print(f"TOUCH {name} tick={re.search(r'tick=(\d+)', line)[1]} box={re.search(r' box=(\S+)', line)[1]} v={line.split('localVelocity=')[1][:32]} {side[:3]}"[:420])
-                STATE["touch"] = now
+                touch[name, box] = now
     loaded = world.loaded_mods(logs, "server")
     require(("dynamicimmersivevehicles" in loaded) == bool(jar), f"{name}: DIV loaded: {not jar}")
     require("mts" in loaded and "sable" in loaded, f"{name}: IV or Sable is missing")
