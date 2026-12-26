@@ -7,6 +7,8 @@ and fails it when something went wrong. `trailer_path.py` tells a trailer that f
     python3 tools/drive/judge.py --expect-fault < job.log    # for a build known to be bad: it must be caught
     python3 tools/drive/judge.py --need-joint < job.log      # also fail when the log doesn't show the hitch joint through the whole drive
     python3 tools/drive/trailer_path.py < job.log            # the trailer's course next to one that only rolls
+    python3 tools/drive/flight.py < job.log                  # an aircraft's flight, by its own limits
+    python3 tools/drive/flight.py --tail-wall=980,4.75 < job.log   # an aircraft's tail against a wall instead
     python3 -m unittest discover -s tools/drive -v           # their own tests, also run by CI
 
 This folder only judges. The drives themselves run a real server and client with vehicle packs we may not redistribute, so
@@ -69,6 +71,46 @@ straightens. Pushed back, any angle grows about 2.7 times for every hook-to-axle
 within about 10 blocks unless the driver steers against it. Immersive Vehicles without this mod does the same. Such a fold
 isn't a fault. A fold counts when the wheels slid, or when nothing shows that they didn't: a log without the comparison, or
 a drive in which the trailer changed its hook, because the comparison knows only one.
+
+## Judging a flight
+
+`judge.py`'s limits are for the road: a plane passes half a block in a tick on its way to take-off, and one that waggles its
+rudder on the spot isn't stuck. `flight.py` reads the same lines and asks other questions. It goes by the rows alone. A phase
+only says what the pilot was trying to do, and the rows of that phase have to show that it happened.
+
+| Fault | Limit | Why there |
+| --- | --- | --- |
+| It doesn't fly | less than 3 blocks above where it stood | a hop over the ground is no flight |
+| A step of the flight is missing | plane: `run-up`, `climb`, `level`, `descend`, `roll-out`. Helicopter: `spin-up`, `hover`, `let-down`, `shut-down` | in this order. It climbs and comes down by at least a block, touches the ground in neither `climb`, `level` nor `hover`, and is on the ground for the first and last of them. Phases of other names may stand in between |
+| `level` or `hover` isn't what it says | over the last 60 ticks of the phase the height changes by more than 1 block, or a hovering helicopter moves more than 1 block over the ground | 3 seconds: a steady climb of 0.4 m/s fails. Only the end of the phase counts, because it may still settle at the beginning. A phase shorter than that shows nothing and fails too |
+| A plane doesn't fly on while it is level | over the last 60 ticks of `level` it once moves over the ground at less than half its pace when it left the ground, or less than 1 block in 60 ticks | at half that pace its wings carry a quarter of it, so whatever holds it up there, it isn't flying. It leaves the ground close to the slowest pace it can fly at |
+| A helicopter slides as it sets down | more than 0.1 blocks a tick over the ground | 2 m/s. A plane may, it rolls out |
+| It touches the ground between two flights, or never comes down | | |
+| It tips over | up vector below 0.7, in the air or on the ground | 45° from level. The flights seen bank up to 12° and climb with the nose at 11° |
+| It is thrown | its movement changes by more than 0.1 blocks a tick in one tick | about 4 g. Good flights stay under 0.07, throws of vehicles passed 0.2 |
+| It comes down hard | more than 0.15 blocks a tick | 3 m/s, about what the legs of a light aircraft are built for |
+| It bounces | more than 0.5 blocks up again | |
+| It doesn't stop | more than 0.1 blocks in the last 20 ticks | |
+| It stands differently than before | fewer wheels or skids down, or nose or roll off by more than 5° | |
+| Rows are missing or contradict each other | a row every second tick | nobody measured it, so it hasn't passed |
+
+It prints what it measured beside the faults: the ticks in the air, the height, how fast it was sinking, how far it rolled.
+
+### A tail against a wall
+
+`--tail-wall=FACE,TAIL` judges something else: an aircraft that looks along +z and rolls back into a wall whose near face stands at
+z = FACE. TAIL is how far behind the aircraft's place its hull ends, taken from the hull and not from the drive. The rows
+show the way it took. Which box touched the wall is in DIV's own contact trace, so look there too. Only the phase
+`back-into-the-wall` counts, and a road judge's red lines about the phases before it say nothing about the tail.
+
+| Fault | Limit | Why there |
+| --- | --- | --- |
+| It never gets there, or only touches the wall | less than 0.1 blocks a tick | 2 m/s. A tail that leans on a wall shows nothing |
+| It doesn't roll there tail first | off its wheels in the last 20 ticks before the wall or at the end, or turned by more than 15° | a craft that flies past, or hits nose first, turns round there too |
+| Its tail goes into the wall | more than 0.25 blocks | without a solid tail it rolls on until the cabin hits, blocks farther |
+| It turns back before the wall | more than its way in one row and 0.25 blocks | then something else stopped it |
+| The wall throws it back | faster than it came, or more than 0.5 blocks up | |
+| It tips over, or stands differently afterwards | up vector below 0.7, fewer wheels down, nose or roll off by more than 5° | as for a landing |
 
 ## What a log holds
 
