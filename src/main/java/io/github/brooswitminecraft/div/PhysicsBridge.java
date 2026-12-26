@@ -3363,11 +3363,13 @@ public final class PhysicsBridge {
     lowerInertiaBody=io.github.brooswitminecraft.div.experimental.TwoBodyChassis.lowerOwnInertia(mass,half.x,half.y,half.z,config);
     upperInertiaBody=io.github.brooswitminecraft.div.experimental.TwoBodyChassis.upperOwnInertia(mass,half.x,half.y,half.z,config);
     aggregateInertiaBody=io.github.brooswitminecraft.div.experimental.TwoBodyChassis.aggregateInertiaAboutAssemblyCom(mass,half.x,half.y,half.z,config);
-    twoBodyConfig=config;
+    twoBodyConfig=config; hullEndPull=new Vector3d();
    } else {
     upperBox=null; upperHandle=null; twoBodyJoint=null;
     lowerMassKg=0; upperMassKg=0; lowerInertiaBody=new Vector3d(); upperInertiaBody=new Vector3d();
-    aggregateInertiaBody=inertiaBody; twoBodyConfig=null;
+    var whole=hullEnd!=null ? LandingGear.withEnd(mass,half,endMiddle(hullEnd,center),endHalf(hullEnd)) : null;
+    hullEndPull=whole!=null ? whole.middle() : new Vector3d();
+    aggregateInertiaBody=whole!=null ? whole.inertia() : inertiaBody; twoBodyConfig=null;
     var taperPlan=endTaperPlan(vehicleKey, taperConfig, endTaperEligibleAtBuild, "single", new Vector3d(half), mass);
     box=taperPlan!=null
       ? new BoxPhysicsObject(new Pose3d(position,q,new Vector3d(),new Vector3d(1)),new Vector3d(taperPlan.centralHalfExtents()),taperPlan.centralMassKg())
@@ -3390,8 +3392,8 @@ public final class PhysicsBridge {
        endTaperSeed(inherited,initialVelocity),inherited!=null?inherited.angularVelocity():new Vector3d());
      // Only an aircraft has an end like this, and only a ground vehicle has a taper.
      else if (hullEnd != null) taper=ChassisEndTaperBodies.attach(level,box,new Vector3d(position),q,
-       new ChassisEndTaper.Piece("hullEnd",new Vector3d(hullEnd[0]).add(hullEnd[1]).mul(.5).sub(center),new Quaterniond(),
-         new Vector3d(hullEnd[1]).sub(hullEnd[0]).mul(.5),mass*LandingGear.END_SHARE,0,0),
+       new ChassisEndTaper.Piece("hullEnd",endMiddle(hullEnd,center),new Quaterniond(),
+         endHalf(hullEnd),mass*LandingGear.END_SHARE,0,0),
        endTaperSeed(inherited,initialVelocity),inherited!=null?inherited.angularVelocity():new Vector3d());
     } catch (RuntimeException ex) {
      physics.removeObject(box);
@@ -3500,6 +3502,10 @@ public final class PhysicsBridge {
    * and the lowest it reaches because of the landing gear. */
   private final Vector3d[] hullEndAtBuild;
   private final double hullEndUnderside;
+  /** Where the whole vehicle's weight is, from the middle of its main box. Zero without such an end. */
+  private final Vector3d hullEndPull;
+  private static Vector3d endMiddle(Vector3d[] end, Vector3d center) { return new Vector3d(end[0]).add(end[1]).mul(.5).sub(center); }
+  private static Vector3d endHalf(Vector3d[] end) { return new Vector3d(end[1]).sub(end[0]).mul(.5); }
   /** Draws an end of the box in where the airframe's middle isn't over its landing gear
    * ({@link LandingGear#balanced}). Goes by where the gear is mounted, whether it is folded away or
    * not, so the weight doesn't move when the gear does.
@@ -3897,13 +3903,13 @@ public final class PhysicsBridge {
    // vector - Ccom==G always for one body - and aggregateInertiaBody==inertiaBody).
    Vector3d predictorLeverArmCorrection=twoBodyActive
      ? io.github.brooswitminecraft.div.experimental.TwoBodyChassis.worldLeverArmCorrectionToAssemblyCom(q,halfExtents.y,twoBodyConfig)
-     : new Vector3d();
+     : q.transform(new Vector3d(hullEndPull)).negate(); // zero without an end of its own
    Vector3d comVelocity;
    if (twoBodyActive) {
     Vector3d upperVelocity=upperHandle.getLinearVelocity(new Vector3d());
     comVelocity=new Vector3d(velocity).mul(lowerMassKg).add(new Vector3d(upperVelocity).mul(upperMassKg)).div(mass);
    } else {
-    comVelocity=velocity;
+    comVelocity=new Vector3d(angular).cross(q.transform(new Vector3d(hullEndPull))).add(velocity);
    }
    // GroundOwner (review 53272/53277, narrowed by 53280/53282/53285): carries ONLY what the
    // real owning half's own native handle needs - its own live velocity/angular (for the pure-
@@ -4468,7 +4474,8 @@ public final class PhysicsBridge {
    if (aircraft!=null) {
     // The tires have to hold against this tick's thrust and wind too, or a braked aircraft creeps.
     workingVelocity.add(new Vector3d(aircraft.linear()).div(mass));
-    workingAngular.add(q.transform(inverse.transform(new Vector3d(aircraft.torque())).div(aggregateInertiaBody)));
+    Vector3d aroundWhole=new Vector3d(predictorLeverArmCorrection).cross(aircraft.linear()).add(aircraft.torque());
+    workingAngular.add(q.transform(inverse.transform(aroundWhole).div(aggregateInertiaBody)));
    }
    // The hitch holds up what the wheels don't, at its own place: left out, a coupled pair rolls
    // forward on its brakes.
@@ -5178,6 +5185,7 @@ public final class PhysicsBridge {
     double axialSpeed=AircraftThrust.airspeed(localVelocity.dot(axis),v.speedFactor);
     if (part instanceof PartPropeller propeller && propeller.definition.propeller!=null && !propeller.definition.propeller.isRotor) {
      found=true;
+     pointPropeller(propeller);
      if (propeller.isInLiquid()) continue;
      push=AircraftThrust.propeller(propeller.definition.propeller.diameter,((PartPropellerAccessor)propeller).div$currentRPM(),
        propeller.desiredLinearVelocity,axialSpeed,v.airDensity);
@@ -5207,13 +5215,20 @@ public final class PhysicsBridge {
    double lift=0;
    for (var part : v.allParts) {
     if (part.isSpare || !(part instanceof PartPropeller rotor) || rotor.definition==null || rotor.definition.propeller==null
-      || !rotor.definition.propeller.isRotor || rotor.isInLiquid()) continue;
+      || !rotor.definition.propeller.isRotor) continue;
+    pointPropeller(rotor);
+    if (rotor.isInLiquid()) continue;
     Vector3d axis=thrustAxis(v,part);
     double push=AircraftThrust.propeller(rotor.definition.propeller.diameter,((PartPropellerAccessor)rotor).div$currentRPM(),
       rotor.desiredLinearVelocity,AircraftThrust.airspeed(localVelocity.dot(axis),v.speedFactor),v.airDensity);
     lift+=AircraftThrust.newtons(push,v.speedFactor)*axis.y;
    }
    return Math.max(0,lift);
+  }
+  /** Tells IV which way a propeller points, as its own force step would, so that IV knows its speed
+   * through the air. Without it an engine always turned its propeller as if the aircraft stood still. */
+  private static void pointPropeller(PartPropeller propeller) {
+   ((PartPropellerAccessor)propeller).div$worldAxis().set(propeller.orientation.m02,propeller.orientation.m12,propeller.orientation.m22);
   }
   /** Which way a propeller, rotor or jet points, on the vehicle's own axes. Like IV, from the part's
    * whole orientation: localOrientation leaves out the part it sits on. */
