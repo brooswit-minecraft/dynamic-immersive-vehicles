@@ -5,7 +5,7 @@ import json
 import sys
 import unittest
 from contextlib import redirect_stdout
-from math import cos, degrees, exp, radians, sin, tan
+from math import cos, degrees, dist, exp, radians, sin, tan
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -163,6 +163,104 @@ class Judge(unittest.TestCase):
 
 def rows(run, *ticks, towing=1):
     return [f"ROW {run} {tick}," + ",".join(["0"] * 13 + [str(towing)] + ["0"] * 7) for tick in ticks]
+
+
+def fast(change=None, trailer=False, every=2, start=0.):
+    """A result and rows of a car that is driven to .75 blocks a tick, brakes and stands: 100 ticks in all.
+    change(tick, ticks): edits what one tick holds before it's driven, or any other."""
+    steps = [min(start + .015 * tick, .75) for tick in range(65)] + [max(0, .75 - .03 * tick) for tick in range(1, 36)]
+    ticks = [{"move": [0., 0., step], "throttle": float(tick < 65), "wheels": 4, "towing": 1, "twheels": 2, "tmove": [0., 0., step]} for tick, step in enumerate(steps)]
+    if change:
+        change(ticks)
+    lines, place, tplace, most, tmost = [], [0., 160., 0.], [0., 160., -8.], 0., 0.
+    for tick, now in enumerate([{**ticks[0], "move": [0.] * 3, "tmove": [0.] * 3}] + ticks):
+        most, tmost = max(most, dist(now["move"], (0, 0, 0))), max(tmost, dist(now["tmove"], (0, 0, 0)))
+        place, tplace = ([x + step for x, step in zip(*pair)] for pair in ((place, now["move"]), (tplace, now["tmove"])))
+        row = [tick, *place, 0, 0, 0, 0, now["throttle"], 0, 1, 900, now["wheels"], 0] + trailer * [now["towing"], *tplace, 0, 0, 0, now["twheels"]]
+        if tick % every == 0 and not now.get("unseen"):
+            lines.append("ROW new " + ",".join(f"{value:.4f}" if isinstance(value, float) else str(value) for value in row))
+    result = {"run": "new", "0:w": {"minUp": 1, "blocks": 30, "ticks": 65}, "1:brake": {"minUp": 1, "blocks": 8, "ticks": 35}, judge.TICKS: [0, 100],
+              "farthest in one tick": {"driven vehicle": round(most, 3), **({"trailer": round(tmost, 3)} if trailer else {})}}
+    if trailer:
+        result["trailer"] = {"minUp": 1, "coupled": [1, 1], "coupled at the end": 1, "sharpest angle in": {"0:w": 1., "1:brake": 1.}}
+    return result, lines
+
+
+class FastCar(unittest.TestCase):
+    """More than STEP in a tick is a fault, unless the rows show that the car was driven that fast."""
+
+    def found(self, result, lines):
+        return judge.faults(result, judge.path(lines, "new"))
+
+    def jumps(self, words, *changes, **options):
+        for change in changes:
+            result, lines = fast(change, **options)
+            found = self.found(result, lines)
+            self.assertTrue([fault for fault in found if "in one tick" in fault and words in fault], (words, found))
+
+    def test_a_car_driven_fast_is_no_jump(self):
+        for options in ({}, {"every": 1}, {"trailer": True}):
+            result, lines = fast(**options)
+            self.assertEqual(self.found(result, lines), [])
+
+    def test_a_real_jump_at_any_speed(self):
+        def moves(tick, *step):
+            return lambda ticks: ticks[tick].update(move=list(step))
+
+        def thrown(ticks):  # from .15 blocks a tick to .9, and slower from there
+            for i in range(10, 40):
+                ticks[i]["move"] = [0., 0., .9 - .02 * (i - 10)]
+
+        self.jumps("at once", thrown, moves(5, 0., 0., 1.), moves(60, 0., 0., 1.4), moves(60, 0., .6, .75), moves(60, 0., 0., -.75), moves(90, 0., 0., 1.4))
+
+    def test_a_sideways_kick_at_full_speed(self):
+        self.jumps("at once", lambda ticks: [ticks[i].update(move=[.4, 0., .63]) for i in range(56, 65)])
+
+    def test_a_dead_stop_just_over_the_limit(self):
+        """The rows show the mean of two ticks, so they can stay under the limit that the result is over."""
+        def stops(ticks):
+            for i, tick in enumerate(ticks):
+                tick["move"] = [0., 0., min(.0085 * i, .507) if i < 60 else .05]
+
+        result, lines = fast(stops)
+        self.assertLess(max(float(b.split(",")[3]) - float(a.split(",")[3]) for a, b in zip(lines, lines[1:])) / 2, judge.STEP)
+        self.jumps("at once", stops)
+        self.jumps("at once", lambda ticks: [tick.update(move=[0., 0., 0.]) for tick in ticks[60:]], lambda ticks: ticks[64].update(move=[0., 0., 0.]))
+
+    def test_a_flying_car_and_one_nobody_drives(self):
+        self.jumps("no wheel on the ground", lambda ticks: [ticks[i].update(wheels=0) for i in (40, 41, 42)])
+        self.jumps("with the throttle off", lambda ticks: [tick.update(throttle=0.) for tick in ticks])
+
+    def test_a_trailer_has_to_be_pulled(self):
+        self.jumps("nothing pulls it", lambda ticks: [ticks[i].update(towing=0) for i in range(50, 60)], trailer=True)
+        self.jumps("the trailer moves 1.2 blocks in one tick, and its step changes", lambda ticks: ticks[50].update(tmove=[0., 0., 1.2]), trailer=True)
+
+    def test_what_the_rows_dont_show_counts(self):
+        self.jumps("no rows between tick 38 and 52", lambda ticks: [ticks[i].update(unseen=True) for i in range(39, 50)])
+        self.jumps("from everyday speed", None, start=.4)
+        result, lines = fast()
+        for changed, rows, words in ((result, [], "no rows"), (result, ["ROW other" + line[7:] for line in lines], "no rows"),
+                                     (result, lines + [lines[30].replace("160.0000", "160.1000")], "no rows"),
+                                     ({**result, judge.TICKS: None}, lines, "no rows"), ({**result, judge.TICKS: [70, 100]}, lines, "from everyday speed"),
+                                     ({**result, "farthest in one tick": {"driven vehicle": 1.1}}, lines, "don't show that step")):
+            found = self.found(changed, rows)
+            self.assertEqual([words in fault for fault in found], [True], (words, found))
+        self.assertEqual(len(judge.faults(result)), 1)
+
+    def test_a_jump_where_rows_are_missing(self):
+        """However slow the car is there: at the start, at the end, in between, and with a single row gone."""
+        for jump, gone, words in ((1, range(0, 10), "tick 0 and 10"), (96, range(91, 101), "tick 90 and 100"), (12, range(6, 16), "tick 4 and 16"),
+                                  (5, [6], "tick 4 and 8")):
+            result, lines = fast(lambda ticks: ticks[jump].update(move=[0., 0., .75]))
+            kept = [line for line in lines if int(line.split()[2].split(",")[0]) not in gone]
+            self.assertLess(len(kept), len(lines))
+            found = self.found(result, kept)
+            self.assertEqual([f"no rows between {words}" in fault for fault in found], [True], found)
+
+    def test_a_jump_of_a_slow_car_as_far_as_the_fast_car_goes(self):
+        """The result then names a step that the rows do show, and the jump shows as half of one."""
+        for far in (.55, .65, .75):
+            self.jumps("at once", *(lambda ticks, tick=tick: ticks[tick].update(move=[0., 0., far]) for tick in (4, 5, 12, 95)))
 
 
 def joint(tick, number=7, valid="true", filters="20/20"):
