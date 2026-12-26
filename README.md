@@ -608,8 +608,11 @@ its brakes stay half again ahead of the slope. The slope is measured between the
 points where the wheels touch the ground, so a truck that lifts its nose under
 power on a flat road still gets exactly the defaults
 ([`HillForce`](src/main/java/io/github/brooswitminecraft/div/HillForce.java)).
-Nothing changes on the flat, or for a vehicle under about 2 tonnes on a slope of up
-to 1 in 4. A force you
+At part throttle the pedal first takes up what the slope pulls, all of it from half
+throttle on, and shares out the rest evenly, so a vehicle climbs without its foot on
+the floor. Full throttle gives no more for it.
+Nothing changes on the flat, or at full throttle for a vehicle under about 2 tonnes on
+a slope of up to 1 in 4. A force you
 set yourself is still used exactly as written.
 
 `marineSteerDegrees` (optional, 0-60 degrees) is an independent steering

@@ -26,6 +26,8 @@ final class HillForce {
  /** The most force any climb may use, as a share of the weight: a 1-in-2 slope, a staircase of slabs,
   * takes .45 of it. Immersive Vehicles climbs that by itself. Steeper ground gets no more. */
  static final double STEEPEST = .56;
+ /** From this much throttle on a vehicle holds itself on a slope it can climb at all. */
+ static final double HOLDS_FROM = .5;
  /** How far the brakes stay ahead of the slope. */
  static final double HOLD = 1.5;
  /** Slopes less steep than this (a tenth of a degree) are flat: only rounding measures them. */
@@ -43,6 +45,23 @@ final class HillForce {
  static double drive(double base, double weight, double pull) {
   if (!(pull > 0)) return base;
   return Math.max(base, Math.min(base + pull, Math.min(weight * STEEPEST, Math.max(weight * MAX_CLIMB, pull + weight * SPARE))));
+ }
+ /**
+  * The force at part throttle. On the flat half the pedal is half the force. Uphill that share would
+  * first have to hold the vehicle: at .8 throttle on a 1-in-2 slope {@link #STEEPEST} leaves .448 of
+  * the weight, and the slope takes .447. So there the pedal first takes up what the slope takes, all
+  * of it from half throttle on, and only what is on top of that grows evenly up to the full force.
+  * Full throttle is exactly {@code force}, and nothing here is ever more than that.
+  *
+  * @param force what full throttle gives, after every limit
+  * @param pull newtons the slope takes, against the way the vehicle drives
+  * @param weight everything its wheels have to move, in newtons
+  */
+ static double atThrottle(double force, double throttle, double pull, double weight) {
+  double plain = throttle * force;
+  if (!(pull > 0) || !(throttle > 0 && throttle < 1) || !(force > 0)) return plain;
+  double held = Math.min(pull, force);
+  return Math.max(plain, held * Math.min(1, throttle / HOLDS_FROM) + throttle * Math.min(SPARE * weight, force - held));
  }
  /** Either way along the slope: brakes hold a vehicle that points up as well as one that points down.
   * {@code pull} is what the slope takes, in newtons, from everything these brakes have to hold. */

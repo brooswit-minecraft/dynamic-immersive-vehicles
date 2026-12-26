@@ -298,6 +298,12 @@ public final class PhysicsBridge {
   var partOverride = Overrides.effectivePartOverride(partKey);
   return (partOverride != null && partOverride.driveForce != null) ? partOverride.driveForce : vehicleDriveForce;
  }
+ /** What {@link HillForce#atThrottle} may take up of a slope for this engine: nothing when the engine
+  * part has a drive force of its own, which counts exactly as written, like the vehicle's. */
+ static double enginePartPull(String partKey, double pull) {
+  var partOverride = Overrides.effectivePartOverride(partKey);
+  return partOverride != null && partOverride.driveForce != null ? 0 : pull;
+ }
  /**
   * The drive or brake force a vehicle's wheels really use. {@code configured} is what the operator
   * config sets for this vehicle, directly or through a template, or {@code null}: a configured
@@ -3422,21 +3428,26 @@ public final class PhysicsBridge {
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double grade=hill.grade(bodyForward);
-   double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,
-     (mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v));
+   double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
+   double hillWeight=(mass+jointedTowedMass(v))*gravity;
+   double hillDriveForce=HillForce.drive(groundDriveForce,hillWeight,hillPull);
    double hillBrakeForce=HillForce.brake(groundBrakeForce,
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
-   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
+   double throttlePull=hillPull;
+   if (hillPull>0 || tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
+    if (configured != null && configured.driveForce != null) throttlePull=0;
     if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,tipSafeLimit);
     if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;
-   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
-    rawDrive=Math.signum(engine.currentGearVar.currentValue)*v.throttleVar.currentValue
-      *enginePartDriveForce(engine.definition.packID+":"+engine.definition.systemName, groundDriveForce)
+   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running) {
+    String engineKey=engine.definition.packID+":"+engine.definition.systemName;
+    rawDrive=Math.signum(engine.currentGearVar.currentValue)
+      *HillForce.atThrottle(enginePartDriveForce(engineKey,groundDriveForce),v.throttleVar.currentValue,enginePartPull(engineKey,throttlePull),hillWeight)
       *gearForceScale(gearRatioMagnitudeAt(engine,(int)engine.currentGearVar.currentValue),
           gearRatioMagnitudeAt(engine,1), Boolean.TRUE.equals(tuning.gearRatioAware));
+   }
    // G29/wheel analog brake pedal strength (ticket MINECRAFT-504, comment 52840/53522) - IV's own
    // brakeVar.currentValue (ComputedVariable) already carries the real 0-1 pedal magnitude from
    // its ControlsJoystick.CAR_BRAKE axis (isActive is merely currentValue>0 - see that class's own
