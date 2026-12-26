@@ -85,6 +85,27 @@ class FlightTest(unittest.TestCase):
         self.fails("it doesn't come down from the air in '5:descend'", fly(change=at(682, 880, y=GROUND + 10)))
         self.fails("it isn't on the ground in '1:run-up'", fly(change=at(142, 340, wheels=0)))
 
+    def test_level_flight_keeps_its_height(self):
+        def level(up, ticks=100, down=-.09):
+            return (*PLANE[:4], ("level", ticks, up, .9, 2), ("descend", 200, down, .8, -2), *PLANE[6:])
+        self.fails("it doesn't keep its height in '4:level': 2.4 blocks in the last 60 ticks", fly(level(.04)))
+        self.fails("it doesn't keep its height in '4:level'", fly(level(-.03, down=-.065)))
+        self.fails("it doesn't keep its height in '4:level'", fly(change=at(582, 681, y=lambda y, t: y + 1.5 * (t // 20 % 2))))
+        self.fails("'4:level' is over before it can show anything: 38 ticks", fly(level(0, ticks=40)))
+        self.assertIn("no fault found", said(fly(level(.01, down=-.075)))[1])
+
+    def test_a_hover_stays_in_its_place(self):
+        self.fails("it doesn't stay in its place in '3:hover'", fly((*ROTOR[:3], ("hover", 100, 0, .3, 1), ("let-down", 100, -.065, .3, 1), *ROTOR[5:])))
+        self.fails("it doesn't stay in its place in '3:hover'", fly(ROTOR, change=at(340, 440, x=lambda x, t: .02 * t)))
+        self.fails("it doesn't stay in its place in '3:hover'", fly(ROTOR, change=at(340, 440, z=lambda z, t: z + .05 * min(t % 60, 60 - t % 60))))
+        self.fails("it doesn't keep its height in '3:hover'", fly((*ROTOR[:3], ("hover", 100, -.02, 0, 1), *ROTOR[4:])))
+        self.assertIn("no fault found", said(fly(ROTOR, change=at(340, x=lambda x, t: .01 * min(t, 100))))[1])
+
+    def test_a_helicopter_sets_down_without_sliding(self):
+        slides = (*ROTOR[:4], ("let-down", 100, -.065, .3, 1), ("shut-down", 200, 0, 0, 0), ROTOR[6])
+        self.fails("it slides over the ground at 5.", fly(slides))
+        self.assertEqual(said(fly())[0], 0)  # a plane rolls out
+
     def test_it_stays_in_the_air_until_it_lands(self):
         self.fails("it touches the ground between two flights", fly(change=at(740, 750, wheels=2)))
         self.fails("it is still in the air when the log ends", fly(change=at(740, wheels=0)))

@@ -10,7 +10,7 @@ pilot was trying to do, never that it worked. How it feels to fly is for a perso
 import json
 import sys
 from itertools import groupby
-from math import cos, dist, radians
+from math import cos, dist, hypot, radians
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -23,11 +23,16 @@ SINK = .15        # blocks a tick, 3 m/s, as it touches down: about what the leg
 BOUNCE = .5       # blocks it may come up again after touching down
 AT_REST = 20      # ticks at the end in which it has to stand
 STILL = .1        # blocks it may move in them
+DWELL = 60        # ticks at the end of "level" and "hover" in which it has to hold what the phase is named for: 3 seconds
+KEEPS = 1         # block by which its height may differ in them: level flight that climbs or sinks at .4 m/s fails
+HOVERS = 1        # block by which it may move over the ground in them while it hovers
+SLIDES = .1       # blocks a tick, 2 m/s, over the ground as a helicopter sets down
+RISES = 1         # block it has to climb or come down in a phase that says so
 LEVEL = 5         # degrees by which it may stand differently at the end than before it left
-ON, OFF, UP, DOWN = "on the ground", "in the air", "climbing", "coming down"
+ON, LEVELS, HOLDS, UP, DOWN = "on the ground", "at one height", "over one place", "climbing", "coming down"
 # What each phase has to show, in the order flown. The first and last begin or end on the ground, so only their far end counts.
-PLANE = (("run-up", ON), ("climb", UP), ("level", OFF), ("descend", DOWN), ("roll-out", ON))
-ROTOR = (("spin-up", ON), ("hover", OFF), ("let-down", DOWN), ("shut-down", ON))
+PLANE = (("run-up", ON), ("climb", UP), ("level", LEVELS), ("descend", DOWN), ("roll-out", ON))
+ROTOR = (("spin-up", ON), ("hover", HOLDS), ("let-down", DOWN), ("shut-down", ON))
 
 
 def upright(row):
@@ -41,13 +46,30 @@ def shows(name, wanted, rows):
     if wanted == ON:
         end = rows[0] if called(name) in (PLANE[0][0], ROTOR[0][0]) else rows[-1]
         return "" if end[12] > 0 else f"it isn't on the ground in '{name}'"
-    if wanted in (OFF, UP) and any(row[12] > 0 for row in rows):
+    if wanted != DOWN and any(row[12] > 0 for row in rows):
         return f"it touches the ground in '{name}'"
-    if wanted == UP and rows[-1][2] <= rows[0][2]:
+    if wanted == UP and rows[-1][2] < rows[0][2] + RISES:
         return f"it doesn't climb in '{name}'"
-    if wanted == DOWN and not (rows[0][12] < 1 and rows[-1][2] < rows[0][2]):
+    if wanted == DOWN and not (rows[0][12] < 1 and rows[-1][2] <= rows[0][2] - RISES):
         return f"it doesn't come down from the air in '{name}'"
+    if wanted in (LEVELS, HOLDS):
+        # it may still be settling as the phase begins, so only its end counts
+        held = [row for row in rows if row[0] >= rows[-1][0] - DWELL]
+        if held[-1][0] - held[0][0] < DWELL - EVERY:
+            return f"'{name}' is over before it can show anything: {int(rows[-1][0] - rows[0][0])} ticks"
+        apart = max(row[2] for row in held) - min(row[2] for row in held)
+        if apart > KEEPS:
+            return f"it doesn't keep its height in '{name}': {apart:.1f} blocks in the last {DWELL} ticks"
+        strays = wander(held)
+        if wanted == HOLDS and strays > HOVERS:
+            return f"it doesn't stay in its place in '{name}': {strays:.1f} blocks in the last {DWELL} ticks"
     return ""
+
+
+def wander(rows):
+    """How far apart over the ground the two farthest of these places are."""
+    places = [(row[1], row[3]) for row in rows]
+    return max(dist(a, b) for i, a in enumerate(places) for b in places[i:])
 
 
 def faults(result, rows):
@@ -109,6 +131,9 @@ def faults(result, rows):
     sink = max(0, -min(step[1] for step in steps[max(0, touch - 3):touch]))
     if sink > SINK:
         found.append(f"it comes down at {sink * 20:.1f} m/s")
+    slide = hypot(*steps[touch - 1][::2])
+    if plan == ROTOR and slide > SLIDES:
+        found.append(f"it slides over the ground at {slide * 20:.1f} m/s as it sets down")
     again = max(row[2] for row in rows[touch:]) - rows[touch][2]
     if again > BOUNCE:
         found.append(f"it bounces {again:.2f} blocks up again")

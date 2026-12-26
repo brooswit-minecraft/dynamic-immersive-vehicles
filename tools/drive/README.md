@@ -80,7 +80,9 @@ only says what the pilot was trying to do, and the rows of that phase have to sh
 | Fault | Limit | Why there |
 | --- | --- | --- |
 | It doesn't fly | less than 3 blocks above where it stood | a hop over the ground is no flight |
-| A step of the flight is missing | plane: `run-up`, `climb`, `level`, `descend`, `roll-out`. Helicopter: `spin-up`, `hover`, `let-down`, `shut-down` | in this order. It climbs and flies level without touching the ground, comes down from the air, and is on the ground for the first and last of them. Phases of other names may stand in between |
+| A step of the flight is missing | plane: `run-up`, `climb`, `level`, `descend`, `roll-out`. Helicopter: `spin-up`, `hover`, `let-down`, `shut-down` | in this order. It climbs and comes down by at least a block, touches the ground in neither `climb`, `level` nor `hover`, and is on the ground for the first and last of them. Phases of other names may stand in between |
+| `level` or `hover` isn't what it says | over the last 60 ticks of the phase the height changes by more than 1 block, or a hovering helicopter moves more than 1 block over the ground | 3 seconds: a steady climb of 0.4 m/s fails. Only the end of the phase counts, because it may still settle at the beginning. A phase shorter than that shows nothing and fails too |
+| A helicopter slides as it sets down | more than 0.1 blocks a tick over the ground | 2 m/s. A plane may, it rolls out |
 | It touches the ground between two flights, or never comes down | | |
 | It tips over | up vector below 0.7, in the air or on the ground | 45° from level. The flights seen bank up to 12° and climb with the nose at 11° |
 | It is thrown | its movement changes by more than 0.1 blocks a tick in one tick | about 4 g. Good flights stay under 0.07, throws of vehicles passed 0.2 |
