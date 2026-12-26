@@ -35,7 +35,7 @@ after('   var old = registry.deactivate(v);\n', '')
 after('   existingBody.divtRebuilt(v);\n', '   existingBody.divtAgain(v, rebuildPlan);\n')
 before('  void divtRebuilt(EntityVehicleF_Physics v) {', '''  int divtNumber;
   void divtAgain(EntityVehicleF_Physics v, TickPlan plan) {
-   var b=computeChassisBounds(v); var c=new Vector3d(b[0]).add(b[1]).mul(.5); var h=new Vector3d(b[1]).sub(b[0]).mul(.5);
+   var b=@BOUNDS@; var c=new Vector3d(b[0]).add(b[1]).mul(.5); var h=new Vector3d(b[1]).sub(b[0]).mul(.5);
    System.out.println("DIVT L "+divtTick(v)+" "+v.definition.systemName+" again body=#"+divtNumber+" steps="+debugStepInvocationCount+" boxes="+isActive()+" hull="+chassisBoundsChanged(v)
      +" two="+(twoBodyActive!=useTwoBody(EXPERIMENTAL_TWO_BODY_CHASSIS,plan))+" taper="+endTaperEligibilityChanged(plan)
      +String.format(java.util.Locale.ROOT," moved=%.5f,%.5f", center.distance(c), halfExtents.distance(h)));
@@ -49,6 +49,7 @@ s = s[:m.end()] + ' divtNumber=++divtBodies; System.out.println("DIVT L "+divtTi
 a = 'if (level.getServer().getTickCount()%3==0) {\n    var line=new StringBuilder("DIVT W '
 assert s.count(a) == 1
 s = s.replace(a, a.replace('%3==0', '%3==0 || v.position.z>994 && v.position.z<1006'))
+s = s.replace('@BOUNDS@', 'computeChassisBounds(v,standsOnGear)' if 'computeChassisBounds(EntityVehicleF_Physics v, boolean' in s else 'computeChassisBounds(v)')
 open(p, 'w').write(s)
 
 p = 'src/main/java/io/github/brooswitminecraft/div/mixin/VehicleMovementMixin.java'

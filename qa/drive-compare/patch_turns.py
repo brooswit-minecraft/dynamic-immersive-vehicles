@@ -31,7 +31,7 @@ before(' public static void step(EntityVehicleF_Physics vehicle) {', r''' privat
 ''')
 before('   pendingInheritedVelocity.stage(v, existingBody.captureReplacementState(v));', '   existingBody.divtRebuilt(v);\n')
 before('  boolean chassisBoundsChanged(EntityVehicleF_Physics v) {', r'''  void divtRebuilt(EntityVehicleF_Physics v) {
-   var b=computeChassisBounds(v);
+   var b=@BOUNDS@;
    System.out.println("DIVT W "+level.getServer().getTickCount()+" "+v.definition.systemName+" NEW BODY z="+(float)v.position.z+" was center="+vfull(center)+" half="+vfull(halfExtents)+" now "+vfull(b[0])+" to "+vfull(b[1]));
   }
 ''')
@@ -42,4 +42,5 @@ before('   for (int i=0;i<hits.size();i++) {\n    var h=hits.get(i); var wheel=h
     System.out.println(line);
    }
 ''')
+s = s.replace('@BOUNDS@', 'computeChassisBounds(v,standsOnGear)' if 'computeChassisBounds(EntityVehicleF_Physics v, boolean' in s else 'computeChassisBounds(v)')
 open(p, 'w').write(s)

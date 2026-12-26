@@ -29,6 +29,8 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
+          # An aircraft's own plans (QuadTrace.fly).
+          "fly": (171, (), "fly"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True),
           # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
           "steepfull": (245, (8, 16), False), "steepnear": (245, (8, 16), False),
@@ -75,7 +77,24 @@ def make_ground(server):
             server.run("fill " + box.format(159, 159) + " minecraft:stone", r"Successfully filled", 60)
     for x, layers in {(x, layers) for x, layers, _ in SCENES.values() if layers}:
         make_ramp(server, x, layers)
-    server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
+    if STATE["air"]:
+        for x in (171, 215):  # a wall for the tail, 10 blocks behind the start
+            server.run(f"fill {x - 8} 160 973 {x + 8} 169 974 minecraft:stone_bricks", r"Successfully filled", 60)
+        for z in range(935, 1136, 8):
+            server.run(f"fill 140 170 {z} 203 223 {min(z + 7, 1135)} minecraft:air", r"Successfully filled|No blocks were filled", 60)
+        server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
+        for start in range(1136, 2160, 512):  # the runway goes on, 1024 blocks more
+            server.run(f"forceload add 140 {start} 203 {start + 511}", r"chunks? in minecraft:overworld|Marked", 300)
+            for z in range(start, start + 512, 64):
+                deadline = time.monotonic() + 400
+                while server.run(f"execute if loaded 171 100 {z + 40}", r"Test (passed|failed)").group(1) != "passed" or server.run(f"execute if loaded 140 100 {z}", r"Test (passed|failed)").group(1) != "passed" or server.run(f"execute if loaded 203 100 {z + 63}", r"Test (passed|failed)").group(1) != "passed":
+                    require(time.monotonic() < deadline, f"never generated {z}")
+                    time.sleep(1)
+            server.run(f"fill 140 159 {start} 203 159 {start + 511} minecraft:stone", r"Successfully filled", 120)
+            for z in range(start, start + 512, 8):
+                server.run(f"fill 140 160 {z} 203 223 {z + 7} minecraft:air", r"Successfully filled|No blocks were filled", 60)
+            server.run("forceload remove all", r"[Uu]nmarked|no longer|removed", 60)
+    server.run("forceload remove all", r"[Uu]nmarked|no longer|removed|No force", 60)
     server.run("save-all flush", r"Saved the game", 300)
 
 
@@ -134,7 +153,7 @@ def drive_step(server, words):
     if STATE["air"]:
         root = STATE["csv"].parent
         (root / "air-go").write_text("go", encoding="utf-8")
-        until = time.monotonic() + 60
+        until = time.monotonic() + (240 if STATE["scene"] else 60)
         while "end " not in (root / "air-phases.txt").read_text(encoding="utf-8"):
             require(time.monotonic() < until, "the aircraft's schedule didn't end")
             time.sleep(.2)
@@ -466,6 +485,8 @@ def summarize(name, data):
                                    # what the pressed key really did: braking, or driving after a gear change
                                    "braked": sum(f(i, "brake") > .1 for i in span), "drove": sum(f(i, "throttle") > .1 for i in span)}
     gaps = [f(i, "gapMs") for i in range(first, end)]
+    if STATE["air"]:
+        out["height"] = {f"{number}:{what}": [round(min(f(i, "y") for i in range(a, b + 1)) - f(first, "y"), 2), round(max(f(i, "y") for i in range(a, b + 1)) - f(first, "y"), 2), round(f(b, "y") - f(first, "y"), 2), round(min(f(i, "z") for i in range(a, b + 1)), 2)] for number, ((_, a), (what, b)) in enumerate(zip(marks, marks[1:]))}
     if os.environ.get("TRY_TRAILER"):
         span = range(first, end + 1)
         out["trailer"] = {"coupled": [min(int(data[i]["towing"]) for i in span), max(int(data[i]["towing"]) for i in span)], "mass": f(first, "tmass"),
@@ -540,6 +561,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     STATE["scene"] = scene
     STATE["reload"] = extra if extra and extra.startswith("reload") else ""
     os.environ.pop("DIVT_GAS", None)
+    os.environ["TRY_AIR_PLAN"] = scene if STATE["air"] else ""
     if scene.startswith("restart"):
         os.environ["DIVT_GAS"] = ".8"
     if os.environ.get("CUTS"):  # "start:cut:rider" of the first and of the second run

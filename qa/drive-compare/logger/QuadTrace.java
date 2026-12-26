@@ -75,7 +75,10 @@ public final class QuadTrace {
                 }
             }
         }
-        if (flying >= 0) {
+        if (flying >= 0 && plan != null) {
+            flying++;
+            fly(craft);
+        } else if (flying >= 0) {
             flying++;
             craft.parkingBrakeVar.setTo(0, false);
             craft.throttleVar.setTo(flying <= 220 && !String.valueOf(System.getenv("TRY_NAME")).startsWith("bell") ? .4 : 0, false);
@@ -89,6 +92,164 @@ public final class QuadTrace {
             if (flying == 380) phase("brake", tick);
             if (flying == 382) phase("end", tick);
         }
+    }
+
+    private final String plan = System.getenv("TRY_AIR_PLAN") == null || System.getenv("TRY_AIR_PLAN").isEmpty() ? null : System.getenv("TRY_AIR_PLAN");
+    private String state = "";
+    private int since;
+    private double restY, lastX, lastY, lastZ, lastNose, lastRoll, lastYaw, trim, power, top, line;
+
+    private void go(String next) {
+        phase(state, tick);
+        say("PLAN " + state + " -> " + next + " at tick " + tick);
+        state = next;
+        since = 0;
+    }
+
+    private static double within(double value, double least, double most) {
+        return Math.max(least, Math.min(most, value));
+    }
+
+    private static double turn(double degrees) {
+        return ((degrees + 540) % 360 + 360) % 360 - 180;
+    }
+
+    /** The landing gear, up (1) or down (0), if this one's folds. */
+    private boolean gear(EntityVehicleF_Physics craft, double up) {
+        for (Class<?> type = craft.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (field.getType() == ComputedVariable.class && field.getName().toLowerCase(Locale.ROOT).contains("retractgear")) {
+                    try {
+                        field.setAccessible(true);
+                        ((ComputedVariable) field.get(craft)).setTo(up, false);
+                        return true;
+                    } catch (ReflectiveOperationException error) {
+                        throw new IllegalStateException(error);
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** One step of a pilot who only moves the ordinary controls, as Immersive Vehicles' own keys do. */
+    private void fly(EntityVehicleF_Physics craft) {
+        var o = craft.orientation;
+        double x = craft.position.x, y = craft.position.y, z = craft.position.z;
+        double nose = Math.toDegrees(Math.asin(within(o.m12, -1, 1))), roll = Math.toDegrees(Math.atan2(o.m10, o.m11)), yaw = Math.toDegrees(Math.atan2(o.m02, o.m22));
+        if (state.isEmpty()) {
+            state = "waggle";
+            restY = lastY = y;
+            lastX = x;
+            line = x > 193 ? 215 : 171;
+            lastZ = z;
+            lastNose = nose;
+            lastRoll = roll;
+            lastYaw = yaw;
+            power = .6;
+        }
+        since++;
+        double speed = 20 * Math.sqrt((x - lastX) * (x - lastX) + (z - lastZ) * (z - lastZ)), climb = 20 * (y - lastY), high = y - restY;
+        double ahead = 20 * (z - lastZ), right = -20 * (x - lastX), noseRate = nose - lastNose, rollRate = roll - lastRoll, yawRate = turn(yaw - lastYaw);
+        top = Math.max(top, high);
+        double throttle = 0, brake = 0, elevator = 0, aileron = 0, rudder = 0;
+        double side = x - line; // to the left of the line, as +z is ahead
+        if (state.equals("waggle")) { // every surface moves, every tick, while it stands
+            elevator = 20 * Math.sin(since * .5);
+            aileron = 20 * Math.sin(since * .4);
+            rudder = 20 * Math.sin(since * .3);
+            brake = 1;
+            if (since == 100) go(plan.equals("fly") ? "run-up" : plan.equals("tail") ? "up-the-ramp" : plan.equals("gear") ? "gear-up" : "spin-up");
+        } else if (state.equals("gear-up") || state.equals("gear-down")) {
+            brake = 1;
+            boolean has = gear(craft, state.equals("gear-up") ? 1 : 0);
+            if (since == 1) say("PLAN folding gear: " + has);
+            if (since == 200) go(state.equals("gear-up") ? "gear-down" : "end");
+        } else if (state.equals("up-the-ramp")) { // up a slope, and back down by its own weight, tail first
+            throttle = within(.5 * (3.5 - speed), 0, 1);
+            rudder = within(2 * yaw + side * 2, -30, 30);
+            if (high > 1.2 || since > 500) go("back-into-the-wall");
+        } else if (state.equals("back-into-the-wall")) {
+            if (since > 500) go("end");
+        } else if (state.equals("run-up")) {
+            throttle = within(since / 40.0, 0, 1);
+            rudder = within(2 * yaw + side + 8 * yawRate, -30, 30);
+            double lift = 9;
+            elevator = speed > 24 ? within(2 * (lift - nose) - 12 * noseRate, -25, 25) : 0;
+            aileron = within(-1.5 * roll - 10 * rollRate, -20, 20);
+            if (high > 2) go("climb");
+            if (since > 700) go("never-off");
+        } else if (state.equals("climb") || state.equals("level") || state.equals("descend")) {
+            double wantedClimb = state.equals("descend") ? (high > 3 ? -1.8 : -.7) : within((14 - high) * .4, -1.5, 2.5);
+            trim = within(trim + .03 * (wantedClimb - climb), -4, 10);
+            double wantedNose = within(trim + 1.5 * (wantedClimb - climb), state.equals("descend") && high < 3 ? 1 : -6, 11);
+            elevator = within(2 * (wantedNose - nose) - 12 * noseRate, -25, 25);
+            double wantedRoll = within(.8 * yaw + .3 * side - .8 * right * .3, -12, 12);
+            aileron = within(1.5 * (wantedRoll - roll) - 10 * rollRate, -20, 20);
+            rudder = within(.5 * yaw + 6 * yawRate, -15, 15);
+            throttle = within(.6 + ((state.equals("descend") ? 27 : 29) - speed) * .12, 0, 1);
+            if (state.equals("climb") && (high > 12 || since > 200)) go("level");
+            else if (state.equals("level")) {
+                boolean folds = since == 5 ? gear(craft, 1) : since == 65 && gear(craft, 0);
+                if (since == 5) say("PLAN folding gear in the air: " + folds);
+                if (since == 125) go("descend");
+            } else if (state.equals("descend") && (high < .15 || since > 700)) go(high < .15 ? "roll-out" : "never-down");
+        } else if (state.equals("roll-out") || state.equals("never-off") || state.equals("never-down")) {
+            elevator = within(2 * (1 - nose) - 12 * noseRate, -15, 15);
+            aileron = within(-1.5 * roll - 10 * rollRate, -20, 20);
+            rudder = within(2 * yaw + side + 8 * yawRate, -20, 20);
+            brake = since > 20 ? 1 : 0;
+            if (since > 300) go("end");
+        } else if (state.equals("spin-up") || state.equals("hover") || state.equals("tail-to-the-wall") || state.equals("forward") || state.equals("let-down") || state.equals("shut-down")) {
+            // a helicopter: the throttle for its height, a leaning rotor for its place
+            double wantedHigh = state.equals("let-down") ? high - 1 : 5;
+            double wantedClimb = state.equals("let-down") ? (high > 1.5 ? -1 : -.5) : within((wantedHigh - high) * .5, -1, 1.5);
+            double wantedZ = state.equals("tail-to-the-wall") ? 979 : 985;
+            if (high > .3 || !state.equals("spin-up")) {
+                power = within(power + .004 * (wantedClimb - climb), 0, 1);
+                throttle = within(power + .08 * (wantedClimb - climb), 0, 1);
+            } else {
+                throttle = power = within(since / 600.0, 0, 1);
+            }
+            double wantedAhead = within((wantedZ - z) * .4, -1.2, 1.2), wantedRight = within((x - line) * .4, -1.2, 1.2);
+            double wantedNose = within(-3 * (wantedAhead - ahead), -8, 8), wantedRoll = within(3 * (wantedRight - right), -8, 8);
+            if (high > .3) {
+                elevator = within(.8 * (wantedNose - nose) - 14 * noseRate, -20, 20);
+                aileron = within(.8 * (wantedRoll - roll) - 14 * rollRate, -20, 20);
+                rudder = within(yaw + 15 * yawRate, -20, 20);
+            }
+            if (state.equals("spin-up") && high > 4) go("hover");
+            else if (state.equals("spin-up") && since > 1300) go("shut-down");
+            else if (state.equals("hover") && since > 150) go("tail-to-the-wall");
+            else if (state.equals("tail-to-the-wall") && since > 300) go("forward");
+            else if (state.equals("forward") && since > 200) go("let-down");
+            else if (state.equals("let-down") && (high < .1 || since > 500)) go("shut-down");
+            else if (state.equals("shut-down")) {
+                throttle = 0;
+                if (since > 200) go("end");
+            }
+        } else if (state.equals("end")) {
+            brake = 1;
+            if (since == 2) {
+                say("PLAN highest " + top + " ends " + high + " up, nose " + nose + " roll " + roll + " yaw " + yaw);
+                phase("end", tick);
+            }
+        }
+        if (since % 10 == 0 && !state.equals("end")) {
+            say(String.format(Locale.ROOT, "FLY %s t=%d x=%.2f high=%.2f z=%.2f nose=%.1f roll=%.1f yaw=%.1f speed=%.1f climb=%.2f thr=%.2f el=%.1f ail=%.1f rud=%.1f", state, since, x, high, z, nose, roll, yaw, speed, climb, throttle, elevator, aileron, rudder));
+        }
+        craft.parkingBrakeVar.setTo(0, false);
+        craft.throttleVar.setTo(throttle, false);
+        craft.brakeVar.setTo(brake, false);
+        craft.elevatorInputVar.setTo(elevator, false);
+        craft.aileronInputVar.setTo(aileron, false);
+        craft.rudderInputVar.setTo(rudder, false);
+        lastX = x;
+        lastY = y;
+        lastZ = z;
+        lastNose = nose;
+        lastRoll = roll;
+        lastYaw = yaw;
     }
 
     private void before(ServerTickEvent.Pre event) {

@@ -20,7 +20,7 @@ jobs:
       matrix:
         include:
           - {name: old, ref: fb84463ce670ca0100ba0f0ab800ba5053a9930a}
-          - {name: child, ref: f038339656012a1344297048724bedcebb406ee6}
+          - {name: child, ref: 1b17d415cd546802294fdd47a6c69d4df7cf39d8}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -43,12 +43,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@restart2,new-2@restart2', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@restart5', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steepfull', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1,new-1', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@restart2', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly,iv-1@fly', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@tail,iv-1@tail', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: none, base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly,new-1@gear', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: none, base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'iv-1@fly,iv-1@gear', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@hover', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'iv-1@hover', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1,new-1', expect: '', judge: '', cuts: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -87,7 +88,6 @@ jobs:
           TRACE_TRUCK: '${{ matrix.truck }}'
           RAMP_HALF: '${{ matrix.half }}'
           RAMP_RISE: '2'
-          DIVT_FIXTURE: '1'
           CUTS: '${{ matrix.cuts }}'
           RAMP_TOP: '16'
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
