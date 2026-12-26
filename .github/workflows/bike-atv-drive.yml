@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: 47d09adbcc41b71dbdbc7f5cc8871259e170556d}
+          - {name: child, ref: 7f6edf5e5b49a1f063aa4acced9b79f8b82a0fdc}
           - {name: before, ref: e4a15fb36ff25e16599ba353da570cad9f761ca2}
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
         with: {distribution: temurin, java-version: '21'}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.8'}
-      - run: cd src && python3 ../own/qa/drive-compare/patch_turns.py && python3 ../own/qa/drive-compare/patch_life.py && python3 ../own/qa/drive-compare/patch_fixture.py && gradle --no-daemon jar -x test && ls -l build/libs
+      - run: cd src && python3 ../own/qa/drive-compare/patch_turns.py && python3 ../own/qa/drive-compare/patch_life.py && python3 ../own/qa/drive-compare/patch_fixture.py && python3 ../own/qa/drive-compare/patch_joint.py && gradle --no-daemon jar -x test && ls -l build/libs
       - run: mkdir -p out && cp "$(ls src/build/libs/*.jar | grep -v sources | head -1)" out/${{ matrix.name }}.jar && sha256sum out/*.jar
       - uses: actions/upload-artifact@v4
         with: {name: '${{ matrix.name }}-jar', path: out, retention-days: 2}
@@ -43,8 +43,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', base: before, new: child, trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint', cuts: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: before, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2,new-3', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2,new-3', expect: '', judge: '', cuts: '', again: 2}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer,new-2@hill', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2@hill', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steep,new-2@flatwall', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steep,new-2@flatwall,new-3@wall', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', base: before, new: child, trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint', cuts: '', again: 1}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: before, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint', cuts: '', again: 1}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: before, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'base-1@refittow,new-1@refittow', expect: '', judge: '--need-joint', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@handback,new-1@handback', expect: '', judge: '', cuts: '', again: 1}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -132,7 +140,7 @@ jobs:
         run: for r in $(ls -d build/drive/logs/*/); do echo "LIFE $r"; grep -hoE 'DIVT L .*' $r/server.log | head -6000; done
       - name: Show the movement stream
         if: always()
-        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIVT [NW] .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIV chassisEndTaper.*' $r/server.log | head -5; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
+        run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIVT [NW] .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT (C|HANDBACK|NEWBODY) .*' $r/server.log | head -400; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIV chassisEndTaper.*' $r/server.log | head -5; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"

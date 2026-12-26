@@ -20,6 +20,7 @@ from active_suite import SuiteError, require  # noqa: E402
 import trailer_path
 from judge import faults  # noqa: E402
 from refit import refit  # noqa: E402
+from seen import told  # noqa: E402
 
 DEBUG = "-Ddiv.debugGroundContact=true -Ddiv.debugGroundContactTicks=1600"
 SETTINGS = "dynamic-immersive-vehicles.json"
@@ -32,6 +33,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           # An aircraft's own plans (QuadTrace.fly).
           "fly": (171, (), "fly"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "tail": (215, (3, 6, 10, 13, 16), "tail"),
+          "handback": (171, (), "handback"), "refittow": (171, (), "refittow"),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True),
           # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
           "steepfull": (245, (8, 16), False), "steepnear": (245, (8, 16), False),
@@ -408,6 +410,22 @@ def ramp_script(said):
         time.sleep(1.5)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
+    if steer in ("handback", "refittow"):  # level ground, and seen.py holds the client's places against the server's
+        stop = lambda data: speed(data, len(data) - 1) <= STOPPED
+        ask = lambda what: (STATE["csv"].parent / what).write_text("now", encoding="utf-8")
+        if steer == "refittow":  # the hitched trailer loses its last axle and gets it back; then the truck gets a new body at speed
+            cruise("forward", None, lambda z: z > 995, 20)
+            press("brake", ["s"], stop, 6)
+            press("stand", [], lambda data: False, 2)
+            ask("qa-refit")
+            press("refit", [], lambda data: False, 11)
+        cruise("roll", None, lambda z: z > 1030, 20, top=.3)
+        ask("qa-newbody" if steer == "refittow" else "qa-handback")
+        press("let go", [], lambda data: False, 2)
+        press("brake at the end", ["s"], stop, 8)
+        time.sleep(3)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        return
     cruise("approach", None, lambda z: z > FOOT + 1, 12)
     if steer in ("crest", "crestgo", "crestgone", "cresttruck", "crestheld"):  # stop with the hitch over the crest, let go, take it again, change the hook, drive on
         cruise("over the crest", None, lambda z: z > crest + 4, 20)
@@ -571,6 +589,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     os.environ.pop("DIVT_GAS", None)
     os.environ["TRY_RUN"] = build
     os.environ["TRY_AIR_PLAN"] = scene if STATE["air"] else ""
+    os.environ["TRY_SEEN"] = "1" if scene in ("handback", "refittow") else ""
     if scene.startswith("restart"):
         os.environ["DIVT_GAS"] = ".8"
     if os.environ.get("CUTS"):  # "start:cut:rider" of the first and of the second run
@@ -605,7 +624,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
-    for made in ("air-go", "air-phases.txt", "qa-watch", "qa-wheels", "qa-gone", "qa-truckgone", "qa-uncouple", "qa-recouple", "qa-rehook"):
+    for made in ("air-go", "air-phases.txt", "qa-watch", "qa-wheels", "qa-gone", "qa-truckgone", "qa-uncouple", "qa-recouple", "qa-rehook", "qa-refit", "qa-newbody", "qa-handback"):
         (root / made).unlink(missing_ok=True)
     STATE["game"] = game
     (game / "qa-done").unlink(missing_ok=True)
@@ -684,6 +703,8 @@ def drive(name, base, work, vehicle, neoforge, project):
         print(f"REST {name} client {line}")
     if STATE["air"] and scene == "refit":
         STATE.setdefault("refit", {})[name] = refit(name, said, (logs / "client.log").read_text(encoding="utf-8", errors="replace").splitlines())
+    if os.environ["TRY_SEEN"]:
+        told(name, said, (logs / "client.log").read_text(encoding="utf-8", errors="replace").splitlines())
     print("RESULT " + json.dumps(result), flush=True)
     for row in data[max(0, first - 60):end:2]:
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))

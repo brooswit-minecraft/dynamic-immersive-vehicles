@@ -418,11 +418,34 @@ public final class QuadTrace {
                 trailer.parkingBrakeVar.setTo(0, false);
                 say("hook changed at tick " + tick + ": " + was + " -> " + held(car));
             }
+            if (refitAt == 0 && trailer != null && new java.io.File("qa-refit").exists()) {
+                refitAt = tick;
+                double last = trailer.partsInSlots.stream().filter(QuadTrace::stands).mapToDouble(part -> part.placementDefinition.pos.z).min().orElse(0);
+                for (APart part : new java.util.ArrayList<>(trailer.partsInSlots)) {
+                    if (stands(part) && part.placementDefinition.pos.z < last + .1) {
+                        say("REFITTOW " + tick + " takes off " + part.definition.systemName + " at z " + part.placementDefinition.pos.z + ", gap " + gap(car, trailer));
+                        trailer.removePart(part, false, false);
+                    }
+                }
+            }
+            if (refitAt > 0 && (tick == refitAt + 100 || tick == refitAt + 105)) {
+                fit(trailer);
+                say("REFITTOW " + tick + " puts it on again: " + trailer.partsInSlots.stream().filter(QuadTrace::stands).count() + " wheels, gap " + gap(car, trailer));
+            }
+            if (refitAt > 0 && tick % 2 == 0 && tick < refitAt + 220) {
+                say(String.format(Locale.ROOT, "TOWGAP %d %.4f held=%d", tick - refitAt, gap(car, trailer), car.towingConnections.size()));
+            }
             if (age == 120 && trailer != null) {
                 describe(trailer);
             }
         }
         jolt(car, server);
+        if ("1".equals(System.getenv("TRY_SEEN"))) {
+            seen(server, car);
+            if (trailer != null) {
+                seen(server, trailer);
+            }
+        }
         if (age == (air ? 385 : 80)) {
             seat(car, server);
             hulls();
@@ -440,6 +463,17 @@ public final class QuadTrace {
                 number(engine, "engineTargetRPM"), number(engine, "engineForceValue"),
                 car.groundDeviceCollective.groundedGroundDevices.size(), car.currentMass, steer(car), towed(car, trailer)));
         out.flush();
+    }
+
+    private int refitAt;
+
+    private static boolean stands(APart part) {
+        return part != null && part.placementDefinition.types.stream().anyMatch(type -> type.startsWith("ground_"));
+    }
+
+    private static void seen(MinecraftServer server, EntityVehicleF_Physics one) {
+        say(String.format(Locale.ROOT, "SEENTICK world=%d %s %.4f %.4f %.4f %.3f %.3f %.3f", server.overworld().getGameTime(), one.definition.systemName, one.position.x, one.position.y, one.position.z,
+                one.orientation.angles.x, one.orientation.angles.y, one.orientation.angles.z));
     }
 
     private double[] was;
