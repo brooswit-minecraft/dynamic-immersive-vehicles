@@ -35,7 +35,9 @@ SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "h
           # From a standstill 4 blocks before it, at 5 m/s at most.
           "steepfoot": (245, (8, 16), False),
           # As in a review of #78: 5.5 blocks before it, .8 throttle below 5 m/s and none above (patch_fixture.py).
-          "steepcut": (245, (8, 16), False)}
+          "steepcut": (245, (8, 16), False),
+          # As in a review of #79: from a standstill with the front wheels on the slope and the rear ones on the flat, .8 throttle; over it, and back down to the same place.
+          "restart2": (245, (8, 16), "restart"), "restart5": (215, (3, 6, 10, 13, 16), "restart"), "restart10": (130, (2, 3, 5, 6, 8, 10, 11, 13, 14, 16), "restart")}
 FOOT, RISE, TOP = 1000, int(os.environ.get("RAMP_RISE") or 3), int(os.environ.get("RAMP_TOP") or 20)  # the ramp's first block, its height, the length of its flat top
 
 
@@ -229,7 +231,7 @@ def ramp_script(said):
                 if until(float(data[-1]["z"])):
                     break
                 now = speed(data, len(data) - 1)
-                if STATE["scene"].startswith("steep") and go == "w" and float(data[-1]["z"]) < float(data[max(0, len(data) - 5)]["z"]):
+                if STATE["scene"].startswith(("steep", "restart")) and go == "w" and float(data[-1]["z"]) < float(data[max(0, len(data) - 5)]["z"]):
                     now = -now  # rolling back down: a driver keeps his foot on the gas
                 want = now < (top() if callable(top) else top)
                 if want != down:
@@ -356,6 +358,26 @@ def ramp_script(said):
         press("brake backing", ["w"], stop, 6)
         cruise("pull out", None, never, 5)
         press("brake", ["s"], stop, 6)
+        time.sleep(1.5)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        return
+    if steer == "restart":
+        stop = lambda data: speed(data, len(data) - 1) <= STOPPED
+        cruise("nearer", None, lambda z: z > 988, 12, top=.1)
+        rear, front = map(float, (STATE["csv"].parent / "qa-wheels").read_text().split())
+        there = FOOT + .8 - front  # the front wheels .8 block up the slope
+        print(f"RESTART wheels {rear} {front}: stands at z={there:.2f}, rear wheels at {there + rear:.2f}", flush=True)
+        cruise("front wheels up", None, lambda z: z > there - .15, 25, top=.06)
+        press("brake", ["s"], stop, 6)
+        press("stand", [], lambda data: False, 3)
+        cruise("start", None, lambda z: z > crest + 3 - rear, 20)
+        press("brake on top", ["s"], stop, 6)
+        begun = time.monotonic()  # the first second of gas only gets it into reverse
+        cruise("back down", None, lambda z: z < there + .4, 25, top=lambda: 9 if time.monotonic() - begun < 1 else .1, go="s")
+        press("brake backing", ["w"], stop, 6)
+        press("stand again", [], lambda data: False, 3)
+        cruise("start again", None, lambda z: z > crest + 3 - rear, 20)
+        press("brake on top again", ["s"], stop, 6)
         time.sleep(1.5)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
@@ -517,6 +539,9 @@ def drive(name, base, work, vehicle, neoforge, project):
     jar, extra = RUNS[build]
     STATE["scene"] = scene
     STATE["reload"] = extra if extra and extra.startswith("reload") else ""
+    os.environ.pop("DIVT_GAS", None)
+    if scene.startswith("restart"):
+        os.environ["DIVT_GAS"] = ".8"
     if os.environ.get("CUTS"):  # "start:cut:rider" of the first and of the second run
         start, os.environ["DIVT_CUT"], os.environ["DIVT_LESS"] = os.environ["CUTS"].split(",")[0 if build.startswith("base") else 1].split(":")
     os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 {int(start) if os.environ.get('CUTS') else 994 if scene in ('steepnear', 'steepcut') else 996 if scene == 'steepfoot' else 985} 0 1" if scene else "171 160 985 0 1"
@@ -549,7 +574,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)
-    for made in ("air-go", "air-phases.txt", "qa-watch", "qa-gone", "qa-truckgone", "qa-uncouple", "qa-recouple", "qa-rehook"):
+    for made in ("air-go", "air-phases.txt", "qa-watch", "qa-wheels", "qa-gone", "qa-truckgone", "qa-uncouple", "qa-recouple", "qa-rehook"):
         (root / made).unlink(missing_ok=True)
     STATE["game"] = game
     (game / "qa-done").unlink(missing_ok=True)
