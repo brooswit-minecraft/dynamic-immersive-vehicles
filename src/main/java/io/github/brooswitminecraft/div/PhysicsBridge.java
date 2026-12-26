@@ -3007,7 +3007,10 @@ public final class PhysicsBridge {
    if (END_TAPER_NOTICES.add(vehicleKey+"|applied|"+line)) LOGGER.info("[DIV chassisEndTaper] applied "+line);
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisTaperReceipt entity="+v.uniqueUUID+" "+line);
   }
-  private static Vector3d[] computeChassisBounds(EntityVehicleF_Physics v) {
+  /** @param atRest whether a group that a pack animates counts where it is at rest, not where it is
+   * now. An aircraft's do: its elevator, flaps or doors move all the time, and a box that followed
+   * them would need a new body each time. Whether a group is there at all is asked live either way. */
+  private static Vector3d[] computeChassisBounds(EntityVehicleF_Physics v, boolean atRest) {
    Vector3d min=new Vector3d(Double.POSITIVE_INFINITY), max=new Vector3d(Double.NEGATIVE_INFINITY);
    for (var group : v.definition.collisionGroups) {
     // Review 53393: REVERTED the BLOCK filter immediately on real data - Zippy's own read-only
@@ -3022,7 +3025,7 @@ public final class PhysicsBridge {
     if (group.animations != null && !group.animations.isEmpty()) {
      var switchbox = new minecrafttransportsimulator.baseclasses.AnimationSwitchbox(v, group.animations, group.applyAfter);
      if (!switchbox.runSwitchbox(0f, false)) continue;
-     netMatrix = switchbox.netMatrix;
+     if (!atRest) netMatrix = switchbox.netMatrix;
     }
     for (var c : group.collisions) {
      if (netMatrix != null) {
@@ -3055,7 +3058,7 @@ public final class PhysicsBridge {
    */
   boolean chassisBoundsChanged(EntityVehicleF_Physics v) {
    Vector3d[] bounds;
-   try { bounds = computeChassisBounds(v); } catch (RuntimeException ignored) { return false; }
+   try { bounds = computeChassisBounds(v,standsOnGear); } catch (RuntimeException ignored) { return false; }
    Vector3d min=bounds[0], max=bounds[1];
    if (!Double.isFinite(min.x) || max.x<=min.x || max.y<=min.y || max.z<=min.z) return false;
    // Compare with the hull this body really has, which balances on its landing gear and stands
@@ -3102,7 +3105,8 @@ public final class PhysicsBridge {
    // rarer per-group "has this collision group been shot off" mechanic, unrelated to merc230's
    // part-presence visibility condition) - out of scope for this fix, not a hand-rolled
    // workaround for it either way since it was never attempted.
-   var bounds = computeChassisBounds(v);
+   standsOnGear=planTick(flight, hasFloatDevice(v), installedPropellers(v)).stepper()!=Stepper.GROUND;
+   var bounds = computeChassisBounds(v,standsOnGear);
    Vector3d min=bounds[0], max=bounds[1];
    if (!Double.isFinite(min.x) || max.x<=min.x || max.y<=min.y || max.z<=min.z) {
     // Review 53379/53383: all-groups-hidden must NOT permanently poison this vehicle's shared
@@ -3116,7 +3120,6 @@ public final class PhysicsBridge {
    }
    // The water sees the whole hull; only the collision box stands clear of the landing gear.
    this.hullVolume = (max.x-min.x)*(max.y-min.y)*(max.z-min.z)*tuning.hullFillFactor;
-   standsOnGear=planTick(flight, hasFloatDevice(v), installedPropellers(v)).stepper()!=Stepper.GROUND;
    Vector3d[] hullEnd=standsOnGear ? balanceOnGear(v,min,max) : null;
    hullUnderside=standsOnGear ? hullUnderside(v,min,max) : Double.NEGATIVE_INFINITY;
    lastSeenUnderside=hullUnderside;
@@ -3368,8 +3371,7 @@ public final class PhysicsBridge {
    min.z=ends[0]; max.z=ends[1];
    return end==null ? null : new Vector3d[]{new Vector3d(end[0],end[1],end[2]),new Vector3d(end[3],end[4],end[5])};
   }
-  /** Every box {@link #computeChassisBounds} counts now, where it is at rest: an elevator or a door
-   * on the tail that moves doesn't change the tail's solid shape, which would need a new body. */
+  /** Every box {@link #computeChassisBounds} counts now for an aircraft, where it is at rest. */
   private static List<double[]> hullBoxes(EntityVehicleF_Physics v) {
    var boxes=new java.util.ArrayList<double[]>();
    for (var group : v.definition.collisionGroups) {
@@ -3399,7 +3401,7 @@ public final class PhysicsBridge {
    if (!standsOnGear) return false;
    double fresh, freshEnd=hullEndUnderside;
    try {
-    var bounds=computeChassisBounds(v);
+    var bounds=computeChassisBounds(v,true);
     if (!Double.isFinite(bounds[0].y) || bounds[1].y<=bounds[0].y) return false;
     var end=balanceOnGear(v,bounds[0],bounds[1]);
     fresh=hullUnderside(v,bounds[0],bounds[1]);
