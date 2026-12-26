@@ -117,11 +117,12 @@ class TireRaysTest {
   for (int z = 1; z <= 3; z++) course.row(z, 3, Blocks.STONE);
   assertNull(at(course, 2.5));
  }
- /** As before: it is pushed out of ground that it has sunk into, and up onto a block. */
+ /** As before: it is pushed out of ground that it has sunk into, and up onto a block. A look that
+  * begins inside a block meets it a thousandth of its length further on. */
  @Test void aWheelSunkIntoTheGroundOrABlockIsPushedUp() {
   var course = new Course().ground(-5, 5, Blocks.STONE).row(1, 1, Blocks.STONE);
-  assertEquals(0, at(course, .2, -.1, NORTH_TO_SOUTH, .9).stand().distance(), 1e-6);
-  assertEquals(0, at(course, 1.2).stand().distance(), 1e-6);
+  assertEquals(0, at(course, .2, -.1, NORTH_TO_SOUTH, .9).stand().distance(), .002);
+  assertEquals(0, at(course, 1.2).stand().distance(), .002);
  }
  /** The vehicle leans, so the look goes into the wall beside it, well above the ground. */
  @Test void aLeaningWheelDoesNotStandOnTheSideOfAWall() {
