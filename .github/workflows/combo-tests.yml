@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: {ref: ec4ebb8f3db0b6e33f75841ecaf1b166437462ed, persist-credentials: false}
+        with: {ref: 5bedbe865710f2caa8a4e90102f67a15248cd471, persist-credentials: false}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - uses: gradle/actions/setup-gradle@v4
