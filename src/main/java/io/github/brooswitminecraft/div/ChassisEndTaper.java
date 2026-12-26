@@ -118,6 +118,9 @@ public final class ChassisEndTaper {
   * carries the standing vehicle is half pressed, and this is the other half at the default travel.
   * The nose meets the slope in that moment, before the vehicle has tipped up. */
  public static final double DERIVED_SPRING_GIVE = 0.15;
+ /** A step this high is a wall and has to stop a vehicle: its edge meets the upright front of a
+  * derived end, or passes under it and meets the tires, never the slope's own last part. In blocks. */
+ public static final double DERIVED_WALL = 1;
  /** A derived rise uses at most this fraction of the target box's height. */
  public static final double DERIVED_MAX_RISE_FRACTION = 0.85;
  /** A derived taper is at most this fraction of the target box's half length. */
@@ -181,13 +184,16 @@ public final class ChassisEndTaper {
   double frontLength = front != null ? front.length : rear != null ? rear.length : half / 4, rearLength = rear != null ? rear.length : frontLength;
   // Ends that are nearly as long share the shorter length: that saves a box and stays clear of both axles.
   if (Math.min(frontLength, rearLength) >= DERIVED_SAME_LENGTH * Math.max(frontLength, rearLength)) frontLength = rearLength = Math.min(frontLength, rearLength);
-  double frontRise = front != null ? Math.min(front.rise, DERIVED_MAX_STEEPNESS * frontLength) : 0;
-  double rearRise = rear != null ? Math.min(rear.rise, DERIVED_MAX_STEEPNESS * rearLength) : 0;
+  double ground = Double.POSITIVE_INFINITY;
+  for (double bottom : wheelBottom) ground = Math.min(ground, bottom);
+  double clearance = hullBottom - ground;
+  double frontRise = front != null ? stoppedByAWall(Math.min(front.rise, DERIVED_MAX_STEEPNESS * frontLength), clearance) : 0;
+  double rearRise = rear != null ? stoppedByAWall(Math.min(rear.rise, DERIVED_MAX_STEEPNESS * rearLength), clearance) : 0;
   // A short, tall box may have no room for two ends that steep: less rise is still better than none.
   for (int tries = 0; tries < 5 && (frontRise > 0 || rearRise > 0 || raise > 0); tries++) {
    var config = new Config(frontLength, rearLength, frontRise, rearRise, raise, raise > 0);
    try { plan(new Vector3d(1, targetHeight / 2, half), 1e6, config); return config; }
-   catch (IllegalArgumentException noRoom) { frontRise *= .7; rearRise *= .7; }
+   catch (IllegalArgumentException noRoom) { frontRise = stoppedByAWall(.7 * frontRise, clearance); rearRise = stoppedByAWall(.7 * rearRise, clearance); }
   }
   return null;
  }
@@ -232,6 +238,13 @@ public final class ChassisEndTaper {
   return most >= DERIVED_MIN_RISE ? most : 0;
  }
  private record End(double length, double rise) {}
+ /** The rise that leaves the edge of a {@link #DERIVED_WALL} to the upright front above the end of the
+  * slope, or to the tires below it. Close to the end of the slope it would lift the vehicle onto the
+  * wall instead of stopping it. */
+ private static double stoppedByAWall(double rise, double clearance) {
+  double under = DERIVED_WALL - clearance;
+  return Math.abs(rise - under) < DERIVED_SPRING_GIVE ? Math.max(0, under - DERIVED_SPRING_GIVE) : rise;
+ }
  /** What the end of the hull at {@code +hullEnd} needs, {@code null} for nothing. Every wheel on the
   * outermost axle counts, whatever order the pack lists them in, and the one that needs most
   * decides: with unequal or missing-height tires the hull still clears on both sides. */
@@ -245,6 +258,9 @@ public final class ChassisEndTaper {
   for (int i = 0; i < axleZ.length; i++) if (axle - axleZ[i] <= DERIVED_SAME_AXLE)
    rise = Math.max(rise, DERIVED_STEP + DERIVED_SPRING_GIVE + Math.max(0, hullEnd - axleZ[i] - radius[i]) * DERIVED_SLOPE - (hullBottom - wheelBottom[i]));
   rise = Math.min(rise, max);
+  double ground = Double.POSITIVE_INFINITY;
+  for (int i = 0; i < axleZ.length; i++) if (axle - axleZ[i] <= DERIVED_SAME_AXLE) ground = Math.min(ground, wheelBottom[i]);
+  rise = stoppedByAWall(rise, hullBottom - ground);
   return rise >= DERIVED_MIN_RISE ? new End(length, rise) : null;
  }
  /**

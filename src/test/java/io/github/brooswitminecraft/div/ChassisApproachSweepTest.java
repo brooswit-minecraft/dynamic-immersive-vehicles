@@ -147,14 +147,21 @@ class ChassisApproachSweepTest {
  @Test void aTallVehicleNeedsNothingAndTouchesNothing() {
   var car = CARS.get("tall");
   for (var slope : SLOPES) for (double deep : sweep(car, null, slope).values()) assertEquals(0, deep);
-  assertEquals(0, car.taper().frontRise());
-  assertEquals(0, car.taper().undersideRaise());
+  assertNull(car.taper());
+ }
+ @Test void aFullBlocksEdgeMeetsTheUprightFrontAndNotTheSlopeUnderIt() {
+  CARS.forEach((name, car) -> {
+   if (car.taper() == null) return;
+   var nose = car.boxes(car.taper()).get("front");
+   assertTrue(nose[1].y <= 1 - ChassisEndTaper.DERIVED_SPRING_GIVE + 1e-9, name + ": the slope ends at " + nose[1].y);
+  });
  }
  @Test void onFlatGroundTheWheelsCarryTheCar() {
   CARS.forEach((name, car) -> sweep(car, car.taper(), FLAT).forEach((box, deep) -> assertEquals(0, deep, name + " " + box)));
  }
  @Test void bothHalvesStillMeetAWallAtTheHullsOwnEnds() {
   CARS.forEach((name, car) -> {
+   if (car.taper() == null) return; // a plain box
    var boxes = car.boxes(car.taper());
    double upper = Double.NEGATIVE_INFINITY, lower = Double.NEGATIVE_INFINITY, tail = Double.POSITIVE_INFINITY;
    for (var p : boxes.get("upper")) upper = Math.max(upper, p.x);

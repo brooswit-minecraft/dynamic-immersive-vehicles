@@ -210,15 +210,36 @@ class ChassisEndTaperTest {
  private static ChassisEndTaper.Config lowCar(double clearance) {
   return ChassisEndTaper.derive(-3, 3, clearance, .8, d(1.6, 1.6, -1.8, -1.8), d(0, 0, 0, 0), d(.35, .35, .35, .35));
  }
- @Test void aLowLongNoseIsRaisedAsFarAsItsBoxAllows() {
+ @Test void aLowLongNoseIsRaisedAsFarAsAWallAllows() {
   var c = lowCar(.34);
   assertEquals(1.2, c.frontLength(), EPS, "nearly equal overhangs share the shorter one");
   assertEquals(1.2, c.rearLength(), EPS);
   assertTrue(c.undersideRaise() > 0);
-  double most = ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8; // of the whole box: the raise takes nothing away
+  double most = 1 - .15 - .34; // its box has room for .68, but then a full block's edge would meet the slope
   assertEquals(most, c.frontRise(), EPS);
   assertEquals(most, c.rearRise(), EPS);
   ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, c); // fits the box it was worked out for
+ }
+ @Test void aLowerNoseIsRaisedAsFarAsItsBoxAllows() {
+  var c = lowCar(.15);
+  assertEquals(ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8, c.frontRise(), EPS, "of the whole box: the raise takes nothing away");
+  assertTrue(c.undersideRaise() > 0);
+ }
+ @Test void aFullBlockIsAWallForEveryDerivedEnd() {
+  // Its edge must not meet the last part of a slope, which would lift the vehicle onto the block. The
+  // official Mustang's nose ended a few centimeters above it and climbed a wall it used to stop at.
+  int raised = 0;
+  for (double clearance = .1; clearance < 1.3; clearance += .05) for (double height : d(.3, .5, .8, 1.2, 2)) for (double overhang : d(.4, .8, 1.4, 2.2)) {
+   double axle = 3 - overhang;
+   var c = ChassisEndTaper.derive(-3, 3, clearance, height, d(axle, axle, -2, -2), d(0, 0, 0, 0), d(.35, .35, .35, .35));
+   if (c == null) continue;
+   for (double rise : d(c.frontRise(), c.rearRise())) if (rise > 0) {
+    raised++;
+    assertTrue(Math.abs(clearance + rise - ChassisEndTaper.DERIVED_WALL) > ChassisEndTaper.DERIVED_SPRING_GIVE - 1e-9,
+     clearance + " off the ground, " + height + " high, " + overhang + " past the axle: the slope ends at " + (clearance + rise));
+   }
+  }
+  assertTrue(raised > 100, "" + raised);
  }
  @Test void aNoseThatClearsTheSlopeStaysSquare() {
   assertNull(lowCar(1.25));
