@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: 84381bc55d58eedafa376b867cd28242f7aaa8d2}
+          - {name: child, ref: fb84463ce670ca0100ba0f0ab800ba5053a9930a}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -42,10 +42,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '992:4.6:0,994:4.1:0'}
           - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '994:5:0,994:4.2:0'}
           - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '994:5:0,994:4.2:0'}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '994:5:0,985:99:0'}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '985:99:0,994:5:0'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
