@@ -93,33 +93,6 @@ class TipSafeForceTest {
   assertEquals(tipsAt, TipSafeForce.onSlope(limit, 9e9), 1e-6, "never more than tips it");
   assertEquals(Double.POSITIVE_INFINITY, TipSafeForce.onSlope(Double.POSITIVE_INFINITY, 5000));
  }
- @Test void aLiftedEndLeavesLessForce() {
-  double[] z = {.625, .625, -.6875, -.6875}, y = {-QUAD_HEIGHT, -QUAD_HEIGHT, -QUAD_HEIGHT, -QUAD_HEIGHT};
-  for (boolean overFront : new boolean[]{true, false}) {
-   double end = overFront ? .625 : .6875, over = Math.atan(end / QUAD_HEIGHT), before = 1;
-   assertEquals(1, TipSafeForce.leftWhenLifted(z, y, overFront, 0));
-   for (double lean = .01; lean < over; lean += .01) {
-    double left = TipSafeForce.leftWhenLifted(z, y, overFront, lean);
-    assertTrue(left < before && left > 0, "falls all the way: " + left + " at " + lean);
-    // The same moments, taken about the wheels it stands on: weight on one side, force on the other.
-    double tipsAt = 450 * GRAVITY * end / QUAD_HEIGHT * left, reach = Math.hypot(end, QUAD_HEIGHT);
-    assertEquals(450 * GRAVITY * reach * Math.sin(over - lean), tipsAt * reach * Math.cos(over - lean), 1e-6);
-    before = left;
-   }
-   assertEquals(0, TipSafeForce.leftWhenLifted(z, y, overFront, over + .01), "past the point of no return");
-  }
-  // The quad that dipped its nose 26 to 30 degrees in full reverse pushed with twice what still tipped it.
-  double left = TipSafeForce.leftWhenLifted(z, y, true, Math.toRadians(26));
-  assertTrue(TipSafeForce.MARGIN > 2 * left, "left " + left);
- }
- @Test void onlyALeanOverThatEndCountsAndBadNumbersChangeNothing() {
-  double[] z = {1, -1}, y = {-1, -1};
-  assertEquals(1, TipSafeForce.leftWhenLifted(z, y, true, -.3));
-  assertEquals(1, TipSafeForce.leftWhenLifted(z, y, true, Double.NaN));
-  assertEquals(1, TipSafeForce.leftWhenLifted(new double[0], new double[0], true, .3));
-  assertEquals(1, TipSafeForce.leftWhenLifted(new double[]{-1, -2}, y, true, .3), "no wheels at that end");
-  assertEquals(1, TipSafeForce.leftWhenLifted(z, new double[]{1, 1}, true, .3));
- }
  @Test void aVehicleThatGetsUpTheSlopeAnywayKeepsItsLimit() {
   // A 450 kg quad on the same ramp: its 2.4 kN are twice what the slope takes.
   assertEquals(2402, TipSafeForce.onSlope(2402, 1190));

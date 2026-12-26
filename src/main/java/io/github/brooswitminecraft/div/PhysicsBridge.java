@@ -3597,18 +3597,15 @@ public final class PhysicsBridge {
   }
   /** {@link TipSafeForce#limit} for this body's wheels as installed right now. A trailer has none:
    * its hitch holds it level, which that calculation doesn't know about. */
-  private double tipSafeLimit(EntityVehicleF_Physics v, double[] z, double[] contactY, double gravity) {
+  private double tipSafeLimit(EntityVehicleF_Physics v, List<PartGroundDevice> wheels, Vector3d[] places, double gravity) {
    if (v.definition.motorized != null && v.definition.motorized.isTrailer) return Double.POSITIVE_INFINITY;
+   double[] z=new double[wheels.size()], contactY=new double[wheels.size()];
+   for (int i=0;i<z.length;i++) {
+    var wheel=wheels.get(i);
+    z[i]=places[i].z-center.z;
+    contactY[i]=places[i].y-wheel.getHeight()/2-center.y;
+   }
    return TipSafeForce.limit(mass,gravity,z,contactY,towedTrailers(v));
-  }
-  /** Which ends of the vehicle touched the ground last tick, for {@link TipSafeForce#leftWhenLifted}. */
-  private boolean frontStands=true, rearStands=true;
-  /** {@code limit} for a force that pushes the vehicle over its front wheels ({@code overFront}, as
-   * reversing and braking do) or over its rear ones, with that much {@code noseUp} from the road. */
-  private double whenLifted(double limit, double[] z, double[] contactY, boolean overFront, double noseUp) {
-   boolean lifted=overFront ? frontStands&&!rearStands : rearStands&&!frontStands;
-   if (!lifted || !Double.isFinite(limit)) return limit;
-   return limit*TipSafeForce.leftWhenLifted(z,contactY,overFront,overFront?-noseUp:noseUp);
   }
   /** What hangs on this body's hitches through joints right now, for {@link TipSafeForce}. */
   private List<TipSafeForce.Trailer> towedTrailers(EntityVehicleF_Physics v) {
@@ -3709,12 +3706,7 @@ public final class PhysicsBridge {
    // The shared drive/brake defaults, lowered for a vehicle light, short or tall enough to be
    // tipped over by them. Read fresh every tick like the tuning itself, so a config reload, a
    // different tire or another dimension's gravity counts at once.
-   double[] wheelZ=new double[wheels.size()], contactY=new double[wheels.size()];
-   for (int i=0;i<wheelZ.length;i++) {
-    wheelZ[i]=wheelPlaces[i].z-center.z;
-    contactY[i]=wheelPlaces[i].y-wheels.get(i).getHeight()/2-center.y;
-   }
-   double tipSafeLimit=tipSafeLimit(v,wheelZ,contactY,gravity);
+   double tipSafeLimit=tipSafeLimit(v,wheels,wheelPlaces,gravity);
    double groundDriveForce=tuning.driveForce, groundBrakeForce=tuning.brakeForce;
    // A slope pulls on a heavy vehicle, and on what it tows, harder than those defaults can. The
    // slope is the ground's, measured between last tick's wheel contacts: the body also points up
@@ -3725,15 +3717,10 @@ public final class PhysicsBridge {
    double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,hillPull);
    double hillBrakeForce=HillForce.brake(HeavyBrakes.force(groundBrakeForce,mass*gravity),
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
-   // Driving forward and braking backward lift the front, the other two lift the rear. While that
-   // end is off the ground, less force tips the vehicle further.
-   double noseUp=Math.asin(Math.max(-1,Math.min(1,bodyForward.y)))-Math.asin(grade);
-   double driveLimit=whenLifted(TipSafeForce.onSlope(tipSafeLimit,hillPull),wheelZ,contactY,selectedGearSign(v)<0,noseUp);
-   double brakeLimit=whenLifted(tipSafeLimit,wheelZ,contactY,velocity.dot(bodyForward)>0,noseUp);
-   if (Math.min(driveLimit,brakeLimit)<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
+   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
-    if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,driveLimit);
-    if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,brakeLimit);
+    if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,TipSafeForce.onSlope(tipSafeLimit,hillPull));
+    if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;
    if (aircraft==null) for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
@@ -4225,8 +4212,6 @@ public final class PhysicsBridge {
     hits.addAll(kept);
    }
    hill.update(hits.stream().map(WheelHit::point).toList(),bodyForward);
-   frontStands=hits.stream().anyMatch(h->wheelZ[h.wheelIndex()]>0);
-   rearStands=hits.stream().anyMatch(h->wheelZ[h.wheelIndex()]<0);
    // MINECRAFT-532: opt-in contact-aware axle drive-force sharing - deliberately AFTER the
    // anti-roll pass above, so the per-wheel `load` this consults is the FINAL, already-
    // redistributed contact load, not Phase 1's pre-anti-roll value. Builds grounded/load arrays
