@@ -3071,7 +3071,12 @@ public final class PhysicsBridge {
    * hidden) - an already-active vehicle transiently losing every active group mid-tick should
    * keep its last-known-good envelope rather than force a doomed rebuild attempt.
    */
+  private int stressBuilt=-1;
   boolean chassisBoundsChanged(EntityVehicleF_Physics v) {
+   // Throwaway stress build: a new body every second, also in the middle of a turn.
+   int stressNow=level.getServer().getTickCount();
+   if (stressBuilt<0) stressBuilt=stressNow;
+   if (stressNow%20==0 && stressBuilt!=stressNow) { System.out.println("DIVR "+stressNow+" "+v.definition.systemName); return true; }
    Vector3d[] bounds;
    try { bounds = computeChassisBounds(v); } catch (RuntimeException ignored) { return false; }
    Vector3d min=bounds[0], max=bounds[1];
@@ -3501,6 +3506,7 @@ public final class PhysicsBridge {
    r.m10=m.m01();r.m11=m.m11();r.m12=m.m21();
    r.m20=m.m02();r.m21=m.m12();r.m22=m.m22();r.convertToAngles();
    v.motion.set(velocity.x,velocity.y,velocity.z).scale(1/(20*v.speedFactor));
+   if (level.getServer().getTickCount()%5==0) System.out.println("DIVP "+level.getServer().getTickCount()+" "+v.definition.systemName+String.format(java.util.Locale.ROOT," %.3f %.3f %.3f %.2f %.2f %.2f",v.position.x,v.position.y,v.position.z,v.orientation.angles.x,v.orientation.angles.y,v.orientation.angles.z));
   }
   public InheritedRigidBodyVelocity captureReplacementState(EntityVehicleF_Physics v) {
    return PhysicsBridge.captureReplacementState(v, box, handle, center, twoBodyActive, halfExtents.y);
