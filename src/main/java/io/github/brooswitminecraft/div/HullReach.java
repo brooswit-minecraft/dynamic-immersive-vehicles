@@ -35,6 +35,30 @@ final class HullReach {
   return isEmpty() || growthBy(now) <= growthBy(atRest) ? now : atRest;
  }
 
+ /**
+  * Lengthens a trailer's hull so that it lies over its axles too, when all of them are outside it.
+  *
+  * Some packs give a trailer solid boxes only on its drawbar, metres ahead of its wheels. Taken for
+  * the whole trailer, that hull puts nearly all the weight on the truck's hook and almost none on the
+  * trailer's own wheels: the truck squats and lifts its front wheels, and the drawbar lies on the road.
+  * A hull that covers even one of its axles is left as its pack drew it.
+  *
+  * @param axles where each wheel's axle is, along the vehicle
+  * @param radii each wheel's radius
+  */
+ HullReach overAxles(double[] axles, double[] radii) {
+  if (isEmpty() || axles.length == 0) return this;
+  double rear = Double.POSITIVE_INFINITY, front = Double.NEGATIVE_INFINITY;
+  for (int i = 0; i < axles.length; i++) {
+   if (axles[i] >= min.z && axles[i] <= max.z) return this;
+   rear = Math.min(rear, axles[i] - radii[i]);
+   front = Math.max(front, axles[i] + radii[i]);
+  }
+  min.z = Math.min(min.z, rear);
+  max.z = Math.max(max.z, front);
+  return this;
+ }
+
  boolean isEmpty() { return !(min.x <= max.x); }
 
  /** How much longer, wider and taller this hull gets by taking in the other one, added up. */

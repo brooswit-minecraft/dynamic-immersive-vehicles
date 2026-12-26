@@ -3069,6 +3069,11 @@ public final class PhysicsBridge {
    }
    var hull=new HullReach().add(fixed);
    for (var places : moving) hull.add(fixed.lesser(places[0],places[1]));
+   if (v.definition.motorized != null && v.definition.motorized.isTrailer) {
+    var wheels=installedGroundParts(v);
+    hull.overAxles(wheels.stream().mapToDouble(g -> PartPlace.atRest(g).z).toArray(),
+      wheels.stream().mapToDouble(g -> g.getHeight()/2).toArray());
+   }
    return hull.bounds();
   }
   /**
