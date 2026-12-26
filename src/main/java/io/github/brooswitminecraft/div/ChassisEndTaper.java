@@ -56,7 +56,7 @@ import org.joml.Vector3dc;
  * {@link #assemblyInertiaAboutCom} reports the real value so a receipt can show the change
  * instead of hiding it.
  *
- * <p><b>Underside raise</b> ({@code chassisEndTaperUndersideRaise}, optional, default 0). A
+ * <p><b>Underside raise</b> ({@code chassisEndTaperUndersideRaise}, optional, else worked out). A
  * between-axle crest can hold a low car on the middle of its underside, which no end taper
  * reaches. A raise {@code u} lifts the bottom of the WHOLE target (central box and both end
  * boxes) by {@code u} and, so every piece keeps its center at {@code y = 0} (and the assembly's
@@ -97,7 +97,7 @@ public final class ChassisEndTaper {
    for (double length : new double[]{frontLength, rearLength}) if (!(Double.isFinite(length) && length > 0)) throw new IllegalArgumentException("chassisEndTaperLength must be > 0");
    if (!(Double.isFinite(frontRise) && frontRise >= 0)) throw new IllegalArgumentException("chassisEndTaperFrontRise must be >= 0");
    if (!(Double.isFinite(rearRise) && rearRise >= 0)) throw new IllegalArgumentException("chassisEndTaperRearRise must be >= 0");
-   if (frontRise == 0 && rearRise == 0) throw new IllegalArgumentException("at least one chassisEndTaper rise must be > 0");
+   if (frontRise == 0 && rearRise == 0 && undersideRaise == 0) throw new IllegalArgumentException("at least one chassisEndTaper rise must be > 0");
   }
  }
 
@@ -130,8 +130,8 @@ public final class ChassisEndTaper {
   * the underside at the very end has to clear a {@link #DERIVED_STEP} riser plus whatever a
   * {@link #DERIVED_SLOPE} slope climbs between the tire's own leading edge and the hull's end;
   * the rise is what the ground clearance leaves of that, bounded by the box. An end that clears it
-  * already stays square. Each end is worked out by itself and never starts past its own axle, so
-  * the hull between the axles is left as it is.
+  * already stays square. Each end is worked out by itself and never starts past its own axle. The
+  * hull between the axles only comes up where a crest would catch it ({@link #derivedRaise}).
   *
   * <p>When the axles are close together, like most trailers', the hull rests on them and on one of
   * its ends. That end keeps its square corner and only the other one is worked out. While a truck
@@ -163,15 +163,21 @@ public final class ChassisEndTaper {
   for (int i = 0; i < mirrored.length; i++) mirrored[i] = -axleZ[i];
   var front = restsOnFront ? null : derivedEnd(hullFront, foremost, hullBottom, targetHeight, half, axleZ, wheelBottom, radius);
   var rear = restsOnRear ? null : derivedEnd(-hullRear, -rearmost, hullBottom, targetHeight, half, mirrored, wheelBottom, radius);
-  if (front == null && rear == null) return null;
-  double frontLength = front != null ? front.length : rear.length, rearLength = rear != null ? rear.length : frontLength;
+  double raise = foremost - rearmost >= half / 2 ? derivedRaise(hullBottom, targetHeight, axleZ, wheelBottom) : 0;
+  if (front == null && rear == null && !(raise > 0)) return null;
+  double frontLength = front != null ? front.length : rear != null ? rear.length : half / 4, rearLength = rear != null ? rear.length : frontLength;
   // Ends that are nearly as long share the shorter length: that saves a box and stays clear of both axles.
   if (Math.min(frontLength, rearLength) >= DERIVED_SAME_LENGTH * Math.max(frontLength, rearLength)) frontLength = rearLength = Math.min(frontLength, rearLength);
   double frontRise = front != null ? Math.min(front.rise, DERIVED_MAX_STEEPNESS * frontLength) : 0;
   double rearRise = rear != null ? Math.min(rear.rise, DERIVED_MAX_STEEPNESS * rearLength) : 0;
+  if (raise > 0) {
+   // The ends start from the raised middle, on a box that is lower by the raise at the top as well.
+   double most = DERIVED_MAX_RISE_FRACTION * (targetHeight - 2 * raise);
+   frontRise = Math.max(0, Math.min(frontRise - raise, most)); rearRise = Math.max(0, Math.min(rearRise - raise, most));
+  }
   // A short, tall box may have no room for two ends that steep: less rise is still better than none.
-  for (int tries = 0; tries < 5 && (frontRise > 0 || rearRise > 0); tries++) {
-   var config = new Config(frontLength, rearLength, frontRise, rearRise, 0);
+  for (int tries = 0; tries < 5 && (frontRise > 0 || rearRise > 0 || raise > 0); tries++) {
+   var config = new Config(frontLength, rearLength, frontRise, rearRise, raise);
    try { plan(new Vector3d(1, targetHeight / 2, half), 1e6, config); return config; }
    catch (IllegalArgumentException noRoom) { frontRise *= .7; rearRise *= .7; }
   }
@@ -181,6 +187,33 @@ public final class ChassisEndTaper {
  public static Config derive(double hullRear, double hullFront, double hullBottom, double targetHeight,
    double[] axleZ, double[] wheelBottom, double[] radius) {
   return derive(hullRear, hullFront, hullBottom, targetHeight, axleZ, wheelBottom, radius, Double.NaN);
+ }
+ /** How far a flat underside comes down on the edge at the top of a {@link #DERIVED_SLOPE} slope for
+  * each block between the axles: half the bend for each half of the way. */
+ static final double DERIVED_CREST = Math.tan(Math.atan(DERIVED_SLOPE) / 2) / 2;
+ /** What the underside keeps clear of that edge, in blocks, for the springs to give. */
+ static final double DERIVED_CREST_GAP = .05;
+ /**
+  * How far the whole underside has to come up so that a crest passes under it. A low, long car else
+  * comes to lie on the middle of its box with its driven wheels in the air, and stays there. A pack's
+  * box is as low as the lowest thing on the car; the real one has a sill and an exhaust there, and
+  * Immersive Vehicles by itself lets it over.
+  *
+  * <p>Measured at the longest stretch with no axle under it, from the wheels' own lowest points.
+  * Zero for whatever clears that edge already, so for most vehicles nothing changes.
+  */
+ private static double derivedRaise(double hullBottom, double targetHeight, double[] axleZ, double[] wheelBottom) {
+  Integer[] order = new Integer[axleZ.length];
+  for (int i = 0; i < order.length; i++) order[i] = i;
+  java.util.Arrays.sort(order, java.util.Comparator.comparingDouble(i -> axleZ[i]));
+  double most = 0;
+  for (int i = 1; i < order.length; i++) {
+   int a = order[i - 1], b = order[i];
+   double clearance = hullBottom - (wheelBottom[a] + wheelBottom[b]) / 2;
+   most = Math.max(most, (axleZ[b] - axleZ[a]) * DERIVED_CREST + DERIVED_CREST_GAP - clearance);
+  }
+  most = Math.min(most, MAX_UNDERSIDE_RAISE_FRACTION * targetHeight);
+  return most >= DERIVED_MIN_RISE ? most : 0;
  }
  private record End(double length, double rise) {}
  /** What the end of the hull at {@code +hullEnd} needs, {@code null} for nothing. Every wheel on the

@@ -214,9 +214,9 @@ class ChassisEndTaperTest {
   var c = lowCar(.34);
   assertEquals(1.2, c.frontLength(), EPS, "nearly equal overhangs share the shorter one");
   assertEquals(1.2, c.rearLength(), EPS);
-  assertEquals(ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8, c.frontRise(), EPS);
-  assertEquals(ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8, c.rearRise(), EPS);
-  assertEquals(0, c.undersideRaise(), "the middle stays where it is");
+  double most = ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * (.8 - 2 * c.undersideRaise());
+  assertEquals(most, c.frontRise(), EPS);
+  assertEquals(most, c.rearRise(), EPS);
   ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, c); // fits the box it was worked out for
  }
  @Test void aNoseThatClearsTheSlopeStaysSquare() {
@@ -226,7 +226,7 @@ class ChassisEndTaperTest {
   assertEquals(0, c.rearRise());
  }
  @Test void wheelsAtTheVeryEndsNeedNothing() {
-  assertNull(ChassisEndTaper.derive(-1, 1, .2, .4, d(1.1, -1), d(0, 0), d(.4, .4)), "a bike's hull ends inside its wheels");
+  assertNull(ChassisEndTaper.derive(-1, 1, .3, .4, d(1.1, -1), d(0, 0), d(.4, .4)), "a bike's hull ends inside its wheels");
  }
  @Test void theHullUnderAWheelsOwnLeadingEdgeStillClearsASlab() {
   var c = ChassisEndTaper.derive(-.5, 1.6, .36, .44, d(1.25, 1.25, 0, 0), d(0, 0, 0, 0), d(.375, .375, .375, .375));
@@ -246,13 +246,50 @@ class ChassisEndTaperTest {
     if (c != null) ChassisEndTaper.plan(new Vector3d(.5, height / 2, half), 400, c);
    }
  }
+ // --- The underside between the axles.
+
+ /** The top of a 1-in-2 slope: how far below the edge the middle of the hull's underside would be
+  * when the car stands halfway over it, one axle on the slope and one on top. */
+ private static double lowestOverACrest(ChassisEndTaper.Config c, double clearance, double wheelbase) {
+  double raised = clearance + (c == null ? 0 : c.undersideRaise());
+  return raised - Math.tan(Math.atan(.5) / 2) * wheelbase / 2;
+ }
+ @Test void aLowLongCarsMiddleClearsACrest() {
+  // The official Mustang: 3.6 between its axles, .28 under its box, which is .80 high.
+  assertTrue(lowestOverACrest(null, .28, 3.6) < -.1, "with a plain box it lies on the edge");
+  var c = ChassisEndTaper.derive(-3, 3, .28, .8, d(1.8, 1.8, -1.8, -1.8), d(0, 0, 0, 0), d(.35, .35, .35, .35));
+  assertEquals(ChassisEndTaper.DERIVED_CREST_GAP, lowestOverACrest(c, .28, 3.6), EPS);
+  ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, c); // fits the box it was worked out for
+ }
+ @Test void aMiddleComesUpNoFurtherThanItsBoxAllows() {
+  for (double clearance : d(-.3, 0, .1)) {
+   var c = ChassisEndTaper.derive(-3, 3, clearance, .8, d(1.8, 1.8, -1.8, -1.8), d(0, 0, 0, 0), d(.35, .35, .35, .35));
+   assertEquals(ChassisEndTaper.MAX_UNDERSIDE_RAISE_FRACTION * .8, c.undersideRaise(), EPS);
+   ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, c);
+  }
+ }
+ @Test void aCarWithRoomUnderItKeepsItsWholeHull() {
+  assertEquals(0, lowCar(.6).undersideRaise());
+  assertEquals(0, ChassisEndTaper.derive(-3, 3, .3, .8, d(1.8, .6, -.6, -1.8), d(0, 0, 0, 0), d(.35, .35, .35, .35)).undersideRaise(), "axles close together leave no crest between them");
+ }
+ @Test void aRaisedMiddleWithoutOverhangsIsEnoughForATaper() {
+  var c = ChassisEndTaper.derive(-1.5, 1.5, .2, .8, d(1.6, -1.6), d(0, 0), d(.4, .4));
+  assertEquals(0, c.frontRise()); assertEquals(0, c.rearRise());
+  assertTrue(c.undersideRaise() > .15);
+ }
+ @Test void aTrailersFlatIsNeverRaised() {
+  for (double hook : d(Double.NaN, 6.5)) {
+   var c = ChassisEndTaper.derive(-4, 6, .1, 1, d(.2, .2, -1.45, -1.45), d(0, 0, 0, 0), d(.55, .55, .55, .55), hook);
+   assertEquals(0, c.undersideRaise());
+  }
+ }
  @Test void onlyARealDifferenceCountsAsOne() {
   var c = lowCar(.34);
   assertFalse(ChassisEndTaper.differs(null, null));
   assertTrue(ChassisEndTaper.differs(c, null));
   assertTrue(ChassisEndTaper.differs(null, c));
-  assertFalse(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.frontLength() + .01, c.frontRise(), c.rearRise())));
-  assertTrue(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.frontLength(), c.frontRise() - .1, c.rearRise())));
+  assertFalse(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.frontLength() + .01, c.rearLength(), c.frontRise(), c.rearRise(), c.undersideRaise())));
+  assertTrue(ChassisEndTaper.differs(c, new ChassisEndTaper.Config(c.frontLength(), c.rearLength(), c.frontRise() - .1, c.rearRise(), c.undersideRaise())));
  }
 
  // --- Wheel order, and ends that reached past their axle.
@@ -281,7 +318,7 @@ class ChassisEndTaperTest {
   var c = ChassisEndTaper.derive(-3, 3, .2, .8, d(0, 0, -2.8, -2.8), d(0, 0, 0, 0), d(.35, .35, .35, .35));
   assertEquals(2.4, c.frontLength(), EPS);
   assertEquals(.2, c.rearLength(), EPS);
-  assertEquals(.3, c.rearRise(), EPS);
+  assertEquals(.3, c.undersideRaise() + c.rearRise(), EPS, "the tail comes up as far as it needs, the middle's share included");
   assertWholeBetween(ChassisEndTaper.plan(new Vector3d(1, .4, 3), 1000, c), -2.8, .6);
  }
  /** The bottom of the hull is flat, at full depth and without a gap from one Z to the other. */
