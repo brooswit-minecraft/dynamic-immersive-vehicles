@@ -25,6 +25,16 @@ def turned(a, b):
     return atan2(sin(b - a), cos(b - a))
 
 
+def slides(steps, axle):
+    """Blocks per tick sideways at the axle, each over two ticks or more: a tick that puts back the tick before is a tremble, no slide."""
+    for i, (_, side, turn, _, ticks) in enumerate(steps):
+        way = side + axle * turn
+        if ticks < 2 and i + 1 < len(steps):
+            way, ticks = way + steps[i + 1][1] + axle * steps[i + 1][2], ticks + steps[i + 1][4]
+        if ticks > 1 or len(steps) == 1:
+            yield abs(way) / ticks
+
+
 def study(track, spans):
     """track: (tick, x, z, yaw, trailer x, trailer z, trailer yaw) while coupled, angles in degrees.
     spans: name -> (first tick, last tick). Gives {} when the trailer never turned, since its hook can't be found then."""
@@ -64,7 +74,7 @@ def study(track, spans):
             off = max(off, abs(degrees(turned(rolled, part[i][6]))))
         out[name] = {"blocks": round(sum(step[3] for step in mine), 2), "angle": [round(fold[0], 2), round(fold[-1], 1)],
                      "rolling trailer ends at": round(degrees(turned(part[-1][3], rolled)), 1), "farthest from it": round(off, 1),
-                     "sideways at the axle, most per tick": round(max(abs(side + axle * turn) / ticks for _, side, turn, _, ticks in mine), 4)}
+                     "sideways at the axle, most per tick": round(max(slides(mine, axle)), 4)}
     return out
 
 

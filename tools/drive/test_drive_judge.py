@@ -62,6 +62,12 @@ class TrailerPath(unittest.TestCase):
         self.assertLess(said["0:rolls"][judge.SLIDE], judge.SIDEWAYS)
         self.assertGreater(said["1:twisted"][judge.SLIDE], judge.SIDEWAYS)
 
+    def test_a_tremble_is_no_slide_but_a_drift_is(self):
+        steps = lambda *sideways: [(tick, side, 0., .2, 1) for tick, side in enumerate(sideways)]
+        self.assertAlmostEqual(max(trailer_path.slides(steps(0., .07, -.07, .07, 0.), 0.)), .035)
+        self.assertAlmostEqual(max(trailer_path.slides(steps(0., .07, .07, 0.), 0.)), .07)
+        self.assertAlmostEqual(max(trailer_path.slides([(2, .14, 0., .4, 2)], 0.)), .07)
+
     def test_a_trailer_that_never_turned_says_nothing(self):
         self.assertEqual(trailer_path.study(drive(10, 2.1, 0), {"0:all": (0, 50)}), {})
 
@@ -71,50 +77,165 @@ class TrailerPath(unittest.TestCase):
 
 
 class Judge(unittest.TestCase):
-    def faulty(self, words, change):
+    def faulty(self, words, *changes):
+        for change in changes:
+            result = copy.deepcopy(GOOD)
+            change(result)
+            found = judge.faults(result)
+            self.assertEqual([words in fault for fault in found], [True], found)
+
+    def later(self, coupled, end, **phases):
+        """GOOD, then more phases with the blocks driven in each: the trailer let go, taken again, ..."""
         result = copy.deepcopy(GOOD)
-        change(result)
-        self.assertEqual([words in fault for fault in judge.faults(result)], [True])
+        for name, blocks in phases.items():
+            name = f"{len(result)}:{name.replace('_', '-').replace('drive-on', 'drive on')}"
+            result[name] = {"minUp": 1, "blocks": blocks}
+            result["trailer"]["sharpest angle in"][name] = 2.
+        result["trailer"]["sharpest angle in"]["1:back unsteered"] = 20.  # nothing excuses a fold once the hook changed
+        result["trailer"].update({"coupled": coupled, "coupled at the end": end})
+        return result
 
     def test_a_fold_the_wheels_rolled_into_is_no_fault(self):
         self.assertEqual(judge.faults(GOOD), [])
 
     def test_other_folds_are(self):
-        self.faulty("jackknifed", lambda r: r["trailer"].pop(judge.ROLLING))
-        self.faulty("jackknifed", lambda r: r["trailer"][judge.ROLLING].pop("1:back unsteered"))
-        self.faulty("jackknifed", lambda r: r.update({"2:qa-recouple": {"minUp": 1, "blocks": 0}}))
+        self.faulty("jackknifed", lambda r: r["trailer"].pop(judge.ROLLING), lambda r: r["trailer"][judge.ROLLING].pop("1:back unsteered"))
+
+    def test_no_excuse_for_a_fold_once_the_hook_changed(self):
+        for change in ("qa_recouple", "qa_rehook"):
+            result = self.later([0, 1], 1, qa_uncouple=0, **{change: 0}, drive_on=5)
+            self.assertEqual(judge.faults(result), [])
+            result["trailer"]["sharpest angle in"]["1:back unsteered"] = 180.
+            self.assertEqual(len(judge.faults(result)), 1)
+            self.assertIn("jackknifed", judge.faults(result)[0])
 
     def test_a_dragged_trailer(self):
         self.faulty("pushed sideways", lambda r: r["trailer"][judge.ROLLING]["0:forward"].update({judge.SLIDE: .11}))
 
-    def test_tipping_throwing_and_not_coupling(self):
+    def test_tipping_and_throwing(self):
         self.faulty("the driven vehicle tips over", lambda r: r["0:forward"].update(minUp=-.9))
         self.faulty("the trailer tips over", lambda r: r["trailer"].update(minUp=.3))
-        self.faulty("never coupled", lambda r: r["trailer"].update(coupled=[0, 0]))
         self.faulty("moves 1.134 blocks", lambda r: r["farthest in one tick"].update({"driven vehicle": 1.134}))
-        self.faulty("doesn't drive on", lambda r: r.update({"2:drive on": {"minUp": 1, "blocks": .85}}))
-        self.assertEqual(judge.faults({"run": "new"}), ["nothing was driven"])
+
+    def test_a_trailer_that_comes_off(self):
+        self.faulty("never coupled", lambda r: r["trailer"].update({"coupled": [0, 0], "coupled at the end": 0}))
+        self.faulty("isn't coupled at the end", lambda r: r["trailer"].update({"coupled at the end": 0}))
+        self.faulty("came off", lambda r: r["trailer"].update(coupled=[0, 1]))
+        for result, words in ((self.later([0, 1], 0, qa_uncouple=0), None), (self.later([0, 1], 1, qa_uncouple=0), "still coupled"),
+                              (self.later([0, 1], 1, qa_uncouple=0, qa_recouple=0, drive_on=5), None),
+                              (self.later([0, 1], 0, qa_uncouple=0, qa_recouple=0, drive_on=5), "isn't coupled at the end"),
+                              (self.later([0, 1], 0, qa_rehook=0, drive_on=5), "isn't coupled at the end")):
+            found = judge.faults(result)
+            self.assertEqual([words in fault for fault in found], [True] if words else [], found)
+
+    def test_a_drive_that_didnt_happen(self):
+        self.faulty("doesn't move in '0:forward'", lambda r: r["0:forward"].update(blocks=0))
+        found = judge.faults(self.later([0, 1], 1, qa_uncouple=0, qa_recouple=0, drive_on=.85))
+        self.assertEqual(found, ["doesn't drive on after coupling: 0.85 blocks"])
+        steps = {"farthest in one tick": {"driven vehicle": 0}}
+        self.assertEqual(judge.faults({"run": "new", **steps}), ["nothing was driven"])
+        self.assertEqual(judge.faults({"run": "new", **steps, "0:still": {"minUp": 1, "blocks": 0}, "1:brake": {"minUp": 1, "blocks": 0}}), ["nothing was driven"])
+        self.assertEqual(judge.faults({"run": "new", **steps, "0:still": {"minUp": 1, "blocks": 0}, "1:forward": {"minUp": 1, "blocks": 4}, "2:coast": {"minUp": 1, "blocks": 0}}), [])
+
+    def test_every_figure_has_to_be_there(self):
+        places = ((("0:forward",), "minUp"), (("0:forward",), "blocks"), (("trailer",), "minUp"), (("trailer",), "coupled"), (("trailer",), "coupled at the end"),
+                  (("trailer", "sharpest angle in"), "0:forward"), (("trailer", judge.ROLLING, "0:forward"), judge.SLIDE),
+                  (("farthest in one tick",), "driven vehicle"), (("farthest in one tick",), "trailer"))
+        for path, key in places:
+            for value in ("gone", None, float("nan"), float("inf"), -float("inf"), "1", True, []):
+                result = copy.deepcopy(GOOD)
+                holder = result
+                for step in path:
+                    holder = holder[step]
+                if value == "gone":
+                    del holder[key]
+                else:
+                    holder[key] = value
+                found = json.loads(json.dumps(result)) and judge.faults(result)
+                self.assertEqual(["measured" in fault for fault in found], [True], (path, key, value, found))
+        for key in ("trailer", "farthest in one tick", "0:forward"):
+            self.assertTrue(judge.faults({**copy.deepcopy(GOOD), key: None}), key)
+        self.assertTrue(judge.faults({key: value for key, value in GOOD.items() if key != "farthest in one tick"}))
 
     def test_a_vehicle_without_a_trailer(self):
-        self.assertEqual(judge.faults({"run": "new", "0:forward": {"minUp": .9, "blocks": 3}}), [])
+        self.assertEqual(judge.faults({"run": "new", "0:forward": {"minUp": .9, "blocks": 3}, "farthest in one tick": {"driven vehicle": .2}}), [])
 
-    def test_the_joint_itself(self):
-        rows = ["ROW new 100,0", "ROW new 200,0"]
-        line = lambda tick, joint=7, valid="true", filters="20/20": f"DIVT K {tick} trailer joint={joint} valid={valid} impulse=(0) filters={filters}"
+
+def rows(run, *ticks, towing=1):
+    return [f"ROW {run} {tick}," + ",".join(["0"] * 13 + [str(towing)] + ["0"] * 7) for tick in ticks]
+
+
+def joint(tick, number=7, valid="true", filters="20/20"):
+    return f"DIVT K {tick} trailer joint={number} valid={valid} impulse=(0) filters={filters}"
+
+
+class Joint(unittest.TestCase):
+    def test_one_joint_whole_until_somebody_couples_again(self):
         once = {**GOOD, "2:qa-recouple": {"minUp": 1, "blocks": 0}}
-        for lines, result, words in ((["no joint"], GOOD, None), ([line(110), line(120)], GOOD, None), ([line(110), line(120, joint=8)], GOOD, "built anew 1 times"),
-                                     ([line(110), line(120, joint=8)], once, None), ([line(110), line(120, 8), line(130, 9)], once, "built anew 2 times"),
-                                     ([line(110, valid="false")], GOOD, "broken at tick 110"), ([line(110, filters="19/20")], GOOD, "19 of 20"),
-                                     ([line(50, valid="false"), line(110), line(201, 8), line(203, 9)], GOOD, None)):
-            found = judge.joint_faults(rows + lines, result)
+        for lines, result, words in (([joint(110), joint(130)], GOOD, None), ([joint(110), joint(130, 8)], GOOD, "built anew 1 times"),
+                                     ([joint(110), joint(130, 8)], once, None), ([joint(110), joint(120, 8), joint(130, 9)], once, "built anew 2 times"),
+                                     ([joint(110, valid="false")], GOOD, "broken at tick 110"), ([joint(110, filters="19/20")], GOOD, "19 of 20"),
+                                     ([joint(50, valid="false"), joint(110), joint(141, 8), joint(143, 9)], GOOD, None)):
+            found, unseen = judge.joint_check(rows("new", 100, 120, 140), lines, result)
             self.assertEqual([words in fault for fault in found], [True] if words else [], (lines, found))
+            self.assertEqual(unseen, "")
+
+    def test_what_the_log_doesnt_show_isnt_verified(self):
+        ticks = rows("new", *range(100, 400, 2))
+        every = [joint(tick) for tick in range(100, 400, 10)]
+        self.assertEqual(judge.joint_check(ticks, every, GOOD), ([], ""))
+        self.assertEqual(judge.joint_check(ticks, [], GOOD), ([], "the hitch joint isn't in this log"))
+        self.assertIn("around tick 2", judge.joint_check(ticks, every[:12], GOOD)[1])
+        self.assertIn("around tick 100", judge.joint_check(ticks, every[12:], GOOD)[1])
+        self.assertIn("around tick 1", judge.joint_check(ticks, every[:3] + every[20:], GOOD)[1])
+        apart = rows("new", *range(100, 200, 2)) + rows("new", *range(200, 300, 2), towing=0) + rows("new", *range(300, 400, 2))
+        self.assertEqual(judge.joint_check(apart, every[:10] + every[20:], GOOD), ([], ""))
+
+    def test_every_drive_in_a_log_has_its_own(self):
+        lines = ["FORCES logs/a/", joint(1), "FORCES logs/b/", joint(2), joint(3), "FORCES logs/other", joint(4)]
+        self.assertEqual({run: len(mine) for run, mine in judge.joint_lines(lines, ["a", "b"]).items()}, {"a": 1, "b": 2})
+        self.assertEqual({run: len(mine) for run, mine in judge.joint_lines([joint(1)], ["a", "b"]).items()}, {"a": 0, "b": 0})
+        self.assertEqual({run: len(mine) for run, mine in judge.joint_lines([joint(1)], ["a"]).items()}, {"a": 1})
+
+
+class Main(unittest.TestCase):
+    def run_it(self, lines, *options):
+        with redirect_stdout(io.StringIO()) as said:
+            code = judge.main(lines, options)
+        return code, said.getvalue()
+
+    def log(self, *results):
+        return [f"2026-01-01T00:00:00Z RESULT {json.dumps(result)}\n" for result in results]
 
     def test_exit_codes(self):
         bad = {**GOOD, "0:forward": {"minUp": 0, "blocks": 1}}
-        say = lambda *results: [f"2026-01-01T00:00:00Z RESULT {json.dumps(result)}\n" for result in results]
-        for lines, expect_fault, code in ((say(GOOD), False, 0), (say(GOOD, bad), False, 1), (say(bad), True, 0), (say(bad, GOOD), True, 1), ([], False, 1), ([], True, 1)):
-            with redirect_stdout(io.StringIO()):
-                self.assertEqual(judge.main(lines, expect_fault), code)
+        for lines, options, code in ((self.log(GOOD), (), 0), (self.log(GOOD, bad), (), 1), (self.log(bad), ("--expect-fault",), 0),
+                                     (self.log(bad, GOOD), ("--expect-fault",), 1), ([], (), 1), ([], ("--expect-fault",), 1)):
+            self.assertEqual(self.run_it(lines, *options)[0], code)
+
+    def test_a_missing_joint_is_said_and_can_fail(self):
+        code, said = self.run_it(self.log(GOOD))
+        self.assertEqual((code, "unverified: the hitch joint isn't in this log" in said), (0, True))
+        self.assertEqual(self.run_it(self.log(GOOD), "--need-joint")[0], 1)
+        whole = self.log(GOOD) + rows("new", 100, 120) + [joint(100), joint(120)]
+        code, said = self.run_it(whole, "--need-joint")
+        self.assertEqual((code, "unverified" in said), (0, False))
+
+    def test_a_broken_joint_in_the_second_of_two_drives(self):
+        second = {**GOOD, "run": "again"}
+        lines = self.log(GOOD, second) + rows("new", 100) + rows("again", 100) + ["FORCES x/new/", joint(100), "FORCES x/again/", joint(100, valid="false")]
+        code, said = self.run_it(lines)
+        self.assertEqual(code, 1)
+        self.assertIn("again truck: the hitch joint is broken at tick 100", said)
+        self.assertIn("new truck: no fault found", said)
+
+    def test_the_course_is_a_measurement_apart(self):
+        result = copy.deepcopy(GOOD)
+        result["trailer"][judge.ROLLING]["1:back unsteered"]["farthest from it"] = 44.
+        code, said = self.run_it(self.log(result))
+        self.assertEqual(code, 0)
+        self.assertIn("course: at most 44.0 degrees", said)
+        self.assertIn("Not judged here", said)
 
 
 if __name__ == "__main__":
