@@ -37,6 +37,10 @@ public abstract class VehicleMovementMixin implements MovedByRebuild {
   if (vehicle.world.isClient()) BodyTiltSuppression.recordClientOwnership(vehicle, divActive);
   if (!divActive) {
    div$streamed.forget();
+   // Handed back to Immersive Vehicles in the very tick a new body was due: that body's last movement
+   // was never sent, and Immersive Vehicles now moves the vehicle itself. So it starts from where
+   // clients last saw it, or it would stand elsewhere on their screens from now on.
+   vehicle.position.subtract(div$rebuildMotion);
    div$rebuildMotion.set(0, 0, 0);
    return;
   }
