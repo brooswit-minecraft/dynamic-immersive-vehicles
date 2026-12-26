@@ -138,6 +138,13 @@ public final class QuadTrace {
             if (!apart && new java.io.File("qa-uncouple").exists()) {
                 apart = true;
                 int held = car.towingConnections.size();
+                if (trailer != null && new java.io.File("qa-gone").exists()) {
+                    try {
+                        say("boxes gone at tick " + tick + ": " + Class.forName("io.github.brooswitminecraft.div.PhysicsBridge").getMethod("divtLoseBoxes", EntityVehicleF_Physics.class).invoke(null, trailer));
+                    } catch (ReflectiveOperationException error) {
+                        throw new IllegalStateException(error);
+                    }
+                }
                 if (held > 0) {
                     car.disconnectTrailer(0);
                 }

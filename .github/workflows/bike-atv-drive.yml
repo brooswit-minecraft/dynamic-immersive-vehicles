@@ -11,10 +11,10 @@ concurrency:
   cancel-in-progress: false
 env:
   # JUDGE_REF: main, whose tools/drive/judge.py judges every drive as it stands.
-  # NEW_REF: main with the exact heads of all 19 open pull requests; HOLD_REF: the same without the gentle coupling
-  NEW_REF: 93a5a68d1cc8bd87321cb27d968ede7f451adf0b
+  # NEW_REF: main with the exact heads of all 20 open pull requests; HOLD_REF: the same without #98, the body whose boxes are gone
+  NEW_REF: b9a108f549a1d09fcd8e3ff3eccff42cced33b54
   JUDGE_REF: ff4f17d62afd16e9142b01411e96eb197fa2244a
-  HOLD_REF: 10509369afe73ad4328d1699c93e9029ed188fb2
+  HOLD_REF: 93a5a68d1cc8bd87321cb27d968ede7f451adf0b
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,6 +29,15 @@ jobs:
         with: {gradle-version: '8.8'}
       # Only for this drive: the contact trace starts by itself, as a trailer never has any throttle of its own.
       - run: sed -i 's/contactTraceWindow.next(v.throttleVar.currentValue>0)/contactTraceWindow.next(v.throttleVar.currentValue>0||v.towedByConnection!=null\&\&v.towedByConnection.towingVehicle.throttleVar.currentValue>0)/' src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java && git diff --stat && test "$(git diff --numstat | cut -f1)" = 1
+      # Only for this drive, in both builds: takes a vehicle's boxes away as the engine does when its ground is unloaded.
+      - run: |
+          cat > /tmp/lose.txt <<'TXT'
+           public static String divtLoseBoxes(EntityVehicleF_Physics v) {
+            if (!(registry.get(v) instanceof Body body)) return "no body";
+            body.remove();
+            return v.definition.systemName+" body="+System.identityHashCode(body)+" active="+body.isActive();
+           }
+          TXT
       # Only for this drive: one short line per packet, client tick and server tick, to see why the client reads zero.
       - run: |
           python3 - <<'PY'
@@ -93,6 +102,9 @@ jobs:
           a='   if (level.getServer().getTickCount()%5==0) {'
           assert s.count(a)==1
           s=s.replace(a,'   if (level.getServer().getTickCount()%10==0) divtHitch(v);\n'+a)
+          a=' public static void step(EntityVehicleF_Physics vehicle) {'
+          assert s.count(a)==1
+          s=s.replace(a,open('/tmp/lose.txt').read()+a)
           open(p,'w').write(s)
           a='   drawings.put(connection.towedVehicle,'
           assert s.count(a)==1
@@ -122,7 +134,7 @@ jobs:
       - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/new.jar && sha256sum out/new.jar
       - uses: actions/checkout@v4
         with: {ref: '${{ env.HOLD_REF }}', path: hold, persist-credentials: false}
-      - run: cd hold && git rev-parse HEAD && gradle --no-daemon jar -x test && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" ../out/hold.jar && sha256sum ../out/*.jar
+      - run: cd hold && git rev-parse HEAD && python3 -c "p='src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java';s=open(p).read();a=' public static void step(EntityVehicleF_Physics vehicle) {';assert s.count(a)==1;open(p,'w').write(s.replace(a,open('/tmp/lose.txt').read()+a))" && gradle --no-daemon jar -x test && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" ../out/hold.jar && sha256sum ../out/*.jar
       - uses: actions/upload-artifact@v4
         with: {name: new-jar, path: out, retention-days: 2}
   drive:
@@ -133,22 +145,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@recover', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'iv-1@recover', expect: '', judge: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@recover', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'iv-1@recover', expect: '', judge: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'hold-1@crest', expect: '--expect-fault', judge: '--need-joint --expect-fault'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
           - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crestgo', expect: '', judge: '--need-joint'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crestgo', expect: '', judge: '--need-joint'}
           - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
           - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
           - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
           - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
           - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer', expect: '', judge: ''}
-          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '28', runs: 'new-1@rampsteer', expect: '', judge: ''}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crestgone', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'hold-1@crestgone', expect: '', judge: '--need-joint', crash: '1'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -189,13 +194,21 @@ jobs:
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
         run: |
           set -o pipefail
+          code=0
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
             --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --hold build/new/hold.jar --extra build/packs \
-            ${{ matrix.air }} ${{ matrix.expect }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar 2>&1 | tee build/drive.log
+            ${{ matrix.air }} ${{ matrix.expect }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar 2>&1 | tee build/drive.log || code=$?
+          crash="$(grep -hE 'NullPointerException|captureReplacementState|boxes gone at' build/drive/logs/*/server.log | cut -c1-220 | head -8 || true)"
+          echo "CRASH LINES: $crash"
+          if [ -n "${{ matrix.crash }}" ]; then
+            [ $code -ne 0 ] && grep -q captureReplacementState <<<"$crash" && echo "CRASHED AS EXPECTED without #98"
+          else
+            exit $code
+          fi
       # The drive's own output and every line about the hitch joint, held against the judge as it stands on main.
       - name: Judge with main's own judge
-        if: always()
+        if: always() && !matrix.crash
         run: |
           (cd judge && git rev-parse HEAD && sha256sum tools/drive/judge.py)
           cp build/drive.log build/judged.log
