@@ -23,7 +23,7 @@ public abstract class VehicleMovementMixin implements MovedByRebuild {
  @Unique private final StreamedMotion div$streamed = new StreamedMotion();
  /** Movement of this tick that a rebuilt physics body already made, not yet sent to clients. */
  @Unique private final Point3D div$rebuildMotion = new Point3D();
- @Override public void div$movedByRebuild(double x, double y, double z) { div$rebuildMotion.add(x, y, z); }
+ @Override public void div$movedByRebuild(double x, double y, double z) { }
  @Inject(method="performGroundOperations", at=@At("HEAD"), cancellable=true)
  private void div$ground(CallbackInfo ci) {
   if (PhysicsBridge.active((EntityVehicleF_Physics)(Object)this)) ci.cancel();
