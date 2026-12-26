@@ -61,6 +61,21 @@ class WheelRoadTest {
 
  // --- Which way each wheel is pushed.
 
+ /** A trailer on one axle, hitched 17 degrees nose-up on level ground. Its springs pushed the whole
+  * rig back with .29 of their load, enough to roll a 13 t truck off in neutral. */
+ @Test void oneAxleOfAHitchedTrailerDoesNotPushItsTruckBack() {
+  Vector3d up = new Quaterniond().rotateX(-Math.toRadians(17)).transform(new Vector3d(UP)), forward = new Vector3d(0, -up.z, up.y);
+  assertEquals(-.29, up.z, .005);
+  var road = new WheelRoad();
+  double[] level = road.follow(2, new int[]{0, 1}, new double[]{0, 0}, Double.NaN);
+  for (double slope : level) assertEquals(0, WheelRoad.push(up, forward, slope).z, 1e-12);
+  // On a ramp it is pushed straight out of the ramp.
+  assertEquals(-Math.sin(Math.atan(.25)), WheelRoad.push(up, forward, new WheelRoad().follow(2, new int[]{0, 1}, new double[]{.25, .25}, Double.NaN)[0]).z, 1e-12);
+  // Where the ground can't be read it stays as it was, and comes back with the first reading.
+  double[] unread = road.follow(2, new int[]{0, 1}, new double[]{Double.NaN, 0}, Double.NaN);
+  assertEquals(0, up.distance(WheelRoad.push(up, forward, unread[0])), 1e-12);
+  assertEquals(0, road.follow(2, new int[]{0, 1}, new double[]{0, 0}, Double.NaN)[0], 0);
+ }
  /** The case of the review of #85: the front wheels are on a 1-in-2 rise, the rear ones still on the flat. */
  @Test void wheelsOnTheFlatAreNotPushedBackWhileTheFrontClimbs() {
   for (double nose : new double[]{0, 6, 13, 20}) {

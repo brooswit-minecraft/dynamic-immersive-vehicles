@@ -619,9 +619,11 @@ Springs push a vehicle straight out of the road it stands on, not along its own 
 Each wheel goes by the ground right under it, half a block ahead and behind: where a
 ramp starts, the rear wheels still stand on the flat and aren't pushed back.
 A truck may stand a few degrees nose-up on a flat road, and with the push along the
-body it rolled backwards. Sideways the push still follows the body, because bikes
-turn on their lean, and a vehicle whose wheels can't tell the slope (in the air, on
-one axle) keeps the push along its body.
+body it rolled backwards. The same goes for a hitched trailer on one axle: its hitch
+holds the nose up, and its wheels still stand on the road. Sideways the push still
+follows the body, because bikes turn on their lean, and a vehicle whose wheels can't
+tell the slope (in the air, on one axle with nothing towing it) keeps the push along
+its body.
 
 `marineSteerDegrees` (optional, 0-60 degrees) is an independent steering
 limit for water-propeller thrust direction (float-only hulls, and the water
