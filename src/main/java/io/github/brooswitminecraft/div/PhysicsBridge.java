@@ -2,6 +2,7 @@ package io.github.brooswitminecraft.div;
 
 import net.neoforged.neoforge.common.NeoForge;
 import dev.ryanhcode.sable.api.physics.constraint.GenericConstraintConfiguration;
+import dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle;
 import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.physics.mass.MassData;
@@ -271,6 +272,12 @@ public final class PhysicsBridge {
  // vehicle whose active VehicleBody is a Body (ground/flight/rotor) - a BuoyantBody has no
  // pose/anchor API for a joint to connect to; see Classification's class doc.
  private static final HitchRegistry<EntityVehicleF_Physics> hitches = new HitchRegistry<>();
+ /** Trailers that are still on their way to the hitch they were coupled to from a distance, see {@link HitchDraw}. */
+ private static final java.util.Map<EntityVehicleF_Physics, Drawing> drawings = new java.util.WeakHashMap<>();
+ private static final class Drawing {
+  final GenericConstraintHandle joint; final HitchDraw draw; long tick;
+  Drawing(GenericConstraintHandle joint, HitchDraw draw, long tick) { this.joint = joint; this.draw = draw; this.tick = tick; }
+ }
  static final double DT = .05;
  private PhysicsBridge() {}
  private static Overrides.Tuning tuning(JSONVehicle definition) {
@@ -847,7 +854,7 @@ public final class PhysicsBridge {
   boolean alreadyActive = registry.isActive(v);
   if (brokenDefinitions.contains(definition)) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "brokenDefinition:"+key); return deactivate(v); }
   if (!ground && !floating) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "ineligible:"+key); return deactivate(v); }
-  replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.release(v); old.remove(); });
+  replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.replacing(v); old.remove(); });
   // Geometry and installed-part mode changes replace the existing native assembly before
   // activation. Capture current native pose/velocity first; never run two force owners.
   TickPlan rebuildPlan = registry.get(v) instanceof Body
@@ -861,7 +868,7 @@ public final class PhysicsBridge {
    // halves). Re-seed each new center with v + omega x offset, retaining state on failure.
    pendingInheritedVelocity.stage(v, existingBody.captureReplacementState(v));
    var old = registry.deactivate(v);
-   if (old != null) { hitches.release(v); old.remove(); }
+   if (old != null) { hitches.replacing(v); old.remove(); }
   }
   // No `ground &&` gate any more (MINECRAFT-545): a towed float-only hull now waits for its
   // towing vehicle's own hitchable body exactly like a towed ground/flight/rotor vehicle does.
@@ -919,7 +926,10 @@ public final class PhysicsBridge {
   // reconcileOrRollBack/rollBackOnHitchFailure and HitchRegistry.isCoherentlyJointedTo for why
   // that, not alreadyActive or mere joint-map membership, is the fact that actually matters.
   EntityVehicleF_Physics desired = towingVehicleActive ? towedByConnection.towingVehicle : null;
-  return reconcileOrRollBack(registry, hitches, v, hitches.isCoherentlyJointedTo(v, desired), () -> reconcileHitch(v, towedByConnection), VehicleBody::remove);
+  return reconcileOrRollBack(registry, hitches, v, hitches.isCoherentlyJointedTo(v, desired, coupling(towedByConnection)), () -> reconcileHitch(v, towedByConnection), VehicleBody::remove);
+ }
+ private static HitchRegistry.Coupling coupling(TowingConnection c) {
+  return c == null ? null : new HitchRegistry.Coupling(c.towingEntity, c.hitchConnection, c.towedEntity, c.hookupConnection);
  }
  /** Whether the given towing vehicle's own active VehicleBody exposes {@link HitchAnchor} - a
   * ground/flight/rotor {@code Body} or (MINECRAFT-545) a float-only {@link BuoyantBody} - rather
@@ -1090,7 +1100,9 @@ public final class PhysicsBridge {
   try {
    // MINECRAFT-545: either side can now be a ground/flight/rotor Body or a float-only
    // BuoyantBody - createHitch only needs each side's HitchAnchor surface.
-   hitches.reconcile(v, desired, () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection));
+   hitches.reconcile(v, desired, coupling(connection), () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
+     (towing, filters) -> addHitchContactFilters((HitchAnchor)registry.get(towing), (HitchAnchor)registry.get(v), filters), PhysicsBridge::solidsTouch);
+   drawTogether(v);
    return true;
   } catch (RuntimeException transientFailure) {
    return false;
@@ -1196,11 +1208,65 @@ public final class PhysicsBridge {
      + " linearVelocity=" + (trailerHandle != null ? trailerHandle.getLinearVelocity(new Vector3d()) : "n/a")
      + " angularVelocity=" + (trailerHandle != null ? trailerHandle.getAngularVelocity(new Vector3d()) : "n/a"));
   }
-  var config = new GenericConstraintConfiguration(hitchOffset, hookupOffset,
-    connectionRotationVehicleLocal(connection.towingVehicle.orientation, connection.towingEntity, connection.hitchConnection.rot),
-    connectionRotationVehicleLocal(connection.towedVehicle.orientation, connection.towedEntity, connection.hookupConnection.rot).invert(),
-    HitchJoint.lockedAxes(connection.hitchConnection.mounted, connection.hitchConnection.restricted));
-  return SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline().addConstraint(towing.box(), trailer.box(), config);
+  Quaterniond hitchTurn = connectionRotationVehicleLocal(connection.towingVehicle.orientation, connection.towingEntity, connection.hitchConnection.rot);
+  Quaterniond hookTurn = connectionRotationVehicleLocal(connection.towedVehicle.orientation, connection.towedEntity, connection.hookupConnection.rot).invert();
+  drawings.remove(connection.towedVehicle);
+  HitchDraw draw = null;
+  if (towing.box().isActive() && trailer.box().isActive()) {
+   towing.box().updatePose(); trailer.box().updatePose();
+   var front = towing.box().getPose(); var back = trailer.box().getPose();
+   draw = HitchDraw.between(hitchOffset, hitchTurn, front.position(), front.orientation(), hookupOffset, hookTurn, back.position(), back.orientation(),
+     connection.hitchConnection.mounted || connection.hitchConnection.restricted);
+  }
+  PhysicsConstraintHandle joint = SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline().addConstraint(towing.box(), trailer.box(),
+    new GenericConstraintConfiguration(hitchOffset, draw == null ? hookupOffset : draw.point(), hitchTurn, draw == null ? hookTurn : draw.turn(),
+      HitchJoint.lockedAxes(connection.hitchConnection.mounted, connection.hitchConnection.restricted)));
+  if (draw != null && joint != null) {
+   if (!(joint instanceof GenericConstraintHandle movable)) { joint.remove(); throw new IllegalStateException("a hitch joint whose ends can't be moved"); }
+   drawings.put(connection.towedVehicle, new Drawing(movable, draw, towing.level().getGameTime()));
+  }
+  return joint;
+ }
+ /** Moves a trailer that was coupled from a distance on towards its hitch, once per game tick. */
+ private static void drawTogether(EntityVehicleF_Physics v) {
+  Drawing drawing = drawings.get(v);
+  if (drawing == null) return;
+  if (!hitches.isHeldBy(v, drawing.joint) || !(registry.get(v) instanceof HitchAnchor trailer)) { drawings.remove(v); return; }
+  long now = trailer.level().getGameTime();
+  if (now == drawing.tick) return;
+  drawing.tick = now;
+  boolean there = drawing.draw.advance(.05);
+  drawing.joint.setFrame2(drawing.draw.point(), drawing.draw.turn());
+  if (there) drawings.remove(v);
+ }
+ /**
+  * Switches off contacts between two coupled vehicles: a joint without locked axes for every pair
+  * of their solid pieces, the same filter {@link ChassisEndTaperBodies} uses. A fifth-wheel or
+  * gooseneck trailer's nose belongs over the truck's bed, inside the one box that stands for the
+  * whole truck. With contacts on, the solver pushes the two apart as hard as the hitch holds them
+  * together, and the pair throws itself over while it stands still.
+  *
+  * <p>IV itself goes further: it never collides a vehicle with anything it tows, however far down
+  * the chain. Here only a vehicle and the one hitched directly to it pass through each other. In a
+  * chain A-B-C, A and C still collide, as either does with every other vehicle.
+  */
+ private static void addHitchContactFilters(HitchAnchor towing, HitchAnchor trailer, List<PhysicsConstraintHandle> filters) {
+  var pipeline = SubLevelContainer.getContainer(towing.level()).physicsSystem().getPipeline();
+  for (var front : towing.solids()) for (var back : trailer.solids()) {
+   PhysicsConstraintHandle filter = pipeline.addConstraint(front, back, new GenericConstraintConfiguration(new Vector3d(), new Vector3d(), new Quaterniond(), new Quaterniond()));
+   if (filter == null) throw new IllegalStateException("hitch contact filter construction returned null");
+   filters.add(filter);
+   if (!filter.isValid()) throw new IllegalStateException("hitch contact filter construction returned an invalid handle");
+   filter.setContactsEnabled(false);
+  }
+ }
+ /** Whether any solid piece of the one reaches into the other's right now, see {@link HitchRegistry#reconcile}. */
+ private static boolean solidsTouch(EntityVehicleF_Physics trailer, EntityVehicleF_Physics towing) {
+  if (!(registry.get(trailer) instanceof HitchAnchor back) || !(registry.get(towing) instanceof HitchAnchor front)) return false;
+  for (var solids : List.of(front.solids(), back.solids())) for (var solid : solids) { if (!solid.isActive()) return false; solid.updatePose(); }
+  for (var a : front.solids()) for (var b : back.solids())
+   if (SolidOverlap.touching(a.getPose().position(), a.getPose().orientation(), a.getHalfExtents(), b.getPose().position(), b.getPose().orientation(), b.getHalfExtents())) return true;
+  return false;
  }
  /**
   * A hitch/hookup connection's own {@code pos}, converted to vehicle-root-local: unchanged when
@@ -2123,7 +2189,7 @@ public final class PhysicsBridge {
  }
  public static void unload(Object level) {
   removeIndependentResources(
-    new java.util.function.BooleanSupplier[]{ () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true },
+    new java.util.function.BooleanSupplier[]{ () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true, () -> true },
     new Runnable[]{
       () -> registry.removeIf((v, b) -> b.level() == level, PhysicsBridge::cleanupOneRegisteredBody),
       // Review 53399: same independent sweep as cleanup() above, matched on the unloading level
@@ -2136,7 +2202,8 @@ public final class PhysicsBridge {
       () -> hPatternTargetByEngine.keySet().removeIf(engine -> ((WorldAccessor)engine.world).div$level() == level),
       () -> hPatternLastUpdateTick.keySet().removeIf(engine -> ((WorldAccessor)engine.world).div$level() == level),
       () -> hPatternTrackers.keySet().removeIf(engine -> ((WorldAccessor)engine.world).div$level() == level),
-      () -> wheelAuxOwner.keySet().removeIf(v -> ((WorldAccessor)v.world).div$level() == level) });
+      () -> wheelAuxOwner.keySet().removeIf(v -> ((WorldAccessor)v.world).div$level() == level),
+      () -> hitches.forgetLeftovers(v -> ((WorldAccessor)v.world).div$level() == level) });
  }
  private static Vec3 vec(Vector3d v) { return new Vec3(v.x,v.y,v.z); }
  /**
@@ -3148,6 +3215,12 @@ public final class PhysicsBridge {
   // same way it now treats a BuoyantBody.
   public BoxPhysicsObject box() { return box; }
   public Vector3dc center() { return center; }
+  public List<BoxPhysicsObject> solids() {
+   var solids=new java.util.ArrayList<BoxPhysicsObject>(List.of(box));
+   if (upperBox!=null) solids.add(upperBox);
+   if (endTaper!=null) for (var piece : endTaper.pieces()) solids.add(piece.box());
+   return solids;
+  }
   /**
    * MINECRAFT-545/547 (John's comment 55116 - "partial two-body survivor cleanup"): made
    * idempotent and partial-survivor-safe. The single-body branch now skips the native call
