@@ -51,4 +51,32 @@ class AircraftThrustTest {
   assertEquals(blocksPerTickSquared * 20 * 20, AircraftThrust.newtons(force, factor) / mass, 1e-12);
   assertEquals(0, AircraftThrust.newtons(Double.NaN, factor));
  }
+
+ @Test void aWingLiftsAsMuchAsItDoesInIvAtTheSameSpeedThroughTheWorld() {
+  // IV works lift out from the airspeed, 1 / factor times the speed through the world. The force grows with
+  // its square, and moves the vehicle through the world by factor times as much.
+  double world = 20, factor = 0.35, area = 16, coefficient = .6;
+  double here = FlightForces.aeroForce(coefficient, area, FlightForces.dynamicPressure(AIR, world) * AircraftThrust.airForceScale(factor));
+  double grows = FlightForces.aeroForce(coefficient, area, FlightForces.dynamicPressure(AIR, 2 * world) * AircraftThrust.airForceScale(factor));
+  assertEquals(4 * here, grows, 1e-9);
+  double iv = FlightForces.aeroForce(coefficient, area, FlightForces.dynamicPressure(AIR, AircraftThrust.airspeed(world, factor)));
+  assertEquals(iv * factor, here, 1e-9);
+ }
+
+ @Test void aVehicleWithNoSpeedFactorKeepsTheWorldSpeed() {
+  assertEquals(12, AircraftThrust.airspeed(12, 0));
+  assertEquals(1, AircraftThrust.airForceScale(0));
+  assertEquals(12, AircraftThrust.airspeed(12, 1));
+ }
+
+ @Test void aRotorLiftsMoreThanItsHelicopterWeighs() {
+  // The Bell 206 of the official pack: rotor 570 inches, 477 rpm and a pull speed of 28.25 with full collective.
+  double weight = 1900 * 11;
+  double full = AircraftThrust.newtons(AircraftThrust.propeller(570, 477, 28.25, 0, AIR), .35);
+  assertTrue(full > 1.5 * weight && full < 4 * weight, "full collective lifts " + full + " N of " + weight);
+  // Without any collective it pushes down a little and can't hold the helicopter.
+  assertTrue(AircraftThrust.newtons(AircraftThrust.propeller(570, 388, -1.48, 0, AIR), .35) <= 0);
+  // Climbing takes some of the lift away.
+  assertTrue(AircraftThrust.propeller(570, 477, 28.25, 5, AIR) < AircraftThrust.propeller(570, 477, 28.25, 0, AIR));
+ }
 }

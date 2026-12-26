@@ -64,7 +64,9 @@ each vehicle from IV's own definition at the moment it is needed:
   and along each one's own axis, so more or bigger engines pull harder and one
   dead engine pulls to its side; a vehicle whose own config entry sets
   `driveForce` keeps that one force along the nose instead, linear in the
-  throttle. On the ground it stands, steers and brakes on its own landing gear
+  throttle. Wings, control surfaces and propellers in content packs are made for
+  IV's own airspeed, which is a vehicle's speed through the world divided by its
+  speed factor (0.35), so the forces here are worked out from that too. On the ground it stands, steers and brakes on its own landing gear
   (see below). A blimp with a configured, nonzero `ballastVolume`
   additionally gets mass/gravity-compatible neutral-buoyancy lift plus
   ballast trim - gated and scaled the way IV's own ballast system is, not a
@@ -109,8 +111,10 @@ each vehicle from IV's own definition at the moment it is needed:
   deactivated or stuck on the ground solver): a server-owned Sable rigid body
   using a separate rotor force model instead of the fixed-wing model above,
   which has no wing for a rotorcraft to generate lift from - collective-pitch
-  vertical thrust from throttle, cyclic tilt from elevator/aileron input that
-  steers that thrust vector forward/sideways for the hover-to-forward-flight
+  vertical thrust from what its own rotors lift with at their size, speed and
+  blade pitch, by IV's own formula (a vehicle whose own config entry sets
+  `driveForce` keeps that force times the collective instead), cyclic tilt
+  from elevator/aileron input that steers that thrust vector forward/sideways for the hover-to-forward-flight
   transition and separately drives attitude (roll/pitch) torque, and
   rudder-driven yaw/anti-torque authority. Unlike a fixed-wing control
   surface, this attitude and yaw authority scales with available thrust, not

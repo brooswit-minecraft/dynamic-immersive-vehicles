@@ -4847,7 +4847,8 @@ public final class PhysicsBridge {
    Vector3d localVelocity=inverse.transform(new Vector3d(velocity));
    double forwardSpeed=localVelocity.z, verticalSpeed=localVelocity.y, lateralSpeed=localVelocity.x;
    double speed=velocity.length();
-   double dynamicPressure=FlightForces.dynamicPressure(AIR_DENSITY,speed);
+   // Wings, hulls and control surfaces in content packs are made for IV's own airspeed, like propellers.
+   double dynamicPressure=FlightForces.dynamicPressure(AIR_DENSITY,speed)*AircraftThrust.airForceScale(v.speedFactor);
    double angleOfAttack=Math.atan2(-verticalSpeed,Math.abs(forwardSpeed));
    double sideslip=Math.atan2(lateralSpeed,Math.abs(forwardSpeed));
    double liftCoeff=FlightForces.liftCoefficient(angleOfAttack,tuning.stallAngleDegrees,tuning.liftSlope);
@@ -4958,12 +4959,8 @@ public final class PhysicsBridge {
    for (var part : v.allParts) {
     if (part.isSpare || part.definition==null) continue;
     double push;
-    // Like IV, from the part's whole orientation: localOrientation leaves out the part it sits on.
-    Vector3d axis=new Vector3d(
-      v.orientation.m00*part.orientation.m02+v.orientation.m10*part.orientation.m12+v.orientation.m20*part.orientation.m22,
-      v.orientation.m01*part.orientation.m02+v.orientation.m11*part.orientation.m12+v.orientation.m21*part.orientation.m22,
-      v.orientation.m02*part.orientation.m02+v.orientation.m12*part.orientation.m12+v.orientation.m22*part.orientation.m22);
-    double axialSpeed=localVelocity.dot(axis);
+    Vector3d axis=thrustAxis(v,part);
+    double axialSpeed=AircraftThrust.airspeed(localVelocity.dot(axis),v.speedFactor);
     if (part instanceof PartPropeller propeller && propeller.definition.propeller!=null && !propeller.definition.propeller.isRotor) {
      found=true;
      if (propeller.isInLiquid()) continue;
@@ -4982,6 +4979,34 @@ public final class PhysicsBridge {
     yaw+=push*((place.z-center.z)*axis.x-(place.x-center.x)*axis.z);
    }
    return found?yaw:Double.NaN;
+  }
+  /**
+   * The lift of a helicopter's own rotors along the body's up axis, in newtons, from their size,
+   * speed and the blade pitch the collective gives them. A tail rotor points sideways and so adds
+   * none. {@code NaN} if the vehicle's settings give a {@code driveForce} of their own.
+   */
+  private double installedRotorLift(EntityVehicleF_Physics v, Vector3d localVelocity) {
+   var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
+   if (configured!=null && configured.driveForce!=null) return Double.NaN;
+   v.airDensity=AircraftThrust.airDensity(v.position.y-v.seaLevel,v.world.getMaxHeight());
+   double lift=0;
+   for (var part : v.allParts) {
+    if (part.isSpare || !(part instanceof PartPropeller rotor) || rotor.definition==null || rotor.definition.propeller==null
+      || !rotor.definition.propeller.isRotor || rotor.isInLiquid()) continue;
+    Vector3d axis=thrustAxis(v,part);
+    double push=AircraftThrust.propeller(rotor.definition.propeller.diameter,((PartPropellerAccessor)rotor).div$currentRPM(),
+      rotor.desiredLinearVelocity,AircraftThrust.airspeed(localVelocity.dot(axis),v.speedFactor),v.airDensity);
+    lift+=AircraftThrust.newtons(push,v.speedFactor)*axis.y;
+   }
+   return Math.max(0,lift);
+  }
+  /** Which way a propeller, rotor or jet points, on the vehicle's own axes. Like IV, from the part's
+   * whole orientation: localOrientation leaves out the part it sits on. */
+  private static Vector3d thrustAxis(EntityVehicleF_Physics v, minecrafttransportsimulator.entities.instances.APart part) {
+   return new Vector3d(
+     v.orientation.m00*part.orientation.m02+v.orientation.m10*part.orientation.m12+v.orientation.m20*part.orientation.m22,
+     v.orientation.m01*part.orientation.m02+v.orientation.m11*part.orientation.m12+v.orientation.m21*part.orientation.m22,
+     v.orientation.m02*part.orientation.m02+v.orientation.m12*part.orientation.m12+v.orientation.m22*part.orientation.m22);
   }
   /**
    * A rotorcraft (installed rotor propeller - {@link Classification#isRotorcraft}): no wing, so
@@ -5037,7 +5062,9 @@ public final class PhysicsBridge {
    double throttle=0;
    for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running) throttle=v.throttleVar.currentValue;
    double collective=RotorForces.collective(throttle);
-   double thrust=RotorForces.lift(collective,tuning.driveForce);
+   Vector3d linearVelocity=handle.getLinearVelocity(new Vector3d());
+   double thrust=installedRotorLift(v,inverse.transform(new Vector3d(linearVelocity)));
+   if (Double.isNaN(thrust)) thrust=RotorForces.lift(collective,tuning.driveForce);
    // MINECRAFT-522: tuning.cyclicLimitDegrees/cyclicAuthorityScale/yawAuthorityScale are read
    // live off this tick's tuning object (same as driveForce above), not cached at construction -
    // see applyLiveSafeFields. Overrides.resolved always fills these from FALLBACK (20deg/1.0/1.0)
@@ -5067,7 +5094,6 @@ public final class PhysicsBridge {
    // coefficient pieces stepFlight's own parasitic drag already consumes (AIR_DENSITY,
    // motorized.dragCoefficient, the wingArea/crossSectionalArea reference-area fallback - see
    // stepFlight's own identical pattern just below this method) rather than an arbitrary scalar.
-   Vector3d linearVelocity=handle.getLinearVelocity(new Vector3d());
    double referenceArea=motorized.wingArea>0 ? motorized.wingArea : motorized.crossSectionalArea;
    force.add(RotorForces.translationalDragForce(linearVelocity,mass,AIR_DENSITY,motorized.dragCoefficient,referenceArea,tuning.rotorAirDragCoefficient,DT));
    Vector3d linearImpulse=force.mul(DT);
