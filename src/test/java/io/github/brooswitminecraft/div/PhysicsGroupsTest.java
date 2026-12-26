@@ -47,7 +47,8 @@ class PhysicsGroupsTest {
   assertEquals(List.of(), problems);
  }
  @Test void aBrokenFileIsLeftOutWholeAndTheOthersStillCount() {
-  for (String broken : List.of("[]", "{}", "{\"format\": 2, \"vehicles\": {}}", "{\"format\": 1}", file("trike", "", ""),
+  for (String broken : List.of("[]", "{}", "{\"format\": 2, \"vehicles\": {}}", "{\"format\": \"1\", \"vehicles\": {}}", "{\"format\": 1.5, \"vehicles\": {}}", "{\"format\": 1}", file("trike", "", ""),
+    file("a:Trike", "", ""), file("a:trike:b", "", ""), file(":trike", "", ""), file("a:trike", "\"a:my group\"", ""), file("a:trike", "", "\"a/b:c\""),
     file("a:trike", "3", ""), file("a:trike", "\"narrow\"", ""), "{\"format\": 1, \"vehicles\": {\"a:car\": {\"add\": [" + NARROW + "]}, \"a:trike\": 3}}")) {
    problems.clear();
    var files = read("a:broken", broken, "b:good", file("b:bike", SINGLE, ""));
