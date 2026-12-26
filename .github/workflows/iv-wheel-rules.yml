@@ -15,17 +15,13 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - run: |
-          python3 qa/tmp/fetch_pins.py sickos/mods build/packs immersive-vehicles.pw belroft trin unu
+          python3 qa/tmp/fetch_pins.py sickos/mods build/packs immersive-vehicles.pw belroft trin unu official vehicle
           J=$(ls build/packs/Immersive*.jar)
           M=minecrafttransportsimulator
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
           M2=$M.entities.instances
           set +e +o pipefail
-          for C in $M.entities.components.AEntityVehicleD_Moving $M.entities.components.AEntityVehicleE_Powered $M2.EntityVehicleF_Physics $M2.PartGroundDevice; do
-            echo "=== ${C##*.}"
-            javap -p -c -cp "$J" $C | sed "s/$M\.//g" | awk '/^  [a-z].*\(/ {m=$0} /brakeVar|parkingBrakeVar|towedByConnection|skipAngularCalcs|getBrakingForce/ {print "BR " m " | " $0}' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //;s/  +/ /g' | cut -c1-190 | head -60
-          done
-          show $M.entities.components.AEntityVehicleD_Moving update 160
-          show $M2.PartGroundDevice getHeight 30
-          show $M2.PartGroundDevice update 60
+          show $M2.EntityVehicleF_Physics getLiftCoeff 80 | grep -E "ldc|const|if|Math|dmul|ddiv|dadd|dsub|dneg"
+          show $M2.EntityVehicleF_Physics getForcesAndMotions 900 | grep -B14 -A14 -iE "dragCoeff|wingDrag|0.0004|Drag" | grep -E "ldc|Field|dmul|ddiv|dadd|Math" | head -120
+          for f in build/packs/*.jar; do for n in $(unzip -Z1 "$f" | grep -iE "(mc172|comanche)[^/]*json$"); do echo "== $n"; unzip -p "$f" "$n" | tr -d ' \t\r\n' | grep -oE '"(tailDistance|wingSpan|wingArea|emptyMass|crossSectionalArea|dragCoefficient|flapSpeed|flapNotches|fuelCapacity)":[^,}]{1,40}' | sort -u; done; done
           true
