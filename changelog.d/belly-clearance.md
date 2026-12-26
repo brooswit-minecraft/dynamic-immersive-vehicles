@@ -1,0 +1,8 @@
+release: with-next
+gameplay: untested
+
+### Low cars that lay down on the top of a ramp
+
+- A low, long car no longer comes to rest on its belly at the top of a steep ramp, with its driven wheels in the air. A car's hull is one box, as low as its lowest part, and between axles far apart the edge of the ramp reached it. The underside now sits as much higher as that edge needs, worked out from the car's own axles, wheels and hull, not from a list of cars.
+- Nothing changes for a vehicle that clears the edge already, for trailers with their axles close together, or for anything on tracks or skids. Wheels, suspension, weight, balance and looks stay the same.
+- Your own `chassisEndTaper...` values still count, in place of this.
