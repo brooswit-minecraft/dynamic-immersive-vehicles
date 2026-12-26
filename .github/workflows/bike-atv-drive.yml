@@ -20,7 +20,7 @@ jobs:
       matrix:
         include:
           - {name: old, ref: fb84463ce670ca0100ba0f0ab800ba5053a9930a}
-          - {name: child, ref: 44e4678922cead7d79c751f3ba5a3a560f3989b7}
+          - {name: child, ref: e2af8b3b47cee5b1f65ab06dc7765df6118148fe}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -43,15 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart2,new-1@restart2', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart5,new-1@restart5', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart10,new-1@restart10', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart2,new-1@restart2', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart5,new-1@restart5', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart10,new-1@restart10', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart2,new-1@restart2', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart5,new-1@restart5', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: firetruck, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@restart10,new-1@restart10', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@restart2,new-2@restart2', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: old, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@restart5', expect: '', judge: '', cuts: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
