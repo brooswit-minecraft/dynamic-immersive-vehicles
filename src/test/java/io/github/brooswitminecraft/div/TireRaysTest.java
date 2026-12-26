@@ -1,6 +1,7 @@
 package io.github.brooswitminecraft.div;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -96,5 +97,53 @@ class TireRaysTest {
   assertTrue(TireRays.find(course, anchor, UP, forward, R, .9, SEARCH).stand().at() > 2, "ahead");
   int behind = TireRays.find(course, anchor, UP, forward.negate(new Vector3d()), R, .9, SEARCH).stand().at();
   assertTrue(behind >= 0 && behind < 3, "in reverse it is behind");
+ }
+ // The look under the axle itself, right at a wall.
+ private static Vector3d leaning(double degrees) { return new Vector3d(0, Math.cos(Math.toRadians(degrees)), Math.sin(Math.toRadians(degrees))); }
+
+ @Test void anAxleInsideATallWallStandsOnTheGroundBesideIt() {
+  for (int height = 2; height <= 4; height++) {
+   var course = new Course().ground(-5, 5, Blocks.ICE).row(1, height, Blocks.STONE);
+   for (double deep = .01; deep < .3; deep += .03) {
+    var contact = at(course, 1 + deep);
+    assertTrue(contact.stand().at() >= 0, "the wall itself is no ground");
+    assertEquals(new BlockPos(0, -1, 0), contact.hit().getBlockPos(), "its rim still has the ground in front");
+    assertEquals(.55, contact.stand().distance() - WheelRim.drop(R, WheelRim.REACH[contact.stand().at()]), 1e-9);
+   }
+  }
+ }
+ @Test void aWheelDeepInAWallHasNoGround() {
+  var course = new Course().ground(-5, 5, Blocks.STONE);
+  for (int z = 1; z <= 3; z++) course.row(z, 3, Blocks.STONE);
+  assertNull(at(course, 2.5));
+ }
+ /** As before: it is pushed out of ground that it has sunk into, and up onto a block. */
+ @Test void aWheelSunkIntoTheGroundOrABlockIsPushedUp() {
+  var course = new Course().ground(-5, 5, Blocks.STONE).row(1, 1, Blocks.STONE);
+  assertEquals(0, at(course, .2, -.1, NORTH_TO_SOUTH, .9).stand().distance(), 1e-6);
+  assertEquals(0, at(course, 1.2).stand().distance(), 1e-6);
+ }
+ /** The vehicle leans, so the look goes into the wall beside it, well above the ground. */
+ @Test void aLeaningWheelDoesNotStandOnTheSideOfAWall() {
+  var course = new Course().ground(-5, 5, Blocks.ICE).row(1, 3, Blocks.STONE);
+  for (double lean : new double[]{10, 20, 30}) for (Vector3d rolls : new Vector3d[]{new Vector3d(1, 0, 0), new Vector3d(-1, 0, 0)}) {
+   var up = leaning(-lean);
+   var anchor = new Vector3d(.5, .55, .95);
+   var contact = TireRays.find(course, anchor, up, rolls, R, .9, SEARCH);
+   assertEquals(Direction.UP, contact.hit().getDirection());
+   assertEquals(new BlockPos(0, -1, 0), contact.hit().getBlockPos());
+   double ground = .55 * up.y - .04 * up.z; // the foot of the wall, along the vehicle's own up
+   assertEquals(ground, contact.stand().distance(), .01, lean + " degrees");
+  }
+ }
+ /** On a steep staircase the look under a climbing axle meets risers. They carry it as they always did. */
+ @Test void theRiserOfAStepStaysGround() {
+  var course = new Course().ground(-5, 5, Blocks.STONE);
+  for (int z = 1; z <= 3; z++) course.row(z, z, Blocks.STONE);
+  var up = leaning(-30); // looking down and ahead
+  var contact = TireRays.find(course, new Vector3d(.5, .75, .8), up, new Vector3d(1, 0, 0), R, .9, SEARCH);
+  assertEquals(-1, contact.stand().at());
+  assertEquals(Direction.NORTH, contact.hit().getDirection());
+  assertEquals(.2 / Math.sin(Math.toRadians(30)), contact.stand().distance(), 1e-6);
  }
 }
