@@ -3615,7 +3615,7 @@ public final class PhysicsBridge {
    double grade=hill.grade(bodyForward);
    double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
    double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,hillPull);
-   double hillBrakeForce=HillForce.brake(groundBrakeForce,
+   double hillBrakeForce=HillForce.brake(HeavyBrakes.force(groundBrakeForce,mass*gravity),
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
    // Driving forward and braking backward lift the front, the other two lift the rear. While that
    // end is off the ground, less force tips the vehicle further.
