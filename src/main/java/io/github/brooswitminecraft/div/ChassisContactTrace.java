@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import org.joml.Quaterniondc;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
 
 /**
  * MINECRAFT-629 follow-up: opt-in, read-only trace that says on one log line, per tick, whether the
@@ -98,7 +101,17 @@ public final class ChassisContactTrace {
  }
 
  /** Oriented box: world center, three orthonormal world axes (local x, y, z) and half extents. */
- public record Box(double[] center, double[][] axes, double[] half) {}
+ public record Box(double[] center, double[][] axes, double[] half) {
+  /** The box a body has at one position and orientation. */
+  public static Box at(Vector3dc position, Quaterniondc orientation, Vector3dc half) {
+   double[][] axes = new double[3][];
+   for (int i = 0; i < 3; i++) {
+    Vector3d axis = orientation.transform(new Vector3d(i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0)).normalize();
+    axes[i] = new double[]{axis.x, axis.y, axis.z};
+   }
+   return new Box(new double[]{position.x(), position.y(), position.z()}, axes, new double[]{half.x(), half.y(), half.z()});
+  }
+ }
  /** One axis-aligned collision box of a block, with that block's position. */
  public record BlockBox(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, int bx, int by, int bz) {}
  /** Face of the chassis box a contact pushes on, in the box's own frame. */
@@ -127,7 +140,9 @@ public final class ChassisContactTrace {
   NONE, BOX_HORIZONTAL_TOUCH, BOX_BOTTOM_TOUCH, BOX_OTHER_TOUCH, WHEEL_NOT_GROUNDED,
   BOX_HORIZONTAL_TOUCH_AND_WHEEL_NOT_GROUNDED, BOX_BOTTOM_TOUCH_AND_WHEEL_NOT_GROUNDED, BOX_OTHER_TOUCH_AND_WHEEL_NOT_GROUNDED,
   /** No touch found, but part of the box's terrain was not resident, so "no touch" is not known. */
-  INCOMPLETE, INCOMPLETE_AND_WHEEL_NOT_GROUNDED
+  INCOMPLETE, INCOMPLETE_AND_WHEEL_NOT_GROUNDED,
+  /** Where the box is could not be read, so nothing is known about what it touches. */
+  POSE_UNKNOWN
  }
 
  /** Extra blocks around the scanned bounds that a block's collision shape may look at (neighbor-aware shapes). */
@@ -298,13 +313,24 @@ public final class ChassisContactTrace {
   return line(entity, key, tick, boxLabel, throttle, localVelocity, contacts, wheels, 0);
  }
 
+ /** The line for a box whose place could not be read: no touch is known, and none is ruled out. */
+ public static String unknownPoseLine(String entity, String key, int tick, String boxLabel, double throttle, double[] localVelocity, List<WheelState> wheels) {
+  return line(entity, key, tick, boxLabel, throttle, localVelocity, List.of(), wheels, Verdict.POSE_UNKNOWN, "unread");
+ }
+
  /** As above, with {@code unloadedChunks} from {@link TerrainScan}: any non-zero count marks the line's terrain incomplete. */
  public static String line(String entity, String key, int tick, String boxLabel, double throttle, double[] localVelocity,
    List<Contact> contacts, List<WheelState> wheels, int unloadedChunks) {
+  return line(entity, key, tick, boxLabel, throttle, localVelocity, contacts, wheels, verdict(contacts, wheels, unloadedChunks == 0),
+    unloadedChunks == 0 ? "complete" : "incomplete(unloadedChunks=" + unloadedChunks + ")");
+ }
+
+ private static String line(String entity, String key, int tick, String boxLabel, double throttle, double[] localVelocity,
+   List<Contact> contacts, List<WheelState> wheels, Verdict verdict, String terrain) {
   StringBuilder sb = new StringBuilder();
   sb.append("chassisContact tick=").append(tick).append(" entity=").append(entity).append(" key=").append(key)
-    .append(" box=").append(boxLabel).append(" verdict=").append(verdict(contacts, wheels, unloadedChunks == 0))
-    .append(" terrain=").append(unloadedChunks == 0 ? "complete" : "incomplete(unloadedChunks=" + unloadedChunks + ")")
+    .append(" box=").append(boxLabel).append(" verdict=").append(verdict)
+    .append(" terrain=").append(terrain)
     .append(" throttle=").append(f(throttle)).append(" localVelocity=").append(v(localVelocity))
     .append(" contactSource=geometry(boxToBlockWithin").append(CONTACT_GAP).append("m) impulse=unavailable contacts=").append(contacts.size()).append(" [");
   for (int i = 0; i < contacts.size(); i++) {
