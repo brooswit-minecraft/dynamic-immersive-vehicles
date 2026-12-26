@@ -2728,12 +2728,11 @@ public final class PhysicsBridge {
   // vehicle asked for one at all, endTaperEligibleAtBuild whether its plan allowed it then.
   private final ChassisEndTaperBodies.Assembly endTaper;
   final boolean endTaperRequested, endTaperEligibleAtBuild;
-  // The ends came from the vehicle's own geometry, not its entry; what they were, and the wheels
-  // and tire heights they were worked out from.
+  // The ends came from the vehicle's own geometry, not its entry; what they were, and what they were
+  // worked out from: the wheels with their tire heights, and the hook a truck holds it by.
   private final boolean endTaperDerived;
   private final ChassisEndTaper.Config endTaperConfigAtBuild;
-  private List<TaperWheel> endTaperWheels;
-  private boolean endTaperHeld;
+  private ChassisEndTaper.Source endTaperSource;
   // Diagnostic/test-only (MINECRAFT-526 review 53905/53907 - "last ACTUALLY EXECUTED stepper plus
   // advancing counter recorded inside non-skipped dispatch"): a selected Stepper alone does not
   // prove force application actually ran - M527's own root cause is exactly a selected non-GROUND
@@ -2922,8 +2921,8 @@ public final class PhysicsBridge {
    var held=v.towedByConnection;
    return held==null ? Double.NaN : connectionOffsetVehicleLocal(held.towedEntity,held.hookupConnection.pos).z;
   }
-  private static List<TaperWheel> taperWheels(EntityVehicleF_Physics v) {
-   return installedGroundParts(v).stream().map(g -> new TaperWheel(g.uniqueUUID, Math.round(g.getHeight()/TAPER_HEIGHT_STEP), PartPlace.atRest(g))).toList();
+  private static ChassisEndTaper.Source taperSource(EntityVehicleF_Physics v) {
+   return new ChassisEndTaper.Source(installedGroundParts(v).stream().map(g -> new TaperWheel(g.uniqueUUID, Math.round(g.getHeight()/TAPER_HEIGHT_STEP), PartPlace.atRest(g))).toList(), heldHookZ(v));
   }
   /** The taper split for this vehicle's target box, or null (plain box) when it is off, the
    * vehicle is not a plain ground vehicle right now, or the entry does not fit this box. */
@@ -3117,8 +3116,7 @@ public final class PhysicsBridge {
    endTaperDerived=!endTaperSet(tuning);
    ChassisEndTaper.Config taperConfig=endTaperDerived ? derivedEndTaper(v,center,half,twoBodyActive) : endTaperConfig(vehicleKey, tuning);
    endTaperConfigAtBuild=taperConfig;
-   endTaperWheels=taperWheels(v);
-   endTaperHeld=v.towedByConnection!=null;
+   endTaperSource=taperSource(v);
    endTaperRequested=taperConfig!=null;
    // Same rule as the two-body split itself (GROUND stepper, no buoyancy), but independent of
    // the two-body kill-switch, so the taper also works on the single-box chassis.
@@ -3284,10 +3282,11 @@ public final class PhysicsBridge {
    if (!endTaperDerived) return false;
    // Wheels put on or taken off, or a tire that went flat or was changed; not the suspension's movement.
    // A trailer's nose is square while it rests on it, and raised while a truck holds it.
-   var wheels=taperWheels(v);
-   boolean held=v.towedByConnection!=null;
-   if (held==endTaperHeld && wheels.equals(endTaperWheels)) return false;
-   endTaperWheels=wheels; endTaperHeld=held;
+   // Which hook holds it counts, not only that one does: let go and coupled again between two ticks,
+   // it can hang by another one.
+   var source=taperSource(v);
+   if (source.equals(endTaperSource)) return false;
+   endTaperSource=source;
    return ChassisEndTaper.differs(endTaperConfigAtBuild, derivedEndTaper(v,center,halfExtents,twoBodyActive));
   }
   /** True when this vehicle asked for tapered ends and its ground/flotation mode no longer matches
