@@ -10,6 +10,7 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 /**
  * Which physical groups a vehicle belongs to. A group is what one physics fix applies to ("its
  * wheels stand on one line"), never a list of tuned numbers; a vehicle can be in any number of
@@ -88,11 +89,11 @@ final class PhysicsGroups {
  private static Map<String, Change> parse(JsonElement json) {
   JsonObject file = object(json, "the file");
   JsonElement format = file.get("format");
-  if (format == null || !format.isJsonPrimitive() || !format.getAsString().equals(String.valueOf(FORMAT)))
+  if (format == null || !format.isJsonPrimitive() || !format.getAsJsonPrimitive().isNumber() || format.getAsDouble() != FORMAT)
    throw new JsonParseException("\"format\" must be " + FORMAT + ", is " + format);
   Map<String, Change> changes = new TreeMap<>();
   for (var vehicle : object(file.get("vehicles"), "\"vehicles\"").entrySet()) {
-   if (!name(vehicle.getKey())) throw new JsonParseException("\"" + vehicle.getKey() + "\" is not packID:vehicleName");
+   if (!name(vehicle.getKey())) throw new JsonParseException("\"" + vehicle.getKey() + "\" is not packID:vehicleName in lower case");
    JsonObject entry = object(vehicle.getValue(), vehicle.getKey());
    changes.put(vehicle.getKey(), new Change(names(entry, "add"), names(entry, "remove")));
   }
@@ -108,15 +109,15 @@ final class PhysicsGroups {
   if (json == null) return names;
   if (!json.isJsonArray()) throw new JsonParseException("\"" + list + "\" must be a list");
   for (JsonElement name : json.getAsJsonArray()) {
-   if (!name.isJsonPrimitive() || !name(name.getAsString())) throw new JsonParseException(name + " is not namespace:name");
+   if (!name.isJsonPrimitive() || !name(name.getAsString())) throw new JsonParseException(name + " is not namespace:name in lower case");
    names.add(name.getAsString());
   }
   return names;
  }
- private static boolean name(String text) {
-  int colon = text.indexOf(':');
-  return colon > 0 && colon == text.lastIndexOf(':') && colon < text.length() - 1;
- }
+ /** Minecraft's own rule for {@code namespace:name}, but with the namespace always written out.
+  * Vehicles are items, so theirs follow it too. */
+ private static final Pattern NAME = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+ private static boolean name(String text) { return NAME.matcher(text).matches(); }
  /** Names in {@code contributions} that this version of DIV has no fix for. */
  static List<String> unknown(Contributions contributions) {
   var names = new TreeSet<String>();
