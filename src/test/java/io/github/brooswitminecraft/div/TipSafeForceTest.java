@@ -86,13 +86,39 @@ class TipSafeForceTest {
  /** The official quad's numbers in a full-lock reverse turn: level, it tips at 3846 N along itself. */
  private static final double QUAD = 2500, QUAD_TIPS = QUAD / TipSafeForce.MARGIN, QUAD_WEIGHT = 450 * 11;
  private static double quad(double driven, double side, double noseUpDegrees) {
-  return TipSafeForce.sideShare(driven, side, QUAD, QUAD_WEIGHT, Math.toRadians(noseUpDegrees));
+  return TipSafeForce.sideShares(driven, new double[]{side}, QUAD, QUAD_WEIGHT, Math.toRadians(noseUpDegrees))[0];
  }
  @Test void aTurnedWheelNeverBringsTheForceAlongTheVehiclePastWhatItCanTake() {
   assertEquals(1, quad(-750, -1500, 0));
   double share = quad(-750, -3700, 0);
   assertEquals(.8 * QUAD_TIPS, 750 + 3700 * share, 1e-9);
   assertEquals(share, quad(750, 3700, 0), 1e-12, "the same forward and in reverse");
+ }
+ private static double along(double[] side, double[] shares) {
+  double sum = 0;
+  for (int i = 0; i < side.length; i++) sum += side[i] * shares[i];
+  return sum;
+ }
+ /** The review's example: 4000 N one way and 300 N the other, with 750 N of drive. */
+ @Test void wheelsThatPushAgainstEachOtherStillComeOutAtTheLimitTogether() {
+  double room = .8 * QUAD_TIPS - 750;
+  for (double against : new double[]{0, -300, -1500, -2500}) for (int way : new int[]{1, -1}) {
+   double[] side = {way * (4000 - against), way * against, 0, way * 1000.};
+   double[] shares = TipSafeForce.sideShares(way * 750, side, QUAD, QUAD_WEIGHT, 0);
+   assertEquals(way * room, along(side, shares), 1e-9, "against " + against);
+   assertEquals(1, shares[1], "the one that holds keeps its grip");
+   assertEquals(shares[0], shares[3], 1e-12);
+   assertTrue(shares[0] > 0 && shares[0] < 1);
+  }
+  double[] review = {4000, -300};
+  assertEquals((room + 300) / 4000, TipSafeForce.sideShares(750, review, QUAD, QUAD_WEIGHT, 0)[0], 1e-12);
+ }
+ @Test void itNeverTurnsTheirSumAround() {
+  double[] side = {3000, -2900, 2500};
+  for (double lean = 0; lean < 1.5; lean += .1) assertTrue(along(side, TipSafeForce.sideShares(3000, side, QUAD, QUAD_WEIGHT, lean)) >= -1e-9);
+ }
+ @Test void aSmallSumOfLargeForcesIsLeftAlone() {
+  assertArrayEquals(new double[]{1, 1}, TipSafeForce.sideShares(200, new double[]{6000, -5500}, QUAD, QUAD_WEIGHT, 0));
  }
  @Test void sideForceAgainstTheDriveHasMoreRoom() {
   assertEquals(1, quad(1000, -3700, 0));
@@ -128,9 +154,9 @@ class TipSafeForceTest {
   // 1500 kg, 2.6 m between the axles, centre of mass .55 m up: both front tires at full grip and full lock.
   double weight = 1500 * 11, car = TipSafeForce.limit(1500, 11, new double[]{1.3, -1.3}, new double[]{-.55, -.55});
   for (double lean : new double[]{-.05, 0, .05}) {
-   assertEquals(1, TipSafeForce.sideShare(8000, weight * .7, car, weight, lean));
-   assertEquals(1, TipSafeForce.sideShare(0, 0, car, weight, lean));
-   assertEquals(1, TipSafeForce.sideShare(500, 5000, Double.POSITIVE_INFINITY, weight, lean));
+   assertArrayEquals(new double[]{1}, TipSafeForce.sideShares(8000, new double[]{weight * .7}, car, weight, lean));
+   assertArrayEquals(new double[]{1}, TipSafeForce.sideShares(0, new double[]{0}, car, weight, lean));
+   assertArrayEquals(new double[]{1}, TipSafeForce.sideShares(500, new double[]{5000}, Double.POSITIVE_INFINITY, weight, lean));
   }
  }
 }
