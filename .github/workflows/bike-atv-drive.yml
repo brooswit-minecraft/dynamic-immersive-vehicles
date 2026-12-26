@@ -22,8 +22,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: parent, ref: 5991ac7126428c6ba818100fe1711efd92ff0507}
-          - {name: child, ref: 59014380259ecfa78881d64b9d40d8f62ee99762}
+          - {name: parent, ref: 5bedbe865710f2caa8a4e90102f67a15248cd471}
+          - {name: child, ref: e3a827e208e69f7479addb37d9b21ee353bc61a5}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -46,8 +46,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepfoot,new-1@steepfoot', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepfoot,new-1@steepfoot', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steep,new-1@steepfull', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steep,new-1@steepfull', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steep,new-1@steepfull', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@steep,new-1@steepfull', expect: '', judge: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -131,6 +133,11 @@ jobs:
       - name: Show the movement stream
         if: always()
         run: for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; echo "INVALID server $(grep -c 'Invalid entity rotation' $r/server.log) client $(grep -c 'Invalid entity rotation' $r/client.log)"; grep -hoE 'DIVT [NW] .*' $r/server.log | head -4000; grep -hoE 'DIVT K .*' $r/server.log | head -3000; grep -hoE 'DIVT D .*' $r/server.log | head -40; grep -hoE 'DIV chassisEndTaper.*' $r/server.log | head -5; grep -hoE 'DIVT H .*' $r/server.log | head -400; grep -hoE 'createHitchDiagnostic.*' $r/server.log | head -20; done
+      - name: Every tick's rotation stays a number
+        if: always()
+        run: |
+          n=$(cat build/drive/logs/*/server.log build/drive/logs/*/client.log | grep -cE 'Invalid entity rotation| BROKEN angles' || true); t=$(cat build/drive/logs/*/server.log | grep -c 'DIVT W' || true)
+          echo "ROTATION broken=$n of traced=$t"; [ "$n" = 0 ] && [ "$t" -gt 100 ]
       - name: Say what is still running
         if: always()
         run: pgrep -af 'java|Xvfb' || echo "no game process is left"
