@@ -398,7 +398,7 @@ def summarize(name, data):
     index = {int(row["tick"]): i for i, row in enumerate(data)}
     marks = [(what, index[tick]) for what, tick in STATE["marks"]]
     first, end = marks[0][1], marks[-1][1]
-    out = {"run": name, "vehicles": sorted({int(row["vehicles"]) for row in data}), "mass": float(data[first]["mass"])}
+    out = {"run": name, "vehicles": sorted({int(row["vehicles"]) for row in data}), "mass": float(data[first]["mass"]), "ticks driven": [int(data[first]["tick"]), int(data[end]["tick"])]}
     f = lambda i, k: float(data[i][k])
     rest = f(max(0, first - 1), "rollDeg")
     for number, ((_, a), (what, b)) in enumerate(zip(marks, marks[1:])):
