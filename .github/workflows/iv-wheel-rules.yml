@@ -15,15 +15,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - run: |
-          python3 qa/tmp/fetch_pins.py sickos/mods build/packs immersive-vehicles.pw belroft trin unu official vehicle
-          J=$(ls build/packs/Immersive*.jar)
-          M=minecrafttransportsimulator
-          show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
-          M2=$M.entities.instances
+          python3 qa/tmp/fetch_pins.py sickos/mods build/packs sable.pw
+          ls build/packs
+          J=$(ls build/packs/[Ss]able*.jar | head -1)
           set +e +o pipefail
-          show $M2.EntityVehicleF_Physics getForcesAndMotions 1500 | grep -B9 -A9 -iE "gravit|9\.8|400\.0" | grep -E "ldc|Field|dmul|ddiv|dadd|dsub|dneg|Math|if" | head -90
-          echo == speedFactor users
-          for c in EntityVehicleF_Physics AEntityVehicleE_Powered AEntityVehicleD_Moving EntityVehicleD_Moving; do javap -p -c -cp "$J" $M2.$c $M.entities.instances.$c $M.entities.components.$c 2>/dev/null | sed "s/^ *[0-9]*: //" | awk -v c=$c '/^  [a-z].*\(/ {m=$0} /speedFactor/ {print c" | "m}' | sort | uniq -c | cut -c1-200; done
-          C=$(unzip -Z1 "$J" | grep VehicleD_Moving.class | head -1 | sed 's/.class//;s#/#.#g'); echo "$C"
-          javap -p -c -cp "$J" "$C" | sed "s/^ *[0-9]*: //" | grep -B7 -A7 speedFactor | grep -vE '^(checkcast|return|astore|dup|pop)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -110
+          mkdir x && cd x && unzip -q ../$J && for n in $(find . -name '*.jar'); do unzip -qo $n -d .; done
+          calls() { javap -p -c -cp . "$1" | awk '/^  [a-z].*\(/ {print "## " $0} /invoke|if[a-z_]* |ireturn|instanceof|getfield|getstatic|iconst|ldc/' | sed -E 's/^ *[0-9]+: //;s/#[0-9]+(, *[0-9]+)? *\/\/ //;s/([a-z0-9_]+\/)+//g' | cut -c1-130; }
+          for c in $(grep -rlE 'onUnloaded|wouldBeLoaded' --include=*.class . | grep -v '\$' | sed 's/^\.\///;s/\.class$//' | sort -u); do echo "==== $c"; done
+          for c in $(grep -rlE 'onUnloaded|wouldBeLoaded|PhysicsChunkTicket' --include=*.class . | sed 's/^\.\///;s/\.class$//' | sort -u | head -12); do echo "==== $c"; calls "$c" | awk '/^##/ {keep=/[uU]nload|[lL]oaded|[tT]icket|tick|addObject|isActive|[sS]tep/} keep' | head -150; done
           true
