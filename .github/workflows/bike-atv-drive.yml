@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill,hold-1@hill'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

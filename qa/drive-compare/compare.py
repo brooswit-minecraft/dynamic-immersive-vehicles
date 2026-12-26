@@ -440,7 +440,7 @@ def drive(name, base, work, vehicle, neoforge, project):
                 shutil.copy(path, logs)
         text = (logs / "server.log").read_text(encoding="utf-8").splitlines() if (logs / "server.log").is_file() else []
         for line in text:
-            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name in ("base-1", "iv-1", "base-1-ramp", "new-1")):
+            if "QUAD " in line and ("QUAD vehicle" not in line and "QUAD part" not in line or name in ("base-1", "iv-1", "base-1-ramp", "new-1", "new-1-hill")):
                 print(f"DUMP {name} " + line.split("QUAD ", 1)[1][:600])
         forces = [re.search(r"tick=(\d+) mass=(\S+).* grade=(\S+) groundDriveForce=(\S+) groundBrakeForce=(\S+)", line) for line in text if " grade=" in line]
         for mass in sorted({m[2] for m in forces if m}):  # what the slope added, over the whole drive
