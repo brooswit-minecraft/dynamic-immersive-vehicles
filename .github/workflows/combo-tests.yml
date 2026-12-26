@@ -1,0 +1,21 @@
+name: Tests of all open pull requests together (throwaway)
+# THROWAWAY, never merge. Read-only: no secrets, no release.
+on:
+  push:
+    branches: [claude/combo-tests]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 4f96334dc691858b9720abda4c16876fc151cecb, persist-credentials: false}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.8'}
+      - run: git rev-parse HEAD && gradle --no-daemon test
+      - if: always()
+        run: python3 -c "import glob,xml.etree.ElementTree as E;r=[E.parse(f).getroot() for f in glob.glob('build/test-results/test/*.xml')];print('TESTS',*(sum(int(x.get(k)) for x in r) for k in ('tests','failures','errors','skipped')))"
