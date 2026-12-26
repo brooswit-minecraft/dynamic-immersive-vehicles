@@ -4591,16 +4591,17 @@ public final class PhysicsBridge {
    // native applyImpulseAtPoint call MUST target the real owning half's own local point
    // regardless of which basis sized the impulse above.
    // A wheel turned far pushes along the vehicle with its side grip too: no further than the
-   // vehicle can take without going over its front or rear wheels (TipSafeForce.sideShare).
+   // vehicle can take without going over its front or rear wheels (TipSafeForce.sideShares).
    if (Double.isFinite(tipSafeLimit)) {
-    double driven=0, side=0;
+    double driven=0;
+    double[] side=new double[hits.size()];
     for (int i=0;i<hits.size();i++) {
      driven+=results[i].longitudinal()*hits.get(i).forward().dot(bodyForward);
-     side+=results[i].lateral()*hits.get(i).right().dot(bodyForward);
+     side[i]=results[i].lateral()*hits.get(i).right().dot(bodyForward);
     }
-    double share=TipSafeForce.sideShare(driven,side,tipSafeLimit,mass*gravity,Math.asin(Math.clamp(bodyForward.y,-1,1))-Math.asin(Math.clamp(grade,-1,1)));
-    if (share<1) for (int i=0;i<hits.size();i++) if (results[i].lateral()*hits.get(i).right().dot(bodyForward)*side>0)
-     results[i]=new io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.FrictionResult(results[i].longitudinal(),results[i].lateral()*share);
+    double[] shares=TipSafeForce.sideShares(driven,side,tipSafeLimit,mass*gravity,Math.asin(Math.clamp(bodyForward.y,-1,1))-Math.asin(Math.clamp(grade,-1,1)));
+    for (int i=0;i<hits.size();i++) if (shares[i]<1)
+     results[i]=new io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.FrictionResult(results[i].longitudinal(),results[i].lateral()*shares[i]);
    }
    // What this tick's tire forces do to the roll, for RollStability below.
    double tireRollMoment=0, totalNormalLoad=0;

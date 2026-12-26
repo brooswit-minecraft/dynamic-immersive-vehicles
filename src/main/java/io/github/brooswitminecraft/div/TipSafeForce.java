@@ -111,8 +111,10 @@ final class TipSafeForce {
   * the drive and brakes that {@link #limit} holds back. The official quad, reversing at 45 km/h on
   * full lock, got its rear wheels off the ground that way and went over its front ones.
   *
-  * <p>{@code driven} is what drive, brakes and rolling put along the vehicle this tick, {@code side}
-  * the part of the tires' sideways force along it, both in newtons over all wheels and signed, and
+  * <p>{@code driven} is what drive, brakes and rolling put along the vehicle this tick over all wheels,
+  * and {@code side} the part of each tire's sideways force along it, all in newtons and signed. Only
+  * the wheels that push the way they push together give anything up, and what the others hold against
+  * them counts, so that the sum comes out at what is allowed. The answer has a share per wheel, and
   * {@code limit} is {@link #limit}. Below {@link #TURNED} of the tipping force nothing changes, which
   * is always for an ordinary car. Beyond it the front slides a little instead. A turned wheel always
   * keeps what the drive's own limit leaves free, so the vehicle still steers at full throttle.
@@ -123,11 +125,18 @@ final class TipSafeForce {
   * quad reverses with its nose 5 to 9 degrees down, and from 17 on kept going over with the force that
   * a level one takes.
   */
- static double sideShare(double driven, double side, double limit, double weight, double lean) {
-  if (!Double.isFinite(limit)) return 1;
-  double tipsAt = limit / MARGIN * left(limit / MARGIN / weight, lean * Math.signum(side));
-  double room = Math.max(tipsAt * TURNED - driven * Math.signum(side), tipsAt * (TURNED - MARGIN));
-  return Math.abs(side) > room ? room / Math.abs(side) : 1;
+ static double[] sideShares(double driven, double[] side, double limit, double weight, double lean) {
+  double[] shares = new double[side.length];
+  java.util.Arrays.fill(shares, 1);
+  if (!Double.isFinite(limit)) return shares;
+  double sum = 0, pushing = 0;
+  for (double one : side) sum += one;
+  for (double one : side) if (one * sum > 0) pushing += Math.abs(one);
+  double tipsAt = limit / MARGIN * left(limit / MARGIN / weight, lean * Math.signum(sum));
+  double room = Math.max(tipsAt * TURNED - driven * Math.signum(sum), tipsAt * (TURNED - MARGIN));
+  double tooMuch = Math.abs(sum) - room;
+  if (tooMuch > 0) for (int i = 0; i < side.length; i++) if (side[i] * sum > 0) shares[i] = 1 - tooMuch / pushing;
+  return shares;
  }
  /**
   * What is left of the force that tips a level vehicle once it leans {@code lean} radians toward going
