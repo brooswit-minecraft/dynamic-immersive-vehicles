@@ -859,7 +859,7 @@ public final class PhysicsBridge {
   boolean floating = !ground && Classification.floatEligible(definition, installedGroundDevices, installedPropellers, towed, optedOut);
   if (brokenDefinitions.contains(definition)) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "brokenDefinition:"+key); return deactivate(v); }
   if (!ground && !floating) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "ineligible:"+key); return deactivate(v); }
-  replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.release(v); old.remove(); });
+  replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.replacing(v); old.remove(); });
   // Geometry and installed-part mode changes replace the existing native assembly before
   // activation. Capture current native pose/velocity first; never run two force owners.
   TickPlan rebuildPlan = registry.get(v) instanceof Body
@@ -874,7 +874,7 @@ public final class PhysicsBridge {
    // halves). Re-seed each new center with v + omega x offset, retaining state on failure.
    pendingInheritedVelocity.stage(v, existingBody.captureReplacementState(v));
    var old = registry.deactivate(v);
-   if (old != null) { hitches.release(v); old.remove(); }
+   if (old != null) { hitches.replacing(v); old.remove(); }
   }
   boolean alreadyActive = registry.isActive(v);
   // No `ground &&` gate any more (MINECRAFT-545): a towed float-only hull now waits for its
@@ -1100,7 +1100,7 @@ public final class PhysicsBridge {
    // MINECRAFT-545: either side can now be a ground/flight/rotor Body or a float-only
    // BuoyantBody - createHitch only needs each side's HitchAnchor surface.
    hitches.reconcile(v, desired, () -> createHitch((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), connection),
-     filters -> addHitchContactFilters((HitchAnchor)registry.get(desired), (HitchAnchor)registry.get(v), filters), PhysicsBridge::solidsTouch);
+     (towing, filters) -> addHitchContactFilters((HitchAnchor)registry.get(towing), (HitchAnchor)registry.get(v), filters), PhysicsBridge::solidsTouch);
    return true;
   } catch (RuntimeException transientFailure) {
    return false;
