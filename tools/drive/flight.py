@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Says whether an aircraft really took off, flew, landed and stopped. judge.py's limits are for the road and don't fit a flight.
+
+    python3 tools/drive/flight.py < job.log                 fails when any flight in the log has a fault
+    python3 tools/drive/flight.py --expect-fault < job.log  for a build known to be bad: fails when a flight has none
+
+Reads the same `RESULT {...}` and `ROW ...` lines as judge.py. Everything is judged by the rows: a phase only says what the
+pilot was trying to do, never that it worked. How it feels to fly is for a person to say.
+"""
+import json
+import sys
+from itertools import groupby
+from math import cos, dist, radians
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from judge import EVERY, called, path, phase_spans  # noqa: E402
+
+HIGH = 3          # blocks above where it stood: less is a hop over the ground
+UPRIGHT = .7      # up vector's height, 45 degrees from level. These flights bank up to 12 and climb with the nose at 11
+THROWN = .1       # blocks per tick by which its movement may change in one tick, 4 g. Good flights stay under .07, throws passed .2
+SINK = .15        # blocks a tick, 3 m/s, as it touches down: about what the legs of a light aircraft are built for
+BOUNCE = .5       # blocks it may come up again after touching down
+AT_REST = 20      # ticks at the end in which it has to stand
+STILL = .1        # blocks it may move in them
+LEVEL = 5         # degrees by which it may stand differently at the end than before it left
+ON, OFF, UP, DOWN = "on the ground", "in the air", "climbing", "coming down"
+# What each phase has to show, in the order flown. The first and last begin or end on the ground, so only their far end counts.
+PLANE = (("run-up", ON), ("climb", UP), ("level", OFF), ("descend", DOWN), ("roll-out", ON))
+ROTOR = (("spin-up", ON), ("hover", OFF), ("let-down", DOWN), ("shut-down", ON))
+
+
+def upright(row):
+    return cos(radians(row[4])) * cos(radians(row[5]))
+
+
+def shows(name, wanted, rows):
+    """Why the rows of a phase don't show what it is named for, or ""."""
+    if not rows:
+        return f"no rows show '{name}'"
+    if wanted == ON:
+        end = rows[0] if called(name) in (PLANE[0][0], ROTOR[0][0]) else rows[-1]
+        return "" if end[12] > 0 else f"it isn't on the ground in '{name}'"
+    if wanted in (OFF, UP) and any(row[12] > 0 for row in rows):
+        return f"it touches the ground in '{name}'"
+    if wanted == UP and rows[-1][2] <= rows[0][2]:
+        return f"it doesn't climb in '{name}'"
+    if wanted == DOWN and not (rows[0][12] < 1 and rows[-1][2] < rows[0][2]):
+        return f"it doesn't come down from the air in '{name}'"
+    return ""
+
+
+def faults(result, rows):
+    """rows: tick -> row, as judge.path read them. Gives the faults and what was measured."""
+    spans, why = phase_spans(result)
+    if not spans:
+        return [why], ""
+    if not rows:
+        return ["no rows show this flight, or they contradict each other"], ""
+    first, last = spans[0][1], spans[-1][2]
+    rows = [rows[tick] for tick in sorted(rows) if first <= tick <= last]
+    ticks = [first, *(int(row[0]) for row in rows), last]
+    gap = next(((a, b) for a, b in zip(ticks, ticks[1:]) if b - a > EVERY), None)
+    if gap or len(rows) < 3:
+        return [f"no rows between tick {gap[0]} and {gap[1]}" if gap else "no rows show this flight"], ""
+    found = []
+
+    names = [called(name) for name, _, _ in spans]
+    plan = next((plan for plan in (PLANE, ROTOR) if plan[0][0] in names), None)
+    if not plan:
+        found.append("nothing says that it was meant to fly")
+    else:
+        missing = [name for name, _ in plan if name not in names]
+        order = [names.index(name) for name, _ in plan if name in names]
+        if missing:
+            found.append("it never got to " + ", ".join(f"'{name}'" for name in missing))
+        elif order != sorted(order):
+            found.append(f"the phases are out of order: {names}")
+        for name, start, end in spans:
+            wanted = dict(plan).get(called(name))
+            if wanted:
+                # the tick a phase ends on belongs to it: that is the row which let the pilot go on
+                found += filter(None, [shows(name, wanted, [row for row in rows if start < row[0] <= end])])
+
+    before = rows[0]
+    if before[12] < 1:
+        found.append("it doesn't stand on the ground to begin with")
+    flights = [list(part) for in_air, part in groupby(rows, key=lambda row: row[12] < 1) if in_air]
+    flights = [part for part in flights if max(row[2] for row in part) - before[2] >= HIGH]
+    if not flights:
+        top = max(row[2] for row in rows) - before[2]
+        return found + [f"it never flies: at most {top:.2f} blocks up"], ""
+    if len(flights) > 1:
+        found.append(f"it touches the ground between two flights at tick {int(flights[0][-1][0])}")
+    off, landed = flights[0][0][0], flights[-1][-1][0]
+
+    worst = min(rows, key=upright)
+    if upright(worst) < UPRIGHT:
+        found.append(f"it tips over at tick {int(worst[0])}: nose {worst[4]:.0f}, roll {worst[5]:.0f} degrees")
+    steps = [[(b - a) / (after[0] - row[0]) for a, b in zip(row[1:4], after[1:4])] for row, after in zip(rows, rows[1:])]
+    change, tick = max((dist(a, b) / (after[0] - row[0]), int(row[0])) for a, b, row, after in zip(steps, steps[1:], rows[1:], rows[2:]))
+    if change > THROWN:
+        found.append(f"its movement changes by {change:.2f} blocks a tick at once at tick {tick}")
+
+    down = [i for i, row in enumerate(rows) if row[0] > landed]
+    if not down:
+        return found + ["it is still in the air when the log ends"], ""
+    touch = down[0]
+    sink = max(0, -min(step[1] for step in steps[max(0, touch - 3):touch]))
+    if sink > SINK:
+        found.append(f"it comes down at {sink * 20:.1f} m/s")
+    again = max(row[2] for row in rows[touch:]) - rows[touch][2]
+    if again > BOUNCE:
+        found.append(f"it bounces {again:.2f} blocks up again")
+    if any(row[12] < 1 for row in rows[touch:] if row[0] > last - AT_REST):
+        found.append("it isn't on the ground at the end")
+    resting = [row for row in rows if row[0] >= last - AT_REST]
+    crept = max(dist(row[1:4], resting[0][1:4]) for row in resting)
+    if resting[0][0] <= landed or crept > STILL:
+        found.append(f"it doesn't stand still at the end: {crept:.2f} blocks in the last {AT_REST} ticks")
+    after = rows[-1]
+    if after[12] < before[12]:
+        found.append(f"it ends on {int(after[12])} of the {int(before[12])} wheels or skids it stood on")
+    for column, what in ((4, "nose"), (5, "roll")):
+        if abs(after[column] - before[column]) > LEVEL:
+            found.append(f"it ends with its {what} at {after[column]:.1f} degrees, and stood at {before[column]:.1f}")
+    top = max(row[2] for row in rows) - before[2]
+    return found, (f"in the air from tick {int(off)} to {int(landed)}, {top:.1f} blocks up, least upright {upright(worst):.3f}, "
+                   f"touches down sinking {sink * 20:.2f} m/s, rolls {dist(rows[touch][1:4], after[1:4]):.1f} blocks, moves {crept:.3f} in the last {AT_REST} ticks")
+
+
+def main(lines, options=()):
+    lines = [line.rstrip("\n") for line in lines]
+    results = [json.loads(line[line.index("RESULT {") + 7:]) for line in lines if "RESULT {" in line]
+    if not results:
+        print("no flight in this log")
+        return 1
+    failed = False
+    for result in results:
+        same = all(other == result for other in results if other["run"] == result["run"])
+        found, measured = faults(result, path(lines, result["run"]) if same else None)
+        failed |= bool(found) != ("--expect-fault" in options)
+        print(f"{result['run']} {result.get('vehicle', '')}: " + ("; ".join(found) or "no fault found"))
+        if measured:
+            print(f"   flight: {measured}")
+    print("Not judged here: how it feels to fly.")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    unknown = set(sys.argv[1:]) - {"--expect-fault"}
+    sys.exit(f"unknown: {', '.join(sorted(unknown))}" if unknown else main(sys.stdin, sys.argv[1:]))

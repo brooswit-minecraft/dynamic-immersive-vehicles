@@ -7,6 +7,7 @@ and fails it when something went wrong. `trailer_path.py` tells a trailer that f
     python3 tools/drive/judge.py --expect-fault < job.log    # for a build known to be bad: it must be caught
     python3 tools/drive/judge.py --need-joint < job.log      # also fail when the log doesn't show the hitch joint through the whole drive
     python3 tools/drive/trailer_path.py < job.log            # the trailer's course next to one that only rolls
+    python3 tools/drive/flight.py < job.log                  # an aircraft's flight, by its own limits
     python3 -m unittest discover -s tools/drive -v           # their own tests, also run by CI
 
 This folder only judges. The drives themselves run a real server and client with vehicle packs we may not redistribute, so
@@ -69,6 +70,27 @@ straightens. Pushed back, any angle grows about 2.7 times for every hook-to-axle
 within about 10 blocks unless the driver steers against it. Immersive Vehicles without this mod does the same. Such a fold
 isn't a fault. A fold counts when the wheels slid, or when nothing shows that they didn't: a log without the comparison, or
 a drive in which the trailer changed its hook, because the comparison knows only one.
+
+## Judging a flight
+
+`judge.py`'s limits are for the road: a plane passes half a block in a tick on its way to take-off, and one that waggles its
+rudder on the spot isn't stuck. `flight.py` reads the same lines and asks other questions. It goes by the rows alone. A phase
+only says what the pilot was trying to do, and the rows of that phase have to show that it happened.
+
+| Fault | Limit | Why there |
+| --- | --- | --- |
+| It doesn't fly | less than 3 blocks above where it stood | a hop over the ground is no flight |
+| A step of the flight is missing | plane: `run-up`, `climb`, `level`, `descend`, `roll-out`. Helicopter: `spin-up`, `hover`, `let-down`, `shut-down` | in this order. It climbs and flies level without touching the ground, comes down from the air, and is on the ground for the first and last of them. Phases of other names may stand in between |
+| It touches the ground between two flights, or never comes down | | |
+| It tips over | up vector below 0.7, in the air or on the ground | 45° from level. The flights seen bank up to 12° and climb with the nose at 11° |
+| It is thrown | its movement changes by more than 0.1 blocks a tick in one tick | about 4 g. Good flights stay under 0.07, throws of vehicles passed 0.2 |
+| It comes down hard | more than 0.15 blocks a tick | 3 m/s, about what the legs of a light aircraft are built for |
+| It bounces | more than 0.5 blocks up again | |
+| It doesn't stop | more than 0.1 blocks in the last 20 ticks | |
+| It stands differently than before | fewer wheels or skids down, or nose or roll off by more than 5° | |
+| Rows are missing or contradict each other | a row every second tick | nobody measured it, so it hasn't passed |
+
+It prints what it measured beside the faults: the ticks in the air, the height, how fast it was sinking, how far it rolled.
 
 ## What a log holds
 

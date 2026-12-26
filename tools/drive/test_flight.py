@@ -1,0 +1,126 @@
+"""python3 -m unittest discover -s tools/drive -v"""
+import io
+import json
+import sys
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import flight  # noqa: E402
+import judge  # noqa: E402
+
+GROUND, WHEELS = 161., 3
+# phase, ticks, blocks a tick up, blocks a tick ahead at its end, nose
+PLANE = (("rest", 40, 0, 0, 1), ("run-up", 200, 0, .8, 1), ("lift-off", 40, .05, .8, 4), ("climb", 200, .05, .9, 8), ("level", 100, 0, .9, 2),
+         ("descend", 200, -.065, .8, -2), ("roll-out", 200, 0, 0, 1), ("end", 40, 0, 0, 1))
+ROTOR = (("rest", 40, 0, 0, 0), ("spin-up", 100, 0, 0, 0), ("rise", 100, .05, 0, 1), ("hover", 100, 0, 0, 1),
+         ("let-down", 100, -.065, 0, 1), ("shut-down", 60, 0, 0, 0), ("end", 40, 0, 0, 0))
+
+
+def fly(plan=PLANE, change=lambda row: row, run="new", keep=lambda tick: True):
+    """The log of a flight. change may alter each row: [tick, x, y, z, nose, roll, yaw, speed, throttle, brake, gear, rpm, grounded, steer]."""
+    tick, y, z, ahead, lift = 100, GROUND, 0., 0., 0.
+    result, lines, started = {"run": run, "vehicle": "craft", judge.TICKS: [tick, tick + sum(part[1] for part in plan)]}, [], False
+    for number, (name, ticks, up, pace, nose) in enumerate(plan):
+        result[f"{number}:{name}"] = {"ticks": ticks}
+        slope = (pace - ahead) / ticks
+        for step in range(1 if started else 0, ticks + 1):
+            lift += max(-.005, min(.005, up - lift))
+            ahead += slope if step else 0
+            y, z = max(GROUND, y + lift), z + ahead
+            wheels = WHEELS if y < GROUND + .02 else 0
+            if tick % 2 == 0 and keep(tick):
+                row = change([tick, 0., y, z, float(nose), 0., 0., ahead, 1., 0., 1, 2000, wheels, 0.])
+                lines.append(f"ROW {run} " + ",".join(map(str, row)))
+            tick += 1
+        started = True
+    return lines + ["RESULT " + json.dumps(result)]
+
+
+def at(first, last=10**9, **columns):
+    """Sets columns of the rows between two ticks; a function gets the value and the ticks since the first."""
+    place = {"x": 1, "y": 2, "z": 3, "nose": 4, "roll": 5, "wheels": 12}
+
+    def change(row):
+        if first <= row[0] <= last:
+            for name, value in columns.items():
+                row[place[name]] = value(row[place[name]], row[0] - first) if callable(value) else value
+        return row
+    return change
+
+
+def said(lines, *options):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code = flight.main(lines, options)
+    return code, out.getvalue()
+
+
+class FlightTest(unittest.TestCase):
+    def fails(self, words, lines):
+        code, text = said(lines)
+        self.assertIn(words, text)
+        self.assertEqual(code, 1)
+
+    def test_a_plane_and_a_helicopter_that_fly_and_land_pass(self):
+        for plan in (PLANE, ROTOR):
+            code, text = said(fly(plan))
+            self.assertIn("no fault found", text)
+            self.assertIn("flight: in the air from tick", text)
+            self.assertEqual(code, 0)
+
+    def test_no_flight_is_no_pass(self):
+        self.fails("no flight in this log", [])
+        self.fails("it never flies: at most 0.00 blocks up", fly(change=at(0, y=GROUND, wheels=3)))
+        self.fails("it never flies: at most 1.00 blocks up", fly(change=lambda row: at(0, y=min(row[2], GROUND + 1))(row)))
+        self.fails("nothing says that it was meant to fly", fly((("forward", 200, 0, .5, 0), ("brake", 100, 0, 0, 0))))
+
+    def test_a_phase_has_to_happen_not_only_to_be_named(self):
+        self.fails("it never got to 'roll-out'", fly(PLANE[:6]))
+        self.fails("it never got to 'climb', 'level', 'descend', 'roll-out'", fly((*PLANE[:2], ("never-off", 300, 0, 0, 1))))
+        self.fails("the phases are out of order", fly((*PLANE[:3], PLANE[4], PLANE[3], *PLANE[5:])))
+        self.fails("it touches the ground in '4:level'", fly(change=at(620, 630, wheels=1)))
+        self.fails("it doesn't climb in '3:climb'", fly(change=at(382, 580, y=lambda y, t: GROUND + 4 - t * .001)))
+        self.fails("it doesn't come down from the air in '5:descend'", fly(change=at(682, 880, y=GROUND + 10)))
+        self.fails("it isn't on the ground in '1:run-up'", fly(change=at(142, 340, wheels=0)))
+
+    def test_it_stays_in_the_air_until_it_lands(self):
+        self.fails("it touches the ground between two flights", fly(change=at(740, 750, wheels=2)))
+        self.fails("it is still in the air when the log ends", fly(change=at(740, wheels=0)))
+
+    def test_upright_and_steady_in_the_air(self):
+        self.fails("it tips over at tick 640: nose 2, roll 60 degrees", fly(change=at(640, 640, roll=60.)))
+        self.fails("it tips over", fly(change=at(640, 680, nose=-50.)))
+        self.fails("its movement changes by", fly(change=at(640, x=2.)))
+        self.assertEqual(said(fly(change=at(640, 680, roll=20.)))[0], 0)
+
+    def test_a_soft_landing(self):
+        falls = [list(part) for part in PLANE]
+        falls[5][2] = -.25
+        self.fails("it comes down at", fly(falls))
+        self.fails("it bounces 0.80 blocks up again", fly(change=at(920, 940, y=GROUND + .8)))
+
+    def test_it_stops_and_stands_as_before(self):
+        self.fails("it doesn't stand still at the end", fly([*PLANE[:6], ("roll-out", 200, 0, .3, 1), ("end", 40, 0, .3, 1)]))
+        self.fails("it ends on 2 of the 3 wheels or skids it stood on", fly(change=at(1040, wheels=2)))
+        self.fails("it isn't on the ground at the end", fly(change=at(1110, wheels=0)))
+        self.fails("it ends with its nose at -12.0 degrees, and stood at 1.0", fly(change=at(1040, nose=-12.)))
+        self.fails("it ends with its roll at 9.0 degrees", fly(change=at(1040, roll=9.)))
+
+    def test_rows_have_to_show_all_of_it(self):
+        self.fails("no rows between tick 600 and 606", fly(keep=lambda tick: not 600 < tick < 606))
+        self.fails("no rows between", fly(keep=lambda tick: tick < 900))
+        self.fails("no rows show this flight", fly(keep=lambda tick: False))
+        lines = fly()
+        self.fails("they contradict each other", [lines[300].replace(",0.0,", ",7.0,", 1), *lines])
+        result = json.loads(lines[-1][7:])
+        self.fails("don't make up the drive", [*lines[:-1], "RESULT " + json.dumps({**result, "1:run-up": {"ticks": 3}})])
+
+    def test_a_bad_build_has_to_be_caught(self):
+        self.assertEqual(said(fly(), "--expect-fault")[0], 1)
+        self.assertEqual(said(fly(change=at(640, 680, nose=-50.)), "--expect-fault")[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
