@@ -196,7 +196,7 @@ class ChassisEndTaperTest {
  }
 
  @Test void tooLargeOrNegativeUndersideRaiseIsRejected() {
-  assertThrows(IllegalArgumentException.class, () -> raisedPlan(0.25 * 0.75 + 0.001));
+  assertThrows(IllegalArgumentException.class, () -> raisedPlan(ChassisEndTaper.MAX_UNDERSIDE_RAISE_FRACTION * 0.75 + 0.001));
   assertDoesNotThrow(() -> raisedPlan(0.18));
   assertThrows(IllegalArgumentException.class, () -> new ChassisEndTaper.Config(1.0, 0.3, 0.3, -0.01));
   assertThrows(IllegalArgumentException.class, () -> new ChassisEndTaper.Config(1.0, 0.3, 0.3, Double.NaN));
@@ -303,6 +303,14 @@ class ChassisEndTaperTest {
   var c = ChassisEndTaper.derive(-3, 3, .28, .8, d(1.8, 1.8, -1.8, -1.8), d(0, 0, 0, 0), d(.35, .35, .35, .35));
   assertEquals(ChassisEndTaper.DERIVED_CREST_GAP, lowestOverACrest(c, .28, 3.6), EPS);
   ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, c); // fits the box it was worked out for
+ }
+ @Test void anOrdinaryLowCarClearsACrestToo() {
+  // The official Mercury: 3.22 between its axles, about .17 under its box, which is .75 high. A
+  // quarter of that height left it resting on the edge, driven slowly.
+  var c = ChassisEndTaper.derive(-2.8125, 2.8125, .1725, .75, d(1.78, 1.78, -1.44, -1.44), d(0, 0, 0, 0), d(.35, .35, .35, .35));
+  assertEquals(ChassisEndTaper.DERIVED_CREST_GAP, lowestOverACrest(c, .1725, 3.22), EPS);
+  var plan = ChassisEndTaper.plan(new Vector3d(1.1875, .375, 2.8125), 823.5, c);
+  assertTrue(2 * plan.centralHalfExtents().y > .2, "the middle keeps some thickness");
  }
  @Test void aMiddleComesUpNoFurtherThanItsBoxAllows() {
   for (double clearance : d(-.3, 0, .1)) {

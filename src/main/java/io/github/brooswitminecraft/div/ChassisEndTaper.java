@@ -82,8 +82,9 @@ public final class ChassisEndTaper {
   * are not jointed to each other and would otherwise collide with each other. */
  public static final double MIN_END_BOX_GAP = 0.01;
  /** An underside raise may use at most this fraction of the target box's height (half of what is
-  * left once the top comes down by the same amount). */
- public static final double MAX_UNDERSIDE_RAISE_FRACTION = 0.25;
+  * left once the top comes down by the same amount). At a quarter an ordinary car whose axles are
+  * 3.2 blocks apart still touched the edge at the top of a slab slope, and hung there when it came slowly. */
+ public static final double MAX_UNDERSIDE_RAISE_FRACTION = 0.35;
  private static final double EPS = 1e-9;
 
  /** Resolved per-vehicle request. Lengths are measured in from each end; rises are at the
