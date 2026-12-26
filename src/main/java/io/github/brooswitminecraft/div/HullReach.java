@@ -59,6 +59,30 @@ final class HullReach {
   return this;
  }
 
+ /** One of a vehicle's boxes, and whether its pack makes it solid against the ground. */
+ record Box(HullReach reach, boolean solid) {}
+
+ /**
+  * Lifts the legs of a trailer that a truck is holding.
+  *
+  * Between its wheels and its hook a trailer stands on a leg, a stand or a small jockey wheel when it is
+  * let go. Packs give that a box to click on, not one that is solid against the ground, and leave the box
+  * down on the road when the trailer is towed. Counted as the hull's underside it makes the whole trailer
+  * hang that low, so it drags its belly along the road and gets stuck on a crest.
+  * So nothing that lies wholly ahead of the wheels sets how low the hull hangs, unless its pack makes it
+  * solid: a low deck stays as low as it is. The hull keeps its length, width and top, and at least half
+  * its height.
+  *
+  * @param boxes every box this hull was made of
+  * @param frontOfWheels how far forward the foremost wheel reaches
+  */
+ HullReach legsUp(Iterable<Box> boxes, double frontOfWheels) {
+  double underside = Double.POSITIVE_INFINITY;
+  for (var box : boxes) if (box.solid || box.reach.min.z <= frontOfWheels) underside = Math.min(underside, box.reach.min.y);
+  if (Double.isFinite(underside)) min.y = Math.max(min.y, Math.min(underside, (min.y+max.y)/2));
+  return this;
+ }
+
  boolean isEmpty() { return !(min.x <= max.x); }
 
  /** How much longer, wider and taller this hull gets by taking in the other one, added up. */
