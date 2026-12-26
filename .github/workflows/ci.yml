@@ -31,6 +31,9 @@ jobs:
       - name: Test the prerelease tool
         run: python3 -m unittest discover -s tools/release -v
 
+      - name: Test the judge for test drives
+        run: python3 -m unittest discover -s tools/drive -v
+
       - name: Changes to what ships have a changelog entry
         # HEAD is the pull request merged into its base, so HEAD^1 is that base.
         if: github.event_name == 'pull_request'
