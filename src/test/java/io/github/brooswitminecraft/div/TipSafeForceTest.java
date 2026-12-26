@@ -49,6 +49,61 @@ class TipSafeForceTest {
   assertEquals(Double.POSITIVE_INFINITY, limit(450, 1, 1, 0));
   assertEquals(Double.POSITIVE_INFINITY, limit(450, Double.NaN, 1, .8));
  }
+ private static double towing(TipSafeForce.Trailer... trailers) {
+  return TipSafeForce.limit(8150, GRAVITY, new double[]{2, -1}, new double[]{-2, -2}, java.util.List.of(trailers));
+ }
+ @Test void aTruckMayPullHarderWithItsTrailerThanAlone() {
+  double alone = towing();
+  assertEquals(8150 * GRAVITY * .65 * .5, alone, 1e-6);
+  // Ten tonnes on a hitch over the rear wheels and lower than the truck's center of mass, a third of it on the hitch.
+  double with = towing(new TipSafeForce.Trailer(10000, 3300, -1, -1));
+  assertEquals(GRAVITY * .65 * 8150 * 18150 / (8150 * 2 + 10000 * 1), with, 1e-6);
+  assertTrue(with > alone);
+  // Ahead of the rear wheels, that weight also holds the front down.
+  assertTrue(towing(new TipSafeForce.Trailer(10000, 3300, -.5, -1)) > with);
+ }
+ @Test void aHeavyTongueBehindTheRearWheelsLiftsTheFrontAndTakesPullAway() {
+  double alone = towing(), light = towing(new TipSafeForce.Trailer(10000, 1000, -4, 0));
+  double heavy = towing(new TipSafeForce.Trailer(10000, 1800, -4, 0));
+  assertTrue(light > heavy, "more weight on the same hitch leaves less");
+  assertTrue(heavy < alone, "the truck may pull less than without the trailer: " + heavy + " of " + alone);
+  assertTrue(heavy > TipSafeForce.LEAST_TOWING * alone, "and that is the calculation, not the floor");
+  // Higher up than the truck's own center, the same trailer tips it sooner still.
+  assertTrue(towing(new TipSafeForce.Trailer(10000, 1800, -4, 1)) < heavy);
+ }
+ @Test void aTrailerThatLiftsTheFrontByItselfStillLeavesAPairThatMoves() {
+  double alone = towing();
+  assertEquals(TipSafeForce.LEAST_TOWING * alone, towing(new TipSafeForce.Trailer(20000, 9000, -4, 1)), 1e-6);
+ }
+ @Test void badNumbersChangeNothing() {
+  double alone = towing();
+  assertEquals(alone, towing(new TipSafeForce.Trailer(Double.NaN, 1, 0, 0)));
+  assertEquals(alone, towing(new TipSafeForce.Trailer(1000, 100, 0, -500)));
+ }
+ @Test void theMarginIsForWhatComesOnTopOfHoldingStillOnASlope() {
+  // UNU's truck with ten tonnes behind it, halfway up a 1-in-4 ramp: the slope takes 39.5 kN of
+  // the 56 kN that would tip it, and 36.4 kN rolled back down.
+  double limit = 36419, tipsAt = limit / .65, pull = 39500, onSlope = TipSafeForce.onSlope(limit, pull);
+  assertEquals(1.25 * pull, onSlope, 1e-6);
+  assertTrue(onSlope < pull + .65 * (tipsAt - pull), "the margin still counts on top of the pull");
+  assertEquals(50000 + .65 * (tipsAt - 50000), TipSafeForce.onSlope(limit, 50000), 1e-6);
+  assertEquals(limit, TipSafeForce.onSlope(limit, 0), "flat");
+  assertEquals(limit, TipSafeForce.onSlope(limit, -5000), "downhill");
+  assertEquals(limit, TipSafeForce.onSlope(limit, Double.NaN));
+  assertEquals(tipsAt, TipSafeForce.onSlope(limit, 9e9), 1e-6, "never more than tips it");
+  assertEquals(Double.POSITIVE_INFINITY, TipSafeForce.onSlope(Double.POSITIVE_INFINITY, 5000));
+ }
+ @Test void aVehicleThatGetsUpTheSlopeAnywayKeepsItsLimit() {
+  // A 450 kg quad on the same ramp: its 2.4 kN are twice what the slope takes.
+  assertEquals(2402, TipSafeForce.onSlope(2402, 1190));
+  assertEquals(2402, TipSafeForce.onSlope(2402, 2402 / 1.25), 1e-9);
+ }
+ @Test void theHitchCarriesWhatTheTrailersWheelsDont() {
+  assertEquals(2500, TipSafeForce.onHitch(10000, new double[]{-1, -1}, 3), 1e-9);
+  assertEquals(2500, TipSafeForce.onHitch(10000, new double[]{.5, 1.5}, -3), 1e-9);
+  assertEquals(0, TipSafeForce.onHitch(10000, new double[]{-3, 3}, 5), "stands on its own four wheels");
+  assertEquals(0, TipSafeForce.onHitch(10000, new double[0], 5));
+ }
  @Test void aConfiguredForceIsUsedAsWrittenEvenWhenItEqualsTheDefault() {
   assertEquals(DRIVE, PhysicsBridge.groundForce(DRIVE, DRIVE, 2500));
   assertEquals(500, PhysicsBridge.groundForce(500.0, 500, 2500));
