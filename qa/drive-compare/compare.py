@@ -200,6 +200,7 @@ def drive_step(server, words):
     time.sleep(2)
     print("      keys:", ", ".join(said), flush=True)
     finished()
+    STATE["marks"].append(("none", int(rows()[-1]["tick"])))  # the rows go on until it has settled
 
 
 def reload_groups(server):

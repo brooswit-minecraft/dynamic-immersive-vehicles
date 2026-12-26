@@ -43,8 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', base: before, new: child, trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest,new-2@crest', expect: '', judge: '--need-joint', cuts: '', again: 1}
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: 'unu', base: before, new: child, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: 'flight', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: 'flight', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@turn', expect: '', judge: 'flight', cuts: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@hover', expect: '', judge: 'flight', cuts: '', again: 1}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -55,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {ref: '${{ env.JUDGE_REF }}', path: judge, persist-credentials: false}
       - uses: actions/checkout@v4 # #105, the judge of a flight
-        with: {ref: 461c935a7f3193ae5dd72f0090cfbf1c37220cf7, path: flight, persist-credentials: false}
+        with: {ref: c6da6d5f14b0362ae191be9eeff1e3cff6b3192b, path: flight, persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/setup-java@v4

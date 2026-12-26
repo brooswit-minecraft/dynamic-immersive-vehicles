@@ -96,14 +96,14 @@ public final class QuadTrace {
 
     private final String plan = System.getenv("TRY_AIR_PLAN") == null || System.getenv("TRY_AIR_PLAN").isEmpty() ? null : System.getenv("TRY_AIR_PLAN");
     private String state = "";
-    private int since;
+    private int since, steady;
     private double restY, lastX, lastY, lastZ, lastNose, lastRoll, lastYaw, trim, power, top, line;
 
     private void go(String next) {
         phase(state, tick);
         say("PLAN " + state + " -> " + next + " at tick " + tick);
         state = next;
-        since = 0;
+        since = steady = 0;
     }
 
     private static double within(double value, double least, double most) {
@@ -268,7 +268,8 @@ public final class QuadTrace {
             else if (state.equals("level")) {
                 boolean folds = since == 5 ? gear(craft, 1) : since == 65 && gear(craft, 0);
                 if (since == 5) say("PLAN folding gear in the air: " + folds);
-                if (since == 125) go(plan.equals("turn") ? "bank-left" : "descend");
+                steady = Math.abs(climb) < .25 ? steady + 1 : 0;
+                if (since >= 125 && steady >= 80 || since == 400) go(plan.equals("turn") ? "bank-left" : "descend");
             } else if (state.startsWith("bank-") && since == 45) go(state.equals("bank-left") ? "bank-right" : "level-again");
             else if (state.equals("level-again") && since == 140) go("descend");
             else if (state.equals("descend") && (high < .15 || since > 700)) {
@@ -281,7 +282,7 @@ public final class QuadTrace {
             rudder = within(2 * yaw + side + 8 * yawRate, -20, 20);
             brake = since > 20 ? 1 : 0;
             if (since > 300) go("end");
-        } else if (state.equals("spin-up") || state.equals("hover") || state.equals("tail-to-the-wall") || state.equals("forward") || state.equals("let-down") || state.equals("shut-down")) {
+        } else if (state.equals("spin-up") || state.equals("to-its-place") || state.equals("hover") || state.equals("tail-to-the-wall") || state.equals("forward") || state.equals("let-down") || state.equals("shut-down")) {
             // a helicopter: the throttle for its height, a leaning rotor for its place
             double wantedHigh = state.equals("let-down") ? high - 1 : 5;
             double wantedClimb = state.equals("let-down") ? (high > 1.5 ? -1 : -.5) : within((wantedHigh - high) * .5, -1, 1.5);
@@ -301,11 +302,14 @@ public final class QuadTrace {
                 aileron = within(.6 * (wantedRoll - roll) - slow * rollRate, -20, 20);
                 rudder = within(yaw + (slow > 1 ? 9 : 1) * yawRate, -20, 20);
             }
-            if (state.equals("spin-up") && high > 4) go("hover");
+            if (state.equals("spin-up") && high > 4) go("to-its-place");
+            else if (state.equals("to-its-place") || state.equals("forward")) { // it hovers, and comes down, only once it holds its place
+                steady = Math.abs(z - wantedZ) < 1 && Math.abs(ahead) < .3 && Math.abs(right) < .3 && Math.abs(climb) < .2 ? steady + 1 : 0;
+                if (steady >= 20 || since > 600) go(state.equals("forward") ? "let-down" : "hover");
+            }
             else if (state.equals("spin-up") && since > 1300) go("shut-down");
             else if (state.equals("hover") && since > 150) go("tail-to-the-wall");
             else if (state.equals("tail-to-the-wall") && since > 300) go("forward");
-            else if (state.equals("forward") && since > 200) go("let-down");
             else if (state.equals("let-down") && (high < .1 || since > 500)) go("shut-down");
             else if (state.equals("shut-down")) {
                 throttle = 0;
