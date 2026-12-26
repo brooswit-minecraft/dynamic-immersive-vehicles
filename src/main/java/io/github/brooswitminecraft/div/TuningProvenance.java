@@ -306,13 +306,14 @@ final class TuningProvenance {
   return switch (fo.source()) {
    case OPERATOR_OVERRIDE -> fo.templateName() != null ? "operator override, via template '"+fo.templateName()+"'" : "operator override, direct";
    case FALLBACK -> "fallback (no operator override, pack metadata, or native/physically-derived value)"
-     +(isTipLimited(fo.field()) ? "; at the wheels, lowered for a vehicle it would tip over - configure it to use an exact force" : "");
+     +(isTipLimited(fo.field()) ? "; at the wheels, lowered for a vehicle it would tip over and raised for a heavy one - configure it to use an exact force" : "");
    case UNSET -> "unset (no fallback defined for this field - feature off/not configured)";
    case PACK_METADATA -> "pack DIV metadata";
    case IV_ADAPTED -> "IV-adapted native value";
    case PHYSICALLY_DERIVED -> "physically-derived value";
   };
  }
- /** The two defaults {@code PhysicsBridge.groundForce} lowers to {@link TipSafeForce#limit}. */
+ /** The two defaults {@code PhysicsBridge.groundForce} lowers to {@link TipSafeForce#limit}. A heavy
+  * vehicle gets more of both ({@link HillForce}, {@link HeavyBrakes}). */
  private static boolean isTipLimited(String field) { return field.equals("driveForce") || field.equals("brakeForce"); }
 }

@@ -3431,7 +3431,7 @@ public final class PhysicsBridge {
    double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
    double hillWeight=(mass+jointedTowedMass(v))*gravity;
    double hillDriveForce=HillForce.drive(groundDriveForce,hillWeight,hillPull);
-   double hillBrakeForce=HillForce.brake(groundBrakeForce,
+   double hillBrakeForce=HillForce.brake(HeavyBrakes.force(groundBrakeForce,mass*gravity),
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
    double throttlePull=hillPull;
    if (hillPull>0 || tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
