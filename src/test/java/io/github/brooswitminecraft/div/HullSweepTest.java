@@ -34,6 +34,47 @@ class HullSweepTest {
    assertEquals(.17, up(LEVEL, .5, new Piece(x, 4.1, z, x + .05, 6, z + .05)), 1e-9, x + " " + z);
  }
 
+ /** Right at the box's outer edges and corners: a hair inside counts, a hair outside doesn't. */
+ @Test void aNarrowPostAtTheVeryEdgeCounts() {
+  for (int side : new int[]{-1, 1}) for (double z = -5.9; z <= 5.91; z += .59) {
+   for (double in : new double[]{.001, .01, .05}) {
+    double x = side * (1.2 - in);
+    assertEquals(.17, up(LEVEL, .5, post(x, x + side * .05, z, 4.1, 6)), 1e-9, "edge " + side + " " + in + " " + z);
+    assertEquals(.2, down(LEVEL, .5, post(x, x + side * .05, z, -1, -.2)), 1e-9);
+   }
+   double x = side * 1.201;
+   assertEquals(.5, up(LEVEL, .5, post(x, x + side * .05, z, 4.1, 6)), "beside it");
+   assertEquals(.5, down(LEVEL, .5, post(x, x + side * .05, z, -1, -.2)), "beside it");
+  }
+ }
+ private static Piece post(double x, double other, double z, double bottom, double top) {
+  return new Piece(Math.min(x, other), bottom, z - .02, Math.max(x, other), top, z + .02);
+ }
+
+ /** A turned box's outermost corner meets a post that stands at just that corner. */
+ @Test void aNarrowPostAtATurnedCornerCounts() {
+  for (int degrees = 5; degrees < 90; degrees += 10) {
+   Quaterniond turn = new Quaterniond().rotateY(Math.toRadians(degrees));
+   Vector3d corner = turn.transform(new Vector3d(1.2, 0, 5.9)), in = new Vector3d(corner).mul(.999), out = new Vector3d(corner).mul(1.01);
+   assertEquals(.17, up(turn, .5, new Piece(in.x - .001, 4.1, in.z - .001, in.x + .001, 6, in.z + .001)), 1e-9, degrees + " degrees");
+   assertEquals(.5, up(turn, .5, new Piece(out.x - .001, 4.1, out.z - .001, out.x + .001, 6, out.z + .001)), degrees + " degrees");
+  }
+ }
+
+ /** Asking only the nearest pieces whether another covers them gives what asking all of them gives. */
+ @Test void amongManyPiecesTheNearestOneThatIsNotCoveredCounts() {
+  Random random = new Random(11);
+  for (int i = 0; i < 300; i++) {
+   List<Piece> pieces = new ArrayList<>();
+   for (int x = -2; x < 2; x++) for (int z = -3; z < 3; z++) for (int y = 3; y < 6; y++)
+    if (random.nextInt(3) > 0) pieces.add(new Piece(x, y, z, x + 1, y + (1 + random.nextInt(4)) / 4., z + 1));
+   Quaterniond turn = new Quaterniond().rotateYXZ(random.nextDouble() * 6.3, random.nextDouble() * .4 - .2, random.nextDouble() * .4 - .2);
+   double free = up(turn, 1, pieces.toArray(Piece[]::new));
+   java.util.Collections.shuffle(pieces, random);
+   assertEquals(free, up(turn, 1, pieces.toArray(Piece[]::new)), 1e-12, "in any order");
+  }
+ }
+
  @Test void aThinSlabOverheadCounts() {
   assertEquals(.07, up(LEVEL, .5, new Piece(-1, 4, .4, 0, 4.1875, .5875)), 1e-9);
  }
