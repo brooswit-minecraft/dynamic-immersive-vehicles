@@ -3725,22 +3725,22 @@ public final class PhysicsBridge {
         : 0)+toeRadians[wheelIdx];
     Vector3d forward=q.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
     // The tire around the axle finds a step before the ray under the axle does.
-    var contact=TireRays.find(level,start,up,forward,radius,length,searchLength);
-    if(contact==null) {
+    var tire=TireRays.find(level,start,up,forward,radius,length,searchLength);
+    if(tire==null) {
      wheel.contactThisTick=false;
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
        +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength+" MISS");
      continue;
     }
     // The material and the face are those of what holds the tire. The forces keep acting straight under the axle.
-    var terrainHit=contact.hit();
-    double compression=length-contact.stand().distance();
+    var terrainHit=tire.hit();
+    double compression=length-tire.stand().distance();
     // localVelocity samples the suspension anchor's own motion for damping - must use the
     // OWNING body's real velocity/angular and an owner-relative arm, not the generic
     // velocity/angular/G-relative arm (review 53277's audit finding).
     Vector3d ownerArm=new Vector3d(arm).add(wheelOwner.leverArmCorrection());
     Vector3d localVelocity=new Vector3d(wheelOwner.ownerAngular()).cross(ownerArm).add(wheelOwner.ownerVelocity());
-    Vector3d point=contact.acts(start,up).sub(pose.position());
+    Vector3d point=tire.acts(start,up).sub(pose.position());
     // Opt-in experimental effective-mass damping candidate (ticket comments 53214/53219) - OFF
     // (EXPERIMENTAL_EFFECTIVE_MASS_DAMPING false, the shipped default) means damperResult is
     // exactly new EffectiveMassDamperResult(wheelDamper, NaN) - damperUsed==wheelDamper exactly
