@@ -1305,6 +1305,13 @@ the wheels are. An end that already clears a half-block step, and past the tire
 a slope of one slab per block, stays square. So does a vehicle on tracks or
 skids. A rise never uses more than 60% of the collider's height.
 
+A low, long car also gets its whole underside raised. Between axles that far
+apart, the edge at the top of a ramp would lift it off its wheels and it would
+lie there on its belly. The raise is what that edge needs on the same slope of
+one slab per block, with 0.05 blocks to spare, and never more than a quarter of
+the collider's height. A vehicle whose underside clears the edge already keeps
+it where it was, and so does a trailer with its axles close together.
+
 A trailer's axles usually sit close together behind its middle. Its nose is what
 it rests on when it is let go, so the nose stays square; its tail, which would
 scrape when the truck pulls the nose up a ramp, gets a slant like any other end.
@@ -1320,7 +1327,8 @@ one vehicle. A length on its own, with no rise, keeps both ends square.
   underside lifts at the bumper (0 or more; leave one out or set it to 0 to keep
   that end square). At least one rise must be above 0, and a rise without a
   length is rejected at load.
-- `chassisEndTaperUndersideRaise` (optional, default 0): lifts the bottom of
+- `chassisEndTaperUndersideRaise` (optional; 0 once you set any of these
+  yourself): lifts the bottom of
   the tapered collider by this much along its whole length, ends included, for
   a low car that would otherwise rest on the middle of its underside at the top
   of a ramp. To keep the centre of mass and every joint where they were, the
@@ -1340,8 +1348,8 @@ own box, **tilted** by `atan(rise / length)` and fixed-jointed to it with
 contacts between the pieces switched off. The tilted box's bottom face is an
 inclined plane to the contact solver, so an edge pushing on it gets a normal
 tipped back by the taper angle, which turns forward drive into lift. The
-middle of the underside stays where it was unless
-`chassisEndTaperUndersideRaise` is set (ground clearance between the wheels is
+middle of the underside stays where it was unless it is raised, by DIV or by
+`chassisEndTaperUndersideRaise` (ground clearance between the wheels is
 otherwise unchanged), the footprint and visuals do not change, the total mass
 and the centre of mass are preserved exactly, and wheels, suspension and grip
 are untouched. Rotational inertia changes slightly (the trimmed corners); the
