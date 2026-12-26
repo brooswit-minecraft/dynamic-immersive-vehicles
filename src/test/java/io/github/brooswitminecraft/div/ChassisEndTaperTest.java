@@ -214,14 +214,16 @@ class ChassisEndTaperTest {
   var c = lowCar(.34);
   assertEquals(1.2, c.frontLength(), EPS, "nearly equal overhangs share the shorter one");
   assertEquals(1.2, c.rearLength(), EPS);
-  double most = ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * (.8 - 2 * c.undersideRaise());
+  assertTrue(c.undersideRaise() > 0);
+  double most = ChassisEndTaper.DERIVED_MAX_RISE_FRACTION * .8; // of the whole box: the raise takes nothing away
   assertEquals(most, c.frontRise(), EPS);
   assertEquals(most, c.rearRise(), EPS);
   ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, c); // fits the box it was worked out for
  }
  @Test void aNoseThatClearsTheSlopeStaysSquare() {
-  assertNull(lowCar(1.1));
-  var c = lowCar(.95); // needs 1.025 in front, .925 behind
+  assertNull(lowCar(1.25));
+  double give = ChassisEndTaper.DERIVED_SPRING_GIVE;
+  var c = lowCar(.95 + give); // needs 1.025 in front, .925 behind, and what the springs give
   assertEquals(.075, c.frontRise(), EPS);
   assertEquals(0, c.rearRise());
  }
@@ -230,7 +232,7 @@ class ChassisEndTaperTest {
  }
  @Test void theHullUnderAWheelsOwnLeadingEdgeStillClearsASlab() {
   var c = ChassisEndTaper.derive(-.5, 1.6, .36, .44, d(1.25, 1.25, 0, 0), d(0, 0, 0, 0), d(.375, .375, .375, .375));
-  assertEquals(.14, c.frontRise(), EPS);
+  assertEquals(.14 + ChassisEndTaper.DERIVED_SPRING_GIVE, c.frontRise(), EPS);
   assertEquals(.35, c.frontLength(), EPS, "no further back than the front axle");
  }
  @Test void aSingleAxleOrNoWheelsDerivesNothing() {
@@ -245,6 +247,47 @@ class ChassisEndTaperTest {
     var c = ChassisEndTaper.derive(-half, half, clearance, height, d(axle, -axle), d(0, 0), d(.4, .4));
     if (c != null) ChassisEndTaper.plan(new Vector3d(.5, height / 2, half), 400, c);
    }
+ }
+ /** How high above the ground the underside of an end box is at the hull's front end. */
+ private static double noseAbove(ChassisEndTaper.Config c, double hullBottom, double targetHeight, double half) {
+  double y = Double.POSITIVE_INFINITY;
+  for (var corner : ChassisEndTaper.plan(new Vector3d(1, targetHeight / 2, half), 1000, c).front().bottomFaceCorners())
+   if (corner.z > half - 1e-6) y = Math.min(y, corner.y);
+  return hullBottom + targetHeight / 2 + y;
+ }
+ @Test void aSmallLowCarsNoseClearsTheFirstStep() {
+  // The lower half of a hull 1.0 to 1.2 high, .12 to .2 off the ground, whose middle comes up too.
+  for (double height : d(.5, .55, .6)) for (double clearance : d(.12, .16, .2)) for (double overhang : d(.5, .7, .9)) {
+   double axle = 2 - overhang;
+   var c = ChassisEndTaper.derive(-2, 2, clearance, height, d(axle, axle, -axle, -axle), d(0, 0, 0, 0), d(.3, .3, .3, .3));
+   double nose = noseAbove(c, clearance, height, 2);
+   assertEquals(clearance + c.frontRise(), nose, 1e-9, "a rise counts from the hull's own underside");
+   assertTrue(nose > ChassisEndTaper.DERIVED_STEP, height + " high, " + clearance + " off the ground, " + overhang + " past the axle: nose at " + nose);
+  }
+ }
+ @Test void aNoseClearsTheSlopeWhileTheSpringsArePressed() {
+  // The official Scout. At 4.6 m/s its nose caught a 1-in-2 slope by a few centimeters, before the
+  // car had tipped up, and it was thrown back at 2.4 m/s within one tick.
+  double hullEnd = 2.25, axle = 1.45, clearance = .5, radius = .4;
+  var c = ChassisEndTaper.derive(-hullEnd, hullEnd, clearance, .4625, d(axle, axle, -1.35, -1.35), d(0, 0, 0, 0), d(radius, radius, radius, radius));
+  double slopeUnderNose = Math.max(0, hullEnd - axle) * .5;
+  assertTrue(noseAbove(c, clearance, .4625, hullEnd) - .3 > slopeUnderNose, "even with its springs right down");
+  assertTrue(noseAbove(c, clearance, .4625, hullEnd) - ChassisEndTaper.DERIVED_SPRING_GIVE > ChassisEndTaper.DERIVED_STEP + (hullEnd - axle - radius) * .5 - .03);
+ }
+ @Test void aRaisedMiddleTakesNothingFromTheEnds() {
+  var c = lowCar(.34);
+  var plan = ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, c);
+  double lowest = Double.POSITIVE_INFINITY;
+  for (var corner : plan.front().bottomFaceCorners()) lowest = Math.min(lowest, corner.y);
+  assertEquals(-.4, lowest, 1e-9, "the end starts at the hull's own underside");
+  assertEquals(.4 - c.undersideRaise(), plan.centralHalfExtents().y, EPS, "the middle is raised all the same");
+  assertTrue(ChassisEndTaper.assemblyCom(plan).length() < 1e-9);
+  for (var end : java.util.List.of(plan.front(), plan.rear())) assertTrue(end.halfExtents().y > .05, "an end keeps some thickness: " + end.halfExtents().y);
+  // Values from a config file mean what they always did: rises count from the raised underside.
+  var set = new ChassisEndTaper.Config(1.2, 1.2, .3, .3, .1);
+  lowest = Double.POSITIVE_INFINITY;
+  for (var corner : ChassisEndTaper.plan(new Vector3d(1.25, .4, 3), 1000, set).front().bottomFaceCorners()) lowest = Math.min(lowest, corner.y);
+  assertEquals(-.3, lowest, 1e-9);
  }
  // --- The underside between the axles.
 
@@ -342,10 +385,10 @@ class ChassisEndTaperTest {
  @Test void theOrderOfTheWheelsDoesNotMatter() {
   // One front tire is flat or smaller: its lowest point is .25 up on the same axle.
   double[] z = d(1.6, 1.6, -1.8, -1.8), bottom = d(0, .25, 0, 0), radius = d(.5, .25, .5, .5);
-  var first = ChassisEndTaper.derive(-3, 3, .65, .8, z, bottom, radius);
+  var first = ChassisEndTaper.derive(-3, 3, .8, .8, z, bottom, radius);
   int[][] orders = {{1, 0, 2, 3}, {2, 3, 0, 1}, {3, 1, 2, 0}, {0, 2, 1, 3}};
-  for (int[] o : orders) assertEquals(first, ChassisEndTaper.derive(-3, 3, .65, .8, pick(z, o), pick(bottom, o), pick(radius, o)));
-  assertEquals(.48, first.frontRise(), EPS, "the wheel that needs more decides");
+  for (int[] o : orders) assertEquals(first, ChassisEndTaper.derive(-3, 3, .8, .8, pick(z, o), pick(bottom, o), pick(radius, o)));
+  assertEquals(.675, first.frontRise(), EPS, "the wheel that needs more decides");
  }
  private static double[] pick(double[] v, int[] order) {
   double[] out = new double[order.length];
@@ -363,7 +406,7 @@ class ChassisEndTaperTest {
   var c = ChassisEndTaper.derive(-3, 3, .2, .8, d(0, 0, -2.8, -2.8), d(0, 0, 0, 0), d(.35, .35, .35, .35));
   assertEquals(2.4, c.frontLength(), EPS);
   assertEquals(.2, c.rearLength(), EPS);
-  assertEquals(.3, c.undersideRaise() + c.rearRise(), EPS, "the tail comes up as far as it needs, the middle's share included");
+  assertEquals(.3, c.rearRise(), EPS, "the tail comes up as steeply as it may");
   assertWholeBetween(ChassisEndTaper.plan(new Vector3d(1, .4, 3), 1000, c), -2.8, .6);
  }
  /** The bottom of the hull is flat, at full depth and without a gap from one Z to the other. */
@@ -472,7 +515,7 @@ class ChassisEndTaperTest {
   assertTrue(c.frontRise() > .3);
  }
  @Test void aTrailerWhoseTailEndsAtItsWheelsStaysSquare() {
-  assertNull(trailer(-1.6, 7, .2, .2, -1.45, -1.45));
+  assertNull(trailer(-1.4, 7, .2, .2, -1.45, -1.45));
  }
  @Test void aTrailerWithItsAxlesUnderItsMiddleKeepsItsPlainBox() {
   // It may tip onto either end, so neither is touched.
