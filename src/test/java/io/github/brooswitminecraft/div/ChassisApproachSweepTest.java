@@ -25,7 +25,8 @@ class ChassisApproachSweepTest {
  /** Where the axle of a wheel sits around z: the same rule that holds a wheel up in the game. */
  private static double axleHeight(DoubleUnaryOperator ground, double z, double radius) {
   double under = ground.applyAsDouble(z);
-  return under + radius - WheelRim.stand(radius, 0, 1, i -> under - ground.applyAsDouble(z + WheelRim.REACH[i] * radius)).distance();
+  double anchor = under + 2;
+  return anchor + radius - WheelRim.stand(radius, 2, 3, (i, farthest) -> anchor - ground.applyAsDouble(z + WheelRim.REACH[i] * radius)).distance();
  }
 
  /** One vehicle: hull ends, the height of its underside, of each half, its axles and its tires. */

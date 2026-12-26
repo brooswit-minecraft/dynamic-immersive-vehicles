@@ -1326,9 +1326,11 @@ a slope of one slab per block, stays square. It has to clear them with 0.15
 blocks to spare, because the springs give that much when a wheel runs into the
 slope and the car hasn't tipped up yet. A vehicle on tracks or skids keeps
 square ends as well. A rise never uses more than 85% of the collider's height.
-It also never ends within 0.15 blocks of the top of a full block: a wall one
-block high still meets the upright front of the box, or passes under it and
-meets the tires, instead of sliding up the slant.
+It also never ends within 0.15 blocks of the top of a full block: the edge of a
+step one block high meets the upright front of the box, or passes under it and
+meets the tires, instead of the last part of the slant. A car with big tires and
+a high nose can still get its front onto such a step, as it can in Immersive
+Vehicles alone. A higher upright wall stops it level.
 
 A low, long car also gets its whole underside raised. Between axles that far
 apart, the edge at the top of a ramp would lift it off its wheels and it would

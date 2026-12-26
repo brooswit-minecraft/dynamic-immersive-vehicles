@@ -118,8 +118,8 @@ public final class ChassisEndTaper {
   * carries the standing vehicle is half pressed, and this is the other half at the default travel.
   * The nose meets the slope in that moment, before the vehicle has tipped up. */
  public static final double DERIVED_SPRING_GIVE = 0.15;
- /** A step this high is a wall and has to stop a vehicle: its edge meets the upright front of a
-  * derived end, or passes under it and meets the tires, never the slope's own last part. In blocks. */
+ /** The edge of a step this high meets the upright front of a derived end, or passes under it and
+  * meets the tires, never the slope's own last part. In blocks. */
  public static final double DERIVED_WALL = 1;
  /** A derived rise uses at most this fraction of the target box's height. */
  public static final double DERIVED_MAX_RISE_FRACTION = 0.85;
@@ -239,8 +239,8 @@ public final class ChassisEndTaper {
  }
  private record End(double length, double rise) {}
  /** The rise that leaves the edge of a {@link #DERIVED_WALL} to the upright front above the end of the
-  * slope, or to the tires below it. Close to the end of the slope it would lift the vehicle onto the
-  * wall instead of stopping it. */
+  * slope, or to the tires below it. Close to the end of the slope it would slide
+  * up the slope's last part. */
  private static double stoppedByAWall(double rise, double clearance) {
   double under = DERIVED_WALL - clearance;
   return Math.abs(rise - under) < DERIVED_SPRING_GIVE ? Math.max(0, under - DERIVED_SPRING_GIVE) : rise;
