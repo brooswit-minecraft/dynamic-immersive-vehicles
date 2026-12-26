@@ -198,6 +198,12 @@ public final class ChassisEndTaper {
   rise = Math.min(rise, max);
   return rise >= DERIVED_MIN_RISE ? new End(length, rise) : null;
  }
+ /**
+  * What a vehicle's derived ends were worked out from, apart from its hull: they only need working out
+  * again when this changes. {@code hookZ} is the place {@link #derive} takes, so a trailer hooked up
+  * by another of its hooks has another source, also when it was never seen uncoupled in between.
+  */
+ record Source(List<?> wheels, double hookZ) {}
  /** Whether two requests (either may be {@code null}) differ enough to rebuild a body for. */
  static boolean differs(Config a, Config b) {
   if (a == null || b == null) return a != b;
