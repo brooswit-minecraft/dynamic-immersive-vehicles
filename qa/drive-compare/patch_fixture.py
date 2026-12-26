@@ -13,7 +13,7 @@ def once(a, b):
 once('if (level.getServer().getTickCount()%3==0 || v.position.z>994 && v.position.z<1006) {', 'if (System.getenv("DIVT_FIXTURE")!=null ? divtPressed : level.getServer().getTickCount()%3==0 || v.position.z>994 && v.position.z<1006) {')
 once('   double rawDrive=0;\n', '''   if (System.getenv("DIVT_FIXTURE")!=null) {
     if (v.throttleVar.currentValue>0) divtPressed=true;
-    if (divtPressed && v.brakeVar.currentValue==0) v.throttleVar.currentValue=Math.hypot(velocity.x,velocity.z)<Double.parseDouble(System.getenv("DIVT_CUT"))?.8:0;
+    if (divtPressed && v.brakeVar.currentValue==0) v.throttleVar.currentValue=Math.hypot(velocity.x,velocity.z)<Double.parseDouble(System.getenv("DIVT_CUT"))?(Double.parseDouble(System.getenv("DIVT_CUT"))>50?1:.8):0;
    }
    double rawDrive=0;
 ''')
