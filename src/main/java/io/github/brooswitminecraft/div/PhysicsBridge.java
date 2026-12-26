@@ -3166,6 +3166,17 @@ public final class PhysicsBridge {
     if (v.towedByConnection != null && !wheels.isEmpty())
      hull.legsUp(boxes,wheels.stream().mapToDouble(g -> PartPlace.atRest(g).z+g.getHeight()/2).max().orElseThrow());
    }
+   String divtHull=System.getenv("DIVT_HULL"); // throwaway: "ahead behind clearance height", a hull this pack doesn't have
+   var divtWheels=installedGroundParts(v);
+   if (divtHull!=null && !divtHull.isEmpty() && divtWheels.size()>=4 && !(v.definition.motorized!=null && v.definition.motorized.isTrailer)) {
+    double fore=-1e9,aft=1e9,ground=1e9;
+    for (var g:divtWheels) { var at=PartPlace.atRest(g); fore=Math.max(fore,at.z); aft=Math.min(aft,at.z); ground=Math.min(ground,at.y-g.getHeight()/2); }
+    String[] n=divtHull.trim().split(" "); var real=hull.bounds();
+    double low=ground+Double.parseDouble(n[2]);
+    var made=new Vector3d[]{new Vector3d(real[0].x,low,aft-Double.parseDouble(n[1])),new Vector3d(real[1].x,low+Double.parseDouble(n[3]),fore+Double.parseDouble(n[0]))};
+    if (END_TAPER_NOTICES.add("divt"+divtHull)) System.out.println("DIVT HULL real "+real[0]+" "+real[1]+" made "+made[0]+" "+made[1]+" axles "+aft+" "+fore+" ground "+ground+" radius "+divtWheels.get(0).getHeight()/2);
+    return made;
+   }
    return hull.bounds();
   }
   /**

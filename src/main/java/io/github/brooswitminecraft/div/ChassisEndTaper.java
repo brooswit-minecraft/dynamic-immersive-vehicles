@@ -131,6 +131,15 @@ public final class ChassisEndTaper {
  public static final double DERIVED_MAX_STEEPNESS = 1.5;
  /** Wheels whose axles are this close along the vehicle, in blocks, stand on the same axle. */
  public static final double DERIVED_SAME_AXLE = 0.1;
+ /** How far behind the front axle the front's slope begins at most, as a part of the wheelbase. Further
+  * back its low end would itself come down on the slope's foot. */
+ public static final double DERIVED_BACK = 0.25;
+ /** How far below a step's edge the front's slope may be where the tire begins before it starts further
+  * back, in blocks. Less than that the tires and springs take. */
+ public static final double DERIVED_TOO_LOW = 0.1;
+ /** The shortest box between two ends of unequal length when the front starts further back: a thinner
+  * one would weigh next to nothing. */
+ private static final double DERIVED_LEAST_FILLER = 0.1;
  /** Two ends whose lengths differ by less than this ratio get the shorter one's length. */
  public static final double DERIVED_SAME_LENGTH = 0.75;
 
@@ -177,23 +186,35 @@ public final class ChassisEndTaper {
   if (!carriesBoth && !restsOnFront && !restsOnRear) return null;
   double[] mirrored = new double[axleZ.length];
   for (int i = 0; i < mirrored.length; i++) mirrored[i] = -axleZ[i];
-  var front = restsOnFront ? null : derivedEnd(hullFront, foremost, hullBottom, targetHeight, half, axleZ, wheelBottom, radius);
-  var rear = restsOnRear ? null : derivedEnd(-hullRear, -rearmost, hullBottom, targetHeight, half, mirrored, wheelBottom, radius);
+  String divtBack = System.getenv("DIVT_BACK"); // throwaway: which nose this drive has
+  double room = (divtBack == null || divtBack.isEmpty() ? DERIVED_BACK : Double.parseDouble(divtBack)) * (foremost - rearmost);
+  var front = restsOnFront ? null : derivedEnd(hullFront, foremost, hullBottom, targetHeight, half, room, axleZ, wheelBottom, radius);
+  var rear = restsOnRear ? null : derivedEnd(-hullRear, -rearmost, hullBottom, targetHeight, half, room, mirrored, wheelBottom, radius);
   double raise = foremost - rearmost >= half / 2 ? derivedRaise(hullBottom, targetHeight, axleZ, wheelBottom) : 0;
   if (front == null && rear == null && !(raise > 0)) return null;
-  double frontLength = front != null ? front.length : rear != null ? rear.length : half / 4, rearLength = rear != null ? rear.length : frontLength;
-  // Ends that are nearly as long share the shorter length: that saves a box and stays clear of both axles.
-  if (Math.min(frontLength, rearLength) >= DERIVED_SAME_LENGTH * Math.max(frontLength, rearLength)) frontLength = rearLength = Math.min(frontLength, rearLength);
   double ground = Double.POSITIVE_INFINITY;
   for (double bottom : wheelBottom) ground = Math.min(ground, bottom);
   double clearance = hullBottom - ground;
-  double frontRise = front != null ? stoppedByAWall(Math.min(front.rise, DERIVED_MAX_STEEPNESS * frontLength), clearance) : 0;
-  double rearRise = rear != null ? stoppedByAWall(Math.min(rear.rise, DERIVED_MAX_STEEPNESS * rearLength), clearance) : 0;
+  double frontLength = front != null ? front.length : rear != null ? rear.length : half / 4, rearLength = rear != null ? rear.length : frontLength;
+  if (front != null && front.back > front.length) {
+   // Best is a middle raised as a whole with two long, even slopes up from it. Only a hull with room
+   // for that can do it and still end its nose above a step.
+   var even = rear == null || !"1".equals(System.getenv("DIVT_EVEN")) ? null : longEvenEnds(front, rear, clearance, raise, targetHeight, half);
+   if (even != null) return even;
+   double longer = Math.abs(front.back - rearLength) >= DERIVED_LEAST_FILLER ? front.back
+     : front.back <= rearLength ? rearLength : rearLength + DERIVED_LEAST_FILLER;
+   var config = new Config(longer, rearLength, front.rise, rear != null ? rear.rise(rearLength, clearance) : 0, raise, raise > 0);
+   // A short car may have no room for that: then its front starts at the axle after all.
+   if (fits(config, targetHeight, half)) return config;
+  }
+  // Ends that are nearly as long share the shorter length: that saves a box and stays clear of both axles.
+  if (Math.min(frontLength, rearLength) >= DERIVED_SAME_LENGTH * Math.max(frontLength, rearLength)) frontLength = rearLength = Math.min(frontLength, rearLength);
+  double frontRise = front != null ? front.rise(frontLength, clearance) : 0, rearRise = rear != null ? rear.rise(rearLength, clearance) : 0;
   // A short, tall box may have no room for two ends that steep: less rise is still better than none.
   for (int tries = 0; tries < 5 && (frontRise > 0 || rearRise > 0 || raise > 0); tries++) {
    var config = new Config(frontLength, rearLength, frontRise, rearRise, raise, raise > 0);
-   try { plan(new Vector3d(1, targetHeight / 2, half), 1e6, config); return config; }
-   catch (IllegalArgumentException noRoom) { frontRise = stoppedByAWall(.7 * frontRise, clearance); rearRise = stoppedByAWall(.7 * rearRise, clearance); }
+   if (fits(config, targetHeight, half)) return config;
+   frontRise = stoppedByAWall(.7 * frontRise, clearance); rearRise = stoppedByAWall(.7 * rearRise, clearance);
   }
   return null;
  }
@@ -237,7 +258,24 @@ public final class ChassisEndTaper {
   most = Math.min(most, MAX_UNDERSIDE_RAISE_FRACTION * targetHeight);
   return most >= DERIVED_MIN_RISE ? most : 0;
  }
- private record End(double length, double rise) {}
+ /** Two equally long slopes up from the raised middle, or {@code null} without the room for noses above a
+  * step's edge. */
+ private static Config longEvenEnds(End front, End rear, double clearance, double raise, double targetHeight, double half) {
+  double length = Math.max(front.longest, rear.longest);
+  for (double rise = Math.min(front.rise, rear.rise) - raise; clearance + raise + rise > DERIVED_STEP; rise -= .02) {
+   var config = new Config(length, length, rise, rise, raise, false);
+   if (rise <= DERIVED_MAX_STEEPNESS * length && fits(config, targetHeight, half)) return config;
+  }
+  return null;
+ }
+ private static boolean fits(Config config, double targetHeight, double half) {
+  try { plan(new Vector3d(1, targetHeight / 2, half), 1e6, config); return true; } catch (IllegalArgumentException noRoom) { return false; }
+ }
+ /** What one end needs: {@code back} is how long its slope has to be when one from the axle would be too
+  * low where the tire begins, otherwise 0. {@code longest} is as far back as it may begin at all. */
+ private record End(double length, double rise, double back, double longest) {
+  double rise(double length, double clearance) { return stoppedByAWall(Math.min(rise, DERIVED_MAX_STEEPNESS * length), clearance); }
+ }
  /** The rise that leaves the edge of a {@link #DERIVED_WALL} to the upright front above the end of the
   * slope, or to the tires below it. Close to the end of the slope it would slide
   * up the slope's last part. */
@@ -248,7 +286,7 @@ public final class ChassisEndTaper {
  /** What the end of the hull at {@code +hullEnd} needs, {@code null} for nothing. Every wheel on the
   * outermost axle counts, whatever order the pack lists them in, and the one that needs most
   * decides: with unequal or missing-height tires the hull still clears on both sides. */
- private static End derivedEnd(double hullEnd, double axle, double hullBottom, double targetHeight, double half,
+ private static End derivedEnd(double hullEnd, double axle, double hullBottom, double targetHeight, double half, double room,
    double[] axleZ, double[] wheelBottom, double[] radius) {
   double overhang = hullEnd - axle, rise = 0;
   if (!(overhang > 0)) return null;
@@ -261,7 +299,16 @@ public final class ChassisEndTaper {
   double ground = Double.POSITIVE_INFINITY;
   for (int i = 0; i < axleZ.length; i++) if (axle - axleZ[i] <= DERIVED_SAME_AXLE) ground = Math.min(ground, wheelBottom[i]);
   rise = stoppedByAWall(rise, hullBottom - ground);
-  return rise >= DERIVED_MIN_RISE ? new End(length, rise) : null;
+  if (!(rise >= DERIVED_MIN_RISE)) return null;
+  // On a low car a slope from the axle to a nose that can't come up far is still low where the tire
+  // begins, and the hull meets a step before the tire does. Then the slope has to begin further back.
+  double back = 0, longest = Math.min(overhang + room, DERIVED_MAX_LENGTH_FRACTION * half);
+  if (longest > length) for (int i = 0; i < axleZ.length; i++) if (axle - axleZ[i] <= DERIVED_SAME_AXLE) {
+   double past = hullEnd - axleZ[i] - radius[i], under = DERIVED_STEP - (hullBottom - wheelBottom[i]);
+   if (past > 0 && under - Math.max(0, rise * (1 - past / length)) > DERIVED_TOO_LOW)
+    back = Math.max(back, under < rise ? Math.min(longest, past / (1 - under / rise)) : longest);
+  }
+  return new End(length, rise, back, Math.max(length, longest));
  }
  /**
   * What a vehicle's derived ends were worked out from, apart from its hull: they only need working out
