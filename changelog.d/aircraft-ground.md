@@ -10,5 +10,6 @@ gameplay: untested
 - Elevator and rudder were reversed under DIV, in planes and helicopters, and now do what they do in Immersive Vehicles alone. A helicopter's cyclic was reversed with them.
 - A vehicle whose place the physics engine loses, as after a hard tumble, now goes on from its last known place instead of staying broken, and the log says what went wrong.
 - Wings, control surfaces and propellers now see the same airspeed as in Immersive Vehicles alone. Before, planes had about a third of their lift and could not take off.
+- A propeller's engine speeds up as the plane does, as in Immersive Vehicles alone. Before, it turned as if the plane stood still, and most planes stayed too slow to take off.
 - A helicopter lifts with its own rotors, by their size, speed and blade pitch, instead of one fixed force that was too weak for most. If you set `driveForce` for it yourself, your value still counts.
 - Known gap: the push of a helicopter's extra tail or pusher propellers is not modeled yet.

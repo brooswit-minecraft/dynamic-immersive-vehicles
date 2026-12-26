@@ -1,4 +1,6 @@
 package io.github.brooswitminecraft.div;
+import io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver;
+import io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.FrictionContact;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
@@ -146,5 +148,45 @@ class LandingGearTest {
   double[] skids = {-1, 2.5}, ends = LandingGear.balanced(skids, HULL[2], HULL[5]), tail = LandingGear.leftOutEnd(HELICOPTER, HULL, ends);
   double main = (ends[0] + ends[1]) / 2, all = main + LandingGear.END_SHARE * ((tail[2] + tail[5]) / 2 - main);
   assertTrue(all > skids[0] + .29 * 3.5, "still close to a third of the way from the rear skids to the front ones, at " + all);
+ }
+ @Test void theEndCountsWithTheBoxItIsHeldTo() {
+  Vector3d half = new Vector3d(1, 1.5, 3), at = new Vector3d(0, .5, -5), size = new Vector3d(.2, .5, 2);
+  var whole = LandingGear.withEnd(1000, half, at, size);
+  assertEquals(new Vector3d(0, .01, -.1), new Vector3d(Math.round(whole.middle().x * 1e9) / 1e9, Math.round(whole.middle().y * 1e9) / 1e9, Math.round(whole.middle().z * 1e9) / 1e9));
+  // Around x: 980 kg of box, 20 kg of end, and both of them off the place they turn around.
+  double x = 980 / 3. * (2.25 + 9) + 20 / 3. * (.25 + 4) + 980 * (.01 * .01 + .1 * .1) + 20 * (.49 * .49 + 4.9 * 4.9);
+  assertEquals(x, whole.inertia().x, 1e-6);
+ }
+
+ /** How far a braked helicopter on level ground has moved after 100 ticks, when its brakes count its
+  * weight and its inertia as given. What really holds it up stands around where its weight really is. */
+ private static double creep(LandingGear.Whole counted, LandingGear.Whole real) {
+  double mass = 1800, dt = .05, height = 1.8, speed = 0, moved = 0, front = 2.4, rear = -1.1;
+  double onFront = mass * 11 * (real.middle().z - rear) / (front - rear) / 2, onRear = mass * 11 / 2 - onFront;
+  var q = new Quaterniond();
+  double[][] skids = {{-1, front, onFront}, {1, front, onFront}, {-1, rear, onRear}, {1, rear, onRear}};
+  var contacts = java.util.Arrays.stream(skids).map(s -> new FrictionContact(new Vector3d(s[0], -height, s[1]).sub(counted.middle()),
+   new Vector3d(0, 0, 1), new Vector3d(1, 0, 0), s[2], 1, 1)).toArray(FrictionContact[]::new);
+  for (int tick = 0; tick < 100; tick++) {
+   Vector3d velocity = new Vector3d(0, 0, speed), turning = new Vector3d();
+   velocity.add(MultiContactFrictionSolver.gravityAhead(new Vector3d(0, -11, 0), dt));
+   for (var c : contacts) {
+    Vector3d push = new Vector3d(0, c.normal() * dt, 0);
+    velocity.add(new Vector3d(push).div(mass));
+    turning.add(new Vector3d(c.point()).cross(push).div(counted.inertia()));
+   }
+   for (var force : MultiContactFrictionSolver.solveFriction(contacts, mass, counted.inertia(), q, q,
+     velocity, turning, 4000, 0, 1, 1, dt, 4)) speed += force.longitudinal() * dt / mass;
+   moved += speed * dt;
+  }
+  return moved;
+ }
+
+ @Test void aParkedHelicopterStaysWhereItIs() {
+  Vector3d half = new Vector3d(1, 1.5, 3), at = new Vector3d(0, .5, -5);
+  var real = LandingGear.withEnd(1800, half, at, new Vector3d(.2, .5, 2));
+  var boxAlone = new LandingGear.Whole(new Vector3d(), new Vector3d(2.25 + 9, 1 + 9, 1 + 2.25).mul(1800 / 3.));
+  assertTrue(Math.abs(creep(boxAlone, real)) > .1, "without the end in the sum it creeps, by " + creep(boxAlone, real));
+  assertEquals(0, creep(real, real), .005);
  }
 }

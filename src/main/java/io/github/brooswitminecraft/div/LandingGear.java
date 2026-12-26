@@ -1,4 +1,6 @@
 package io.github.brooswitminecraft.div;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
 
 /**
  * The geometry an aircraft's landing gear needs and a car's wheels don't, on plain numbers so it
@@ -24,7 +26,7 @@ final class LandingGear {
   *
   * @param up straight away from the ground, in the aircraft's own directions
   */
- static double lean(org.joml.Vector3d up) {
+ static double lean(Vector3d up) {
   double lean = Math.atan2(up.z, up.y);
   return Double.isFinite(lean) ? Math.max(-MAX_LEAN, Math.min(MAX_LEAN, lean)) : 0;
  }
@@ -64,6 +66,31 @@ final class LandingGear {
   * vehicle: enough to push the rest of it about when it hits something, too little to move the
   * vehicle's weight off its gear. */
  static final double END_SHARE = 0.02;
+ /** Where the weight of a vehicle with such an end is, from the middle of its main box, and its
+  * moments of inertia around that place. */
+ record Whole(Vector3d middle, Vector3d inertia) {}
+ /**
+  * The main box and the end held to it, as the one body they move as. What the tires have to hold
+  * against is worked out before the engine's step, and the end is light but far out: left out, a
+  * parked helicopter seemed to tip a little every tick, and its brakes kept it creeping forward.
+  *
+  * @param half the main box's half sizes
+  * @param endMiddle the end's middle, from the main box's middle
+  * @param endHalf the end's half sizes
+  */
+ static Whole withEnd(double mass, Vector3dc half, Vector3dc endMiddle, Vector3dc endHalf) {
+  double end = mass * END_SHARE, main = mass - end;
+  Vector3d middle = new Vector3d(endMiddle).mul(END_SHARE);
+  Vector3d inertia = boxInertia(main, half).add(boxInertia(end, endHalf))
+    .add(offCenter(main, middle)).add(offCenter(end, new Vector3d(endMiddle).sub(middle)));
+  return new Whole(middle, inertia);
+ }
+ private static Vector3d boxInertia(double mass, Vector3dc h) {
+  return new Vector3d(h.y() * h.y() + h.z() * h.z(), h.x() * h.x() + h.z() * h.z(), h.x() * h.x() + h.y() * h.y()).mul(mass / 3);
+ }
+ private static Vector3d offCenter(double mass, Vector3dc d) {
+  return new Vector3d(d.y() * d.y() + d.z() * d.z(), d.x() * d.x() + d.z() * d.z(), d.x() * d.x() + d.y() * d.y()).mul(mass);
+ }
  /** An end shorter than this many blocks isn't worth a box of its own. */
  static final double MIN_END = 0.05;
 
