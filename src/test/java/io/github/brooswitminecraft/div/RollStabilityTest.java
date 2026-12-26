@@ -158,4 +158,26 @@ class RollStabilityTest {
   assertEquals(0, torque(quad, 0, STILL, 5, RollStability.tireMoment(FORWARD, contact, ahead, 0, side, lateral)));
   assertTrue(torque(quad, 0, STILL, 5, RollStability.tireMoment(FORWARD, contact, ahead, drive, side, lateral)) < 0);
  }
+ @Test void itsGroupsDecideWhichOneHelpAVehicleGets() {
+  var single = java.util.Set.of(PhysicsGroups.SINGLE_TRACK);
+  var narrow = java.util.Set.of(PhysicsGroups.NARROW_TRACK);
+  var both = java.util.Set.of(PhysicsGroups.NARROW_TRACK, PhysicsGroups.SINGLE_TRACK, "b:loud");
+  var none = java.util.Set.<String>of("b:loud");
+  var quad = fourWheels(.375, .9);
+  var car = fourWheels(1.2, .9);
+  assertEquals(single, bike().groups());
+  assertEquals(narrow, quad.groups());
+  assertEquals(java.util.Set.of(), car.groups());
+  // Nothing added by a file: exactly what the geometry says.
+  for (var vehicle : java.util.List.of(bike(), quad, car)) assertEquals(vehicle, vehicle.in(vehicle.groups()));
+  // Taken out of its group: no help at all.
+  for (var vehicle : java.util.List.of(bike(), quad, car)) assertFalse(vehicle.in(none).narrow());
+  // Put into one: a car is helped like an ATV, where its tires would tip it; a bike with twin rear wheels banks like any other.
+  assertTrue(car.in(narrow).narrow());
+  assertFalse(car.in(narrow).inline());
+  assertTrue(quad.in(single).inline() && quad.in(single).maxBank() > 0);
+  assertEquals(quad.in(single), quad.in(both));
+  assertFalse(bike().in(narrow).inline());
+  assertSame(RollStability.Support.NONE, RollStability.Support.NONE.in(both));
+ }
 }

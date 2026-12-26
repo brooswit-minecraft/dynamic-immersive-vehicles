@@ -126,6 +126,18 @@ class TuningCommandAdapterTest {
   assertTrue(capture.lines.stream().anyMatch(l -> l.contains("friction=2.5")));
  }
 
+ @Test void respondSaysWhichGroupsCountAndWhenTheVehiclesOwnSettingsReplaceThem() {
+  assertEquals("[DIV] physics groups none", groupsLine(List.of(), false));
+  assertEquals("[DIV] physics groups a:one, b:two", groupsLine(List.of("a:one", "b:two"), false));
+  assertEquals("[DIV] physics groups not used, its own selfRight settings count instead", groupsLine(List.of("a:one"), true));
+ }
+ private static String groupsLine(List<String> groups, boolean replaced) {
+  var source = sourceWithPermission(2);
+  TuningCommand.respond(source, "ignored", TuningCommand.LookupResult.of(
+    new TuningCommand.ResolvedVehicle("divtest:probe", null, List.of(), groups, replaced)));
+  return ((CapturingCommandSource) source.source).lines.stream().filter(l -> l.startsWith("[DIV] physics groups ")).findFirst().orElseThrow();
+ }
+
  // Review finding (comment 54227): wrappedMtsEntity (TuningCommand.productionLookup's own fix -
  // resolving through the actual wrapper/entity relationship, never UUID equality, see its own
  // doc) is the real production entry point for that crossing.
