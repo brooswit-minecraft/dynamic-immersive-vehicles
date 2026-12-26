@@ -1,5 +1,6 @@
 package io.github.brooswitminecraft.div;
 import dev.ryanhcode.sable.api.physics.constraint.ConstraintJointAxis;
+import io.github.brooswitminecraft.div.experimental.TwoBodyChassis;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -31,6 +32,30 @@ class HitchJointTest {
   assertEquals(0, result.x, 1e-9);
   assertEquals(0, result.y, 1e-9);
   assertEquals(-3, result.z, 1e-9);
+ }
+
+ /** Where a hitch really ends up in the world: the anchor on the lower half of a two-part chassis,
+  * with that half placed the way TwoBodyLifecycle places it. */
+ private static Vector3d onTheRoad(Vector3d vehicleAt, Quaterniond turned, Vector3d center, double halfHeight, Vector3d hitch) {
+  var middle = turned.transform(new Vector3d(center)).add(vehicleAt);
+  var lowerHalfAt = turned.transform(TwoBodyChassis.lowerCenterOffsetFromG(halfHeight)).add(middle);
+  var anchor = HitchJoint.anchorLocalOffset(TwoBodyChassis.lowerCenter(center, halfHeight), hitch, new Vector3d());
+  return turned.transform(anchor).add(lowerHalfAt);
+ }
+
+ @Test void theAnchorOfATwoPartChassisIsTheHitchItself() {
+  // A tall truck and a low trailer, sizes as measured on real ones. Counting from the middle of
+  // the whole chassis held each anchor half of its own half-height too low, so the low trailer's
+  // hook hung .32 below the truck's hitch.
+  var turned = new Quaterniond().rotateYXZ(.7, .2, -.1);
+  var truckAt = new Vector3d(100, 160.5, 986);
+  var hitch = new Vector3d(0, .0625, -1.5625);
+  var onTruck = onTheRoad(truckAt, turned, new Vector3d(-.59375, 1.171875, 1.5), .890625, hitch);
+  assertEquals(0, onTruck.distance(turned.transform(new Vector3d(hitch)).add(truckAt)), 1e-9);
+  var hook = new Vector3d(0, .25, 5.0625);
+  var trailerAt = new Vector3d(onTruck).sub(turned.transform(new Vector3d(hook)));
+  var onTrailer = onTheRoad(trailerAt, turned, new Vector3d(0, .125, 3.75), .25, hook);
+  assertEquals(0, onTrailer.distance(onTruck), 1e-9);
  }
 
  @Test void anchorUsesTheSameDestInstanceItReturns() {

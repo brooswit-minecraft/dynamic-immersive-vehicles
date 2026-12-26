@@ -1126,9 +1126,9 @@ public final class PhysicsBridge {
   * always used.
   */
  private static PhysicsConstraintHandle createHitch(HitchAnchor towing, HitchAnchor trailer, TowingConnection connection) {
-  var hitchOffset = HitchJoint.anchorLocalOffset(towing.center(),
+  var hitchOffset = HitchJoint.anchorLocalOffset(towing.boxCenter(),
     connectionOffsetVehicleLocal(connection.towingVehicle.orientation, connection.towingEntity, connection.hitchConnection.pos), new Vector3d());
-  var hookupOffset = HitchJoint.anchorLocalOffset(trailer.center(),
+  var hookupOffset = HitchJoint.anchorLocalOffset(trailer.boxCenter(),
     connectionOffsetVehicleLocal(connection.towedVehicle.orientation, connection.towedEntity, connection.hookupConnection.pos), new Vector3d());
   // MINECRAFT-545/547 diagnostic logging only (John's own directive, comment 54230) - NOT a
   // behavior change. Logs each side's real Sable-level linear/angular velocity (not MTS's own
@@ -1172,7 +1172,7 @@ public final class PhysicsBridge {
      + " sampleGameTime=" + towingSampleGameTime
      + " lastPoseUpdateGameTime=" + debugLastPoseUpdateGameTime(connection.towingVehicle)
      + " knownEventPhase=createHitch(before-this-ticks-step) substepIndex=UNAVAILABLE"
-     + " center=" + towing.center() + " hitchLocalOffset=" + hitchOffset
+     + " boxCenter=" + towing.boxCenter() + " hitchLocalOffset=" + hitchOffset
      + " cachedPose=" + towingPose + " hitchAnchorWorld(fromCachedPose)=" + towingAnchorWorld
      + " linearVelocity=" + (towingHandle != null ? towingHandle.getLinearVelocity(new Vector3d()) : "n/a")
      + " angularVelocity=" + (towingHandle != null ? towingHandle.getAngularVelocity(new Vector3d()) : "n/a"));
@@ -1180,7 +1180,7 @@ public final class PhysicsBridge {
      + " sampleGameTime=" + trailerSampleGameTime
      + " lastPoseUpdateGameTime=" + debugLastPoseUpdateGameTime(connection.towedVehicle)
      + " knownEventPhase=createHitch(before-this-ticks-step) substepIndex=UNAVAILABLE"
-     + " center=" + trailer.center() + " hookupLocalOffset=" + hookupOffset
+     + " boxCenter=" + trailer.boxCenter() + " hookupLocalOffset=" + hookupOffset
      + " cachedPose=" + trailerPose + " hookupAnchorWorld(fromCachedPose)=" + trailerAnchorWorld
      + " linearVelocity=" + (trailerHandle != null ? trailerHandle.getLinearVelocity(new Vector3d()) : "n/a")
      + " angularVelocity=" + (trailerHandle != null ? trailerHandle.getAngularVelocity(new Vector3d()) : "n/a"));
@@ -1671,15 +1671,15 @@ public final class PhysicsBridge {
   return (state != null && state.token == handle.token) ? state : null;
  }
  /** Diagnostic/test-only companion to {@link #debugReadPose} - the same body's own geometric
-  * {@code center()} (chassis-local, fixed since construction) - lets a caller compute a REAL
+  * {@code boxCenter()} (chassis-local, fixed since construction) - lets a caller compute a REAL
   * anchor-world position at ANY bracket by rotating a connection's own authored local offset by
   * whichever pose sample it already has, via {@code HitchJoint.anchorLocalOffset}, instead of
   * hardcoding or re-deriving the offset a different way. Returns {@code null} if there is no
   * active body right now. Never called from any production code path. */
  public static Vector3dc debugReadCenter(EntityVehicleF_Physics v) {
   var body = registry.get(v);
-  if (body instanceof Body b) return b.center();
-  if (body instanceof BuoyantBody bb) return bb.center();
+  if (body instanceof Body b) return b.boxCenter();
+  if (body instanceof BuoyantBody bb) return bb.boxCenter();
   return null;
  }
  /**
@@ -3130,7 +3130,7 @@ public final class PhysicsBridge {
   // geometry above - exposed here, read-only, so createHitch can treat this side of a joint the
   // same way it now treats a BuoyantBody.
   public BoxPhysicsObject box() { return box; }
-  public Vector3dc center() { return center; }
+  public Vector3dc boxCenter() { return upperBox==null ? center : TwoBodyChassis.lowerCenter(center,halfExtents.y); }
   /**
    * MINECRAFT-545/547 (John's comment 55116 - "partial two-body survivor cleanup"): made
    * idempotent and partial-survivor-safe. The single-body branch now skips the native call
