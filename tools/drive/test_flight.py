@@ -40,7 +40,7 @@ def fly(plan=PLANE, change=lambda row: row, run="new", keep=lambda tick: True):
 
 def at(first, last=10**9, **columns):
     """Sets columns of the rows between two ticks; a function gets the value and the ticks since the first."""
-    place = {"x": 1, "y": 2, "z": 3, "nose": 4, "roll": 5, "wheels": 12}
+    place = {"x": 1, "y": 2, "z": 3, "nose": 4, "roll": 5, "yaw": 6, "wheels": 12}
 
     def change(row):
         if first <= row[0] <= last:
@@ -164,12 +164,16 @@ class FlightTest(unittest.TestCase):
         self.assertEqual(0, said(roll(), **wall)[0], said(roll(), **wall)[1])
         for words, lines in (("into the wall", roll(turn=982.5)), ("before the wall", roll(turn=986)), ("only touches", roll(pace=.05, back=.02)),
                              ("throws it back", roll(back=.3)), ("tips over", roll(roll=80)), ("hops", roll(y=162)),
-                             ("ends on 1 of the 3", roll(last=60, wheels=1)), ("ends with its nose", roll(last=60, nose=12)),
+                             ("ends on 1 of the 3", roll(last=60, wheels=1)), ("isn't on its wheels at the end", roll(last=60, wheels=0)),
+                             ("isn't on its wheels as it comes", roll(last=-40, wheels=0, y=181)), ("isn't on its wheels as it comes", roll(last=-6, wheels=0)),
+                             ("doesn't come tail first", roll(last=-40, yaw=180)), ("before the wall", roll(last=-40, yaw=180)),
+                             ("doesn't come tail first", roll(last=-40, yaw=-90)), ("doesn't come tail first", roll(last=-40, yaw=340)), ("ends with its nose", roll(last=60, nose=12)),
                              ("into the wall", roll(back=-.2)), ("never rolls into the wall", roll(turn=990, back=-.02)), ("never got to", fly())):
             code, text = said(lines, **wall)
             self.assertIn(words, text)
             self.assertEqual(1, code)
             self.assertEqual(0, said(lines, "--expect-fault", **wall)[0])
+        self.assertEqual(0, said(roll(last=-40, yaw=358), **wall)[0], "a heading may be told as 358 or as -2")
         some = roll()
         self.assertIn("no rows between", said(some[:20] + some[30:], **wall)[1])
 

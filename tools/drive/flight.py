@@ -34,6 +34,7 @@ RISES = 1         # block it has to climb or come down in a phase that says so
 LEVEL = 5         # degrees by which it may stand differently at the end than before it left
 BACKS = "back-into-the-wall"  # the phase in which it rolls tail first into a wall
 HITS = .1         # blocks a tick, 2 m/s, at which it has to roll into the wall: a touch shows nothing
+ASKEW = 15        # degrees by which it may be turned as it meets the wall
 INTO = .25        # blocks the end of its tail may reach into the wall
 ON, LEVELS, HOLDS, UP, DOWN = "on the ground", "at one height", "over one place", "climbing", "coming down"
 # What each phase has to show, in the order flown. The first and last begin or end on the ground, so only their far end counts.
@@ -170,7 +171,7 @@ def faults(result, rows):
 
 
 def tail_faults(result, rows, face, tail):
-    """As faults, for a craft that looks along +z and rolls back into a wall. face: the wall's z. tail: from its place to the tail's end."""
+    """As faults, for a craft that rolls back into a wall, looking along +z. face: the wall's z. tail: from its place to the tail's end."""
     spans, why = phase_spans(result)
     span = next((span for span in spans or () if called(span[0]) == BACKS), None)
     if not span:
@@ -180,7 +181,8 @@ def tail_faults(result, rows, face, tail):
     gap = next(((a, b) for a, b in zip(ticks, ticks[1:]) if b - a > EVERY), None)
     if gap or len(rows) < 3:
         return [f"no rows between tick {gap[0]} and {gap[1]}" if gap else "no rows show it"], ""
-    room = [row[3] - tail - face for row in rows]  # between the end of its tail and the wall
+    # between the end of its tail and the wall. Turned round or sideways, its tail points elsewhere
+    room = [row[3] - tail * cos(radians(row[6])) * cos(radians(row[4])) - face for row in rows]
     hit = min(range(len(rows)), key=room.__getitem__)
     if hit in (0, len(rows) - 1):
         return [f"it never rolls into the wall and stops there: {room[hit]:.2f} blocks of room at the least"], ""
@@ -204,7 +206,14 @@ def tail_faults(result, rows, face, tail):
     if upright(worst) < UPRIGHT:
         found.append(f"it tips over at tick {int(worst[0])}: nose {worst[4]:.0f}, roll {worst[5]:.0f} degrees")
     before, end = rows[hit - 1], rows[-1]
-    if end[12] < before[12]:
+    if abs((before[6] + 180) % 360 - 180) > ASKEW:
+        found.append(f"it doesn't come tail first: turned by {before[6]:.0f} degrees")
+    rolls_in = [row for row in rows[:hit] if row[0] >= rows[hit][0] - AT_REST]
+    if min(row[12] for row in rolls_in) < 1:
+        found.append("it isn't on its wheels as it comes to the wall")
+    if end[12] < 1:
+        found.append("it isn't on its wheels at the end")
+    elif end[12] < before[12]:
         found.append(f"it ends on {int(end[12])} of the {int(before[12])} wheels it came on")
     for column, what in ((4, "nose"), (5, "roll")):
         if abs(end[column] - before[column]) > LEVEL:

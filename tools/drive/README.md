@@ -99,12 +99,14 @@ It prints what it measured beside the faults: the ticks in the air, the height, 
 ### A tail against a wall
 
 `--tail-wall=FACE,TAIL` judges something else: an aircraft that looks along +z and rolls back into a wall whose near face stands at
-z = FACE. TAIL is how far behind the aircraft's place its hull ends, taken from the hull and not from the drive. Only the phase
+z = FACE. TAIL is how far behind the aircraft's place its hull ends, taken from the hull and not from the drive. The rows
+show the way it took. Which box touched the wall is in DIV's own contact trace, so look there too. Only the phase
 `back-into-the-wall` counts, and a road judge's red lines about the phases before it say nothing about the tail.
 
 | Fault | Limit | Why there |
 | --- | --- | --- |
 | It never gets there, or only touches the wall | less than 0.1 blocks a tick | 2 m/s. A tail that leans on a wall shows nothing |
+| It doesn't roll there tail first | off its wheels in the last 20 ticks before the wall or at the end, or turned by more than 15° | a craft that flies past, or hits nose first, turns round there too |
 | Its tail goes into the wall | more than 0.25 blocks | without a solid tail it rolls on until the cabin hits, blocks farther |
 | It turns back before the wall | more than its way in one row and 0.25 blocks | then something else stopped it |
 | The wall throws it back | faster than it came, or more than 0.5 blocks up | |
