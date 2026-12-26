@@ -2817,6 +2817,7 @@ public final class PhysicsBridge {
   private final boolean endTaperDerived;
   private final ChassisEndTaper.Config endTaperConfigAtBuild;
   private List<TaperWheel> endTaperWheels;
+  private boolean endTaperHeld;
   // Diagnostic/test-only (MINECRAFT-526 review 53905/53907 - "last ACTUALLY EXECUTED stepper plus
   // advancing counter recorded inside non-skipped dispatch"): a selected Stepper alone does not
   // prove force application actually ran - M527's own root cause is exactly a selected non-GROUND
@@ -2998,7 +2999,12 @@ public final class PhysicsBridge {
     var place=PartPlace.atRest(g);
     z[i]=place.z; radius[i]=g.getHeight()/2; bottom[i]=place.y-radius[i];
    }
-   return ChassisEndTaper.derive(center.z-half.z,center.z+half.z,center.y-half.y,twoBody?half.y:2*half.y,z,bottom,radius);
+   return ChassisEndTaper.derive(center.z-half.z,center.z+half.z,center.y-half.y,twoBody?half.y:2*half.y,z,bottom,radius,heldHookZ(v));
+  }
+  /** Where the hook that a truck holds this vehicle by is, along the vehicle; {@code NaN} when it isn't towed. */
+  private static double heldHookZ(EntityVehicleF_Physics v) {
+   var held=v.towedByConnection;
+   return held==null ? Double.NaN : connectionOffsetVehicleLocal(held.towedEntity,held.hookupConnection.pos).z;
   }
   private static List<TaperWheel> taperWheels(EntityVehicleF_Physics v) {
    return installedGroundParts(v).stream().map(g -> new TaperWheel(g.uniqueUUID, Math.round(g.getHeight()/TAPER_HEIGHT_STEP), PartPlace.atRest(g))).toList();
@@ -3190,6 +3196,7 @@ public final class PhysicsBridge {
    ChassisEndTaper.Config taperConfig=endTaperDerived ? derivedEndTaper(v,center,half,twoBodyActive) : endTaperConfig(vehicleKey, tuning);
    endTaperConfigAtBuild=taperConfig;
    endTaperWheels=taperWheels(v);
+   endTaperHeld=v.towedByConnection!=null;
    endTaperRequested=taperConfig!=null;
    // Same rule as the two-body split itself (GROUND stepper, no buoyancy), but independent of
    // the two-body kill-switch, so the taper also works on the single-box chassis.
@@ -3355,14 +3362,16 @@ public final class PhysicsBridge {
    * correctly reduces to the original single-box check.
    */
   public boolean isActive() { return box.isActive() && (!twoBodyActive || upperBox.isActive()) && (endTaper==null || endTaper.isActive()); }
-  /** True when the wheels this vehicle has now need other ends than the ones it was built with (its
-   * wheels go on one by one after the hull exists). */
+  /** True when this vehicle now needs other ends than the ones it was built with: its wheels go on one
+   * by one after the hull exists, and a truck takes a trailer's nose off the ground or sets it down. */
   boolean derivedEndTaperChanged(EntityVehicleF_Physics v) {
    if (!endTaperDerived) return false;
    // Wheels put on or taken off, or a tire that went flat or was changed; not the suspension's movement.
+   // A trailer's nose is square while it rests on it, and raised while a truck holds it.
    var wheels=taperWheels(v);
-   if (wheels.equals(endTaperWheels)) return false;
-   endTaperWheels=wheels;
+   boolean held=v.towedByConnection!=null;
+   if (held==endTaperHeld && wheels.equals(endTaperWheels)) return false;
+   endTaperWheels=wheels; endTaperHeld=held;
    return ChassisEndTaper.differs(endTaperConfigAtBuild, derivedEndTaper(v,center,halfExtents,twoBodyActive));
   }
   /** Whether this body was built for an aircraft or helicopter, and the lowest its collision box
