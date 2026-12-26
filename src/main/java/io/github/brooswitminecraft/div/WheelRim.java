@@ -1,6 +1,7 @@
 package io.github.brooswitminecraft.div;
 
-import java.util.function.IntToDoubleFunction;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
 
 /**
  * Lets a wheel find a step with its tire instead of with the point under its axle.
@@ -28,25 +29,48 @@ final class WheelRim {
  /** How much higher than its lowest point the tire is at that share of its radius. */
  static double drop(double radius, double share) { return radius * (1 - Math.sqrt(1 - share * share)); }
 
+ /** Where one of {@link #REACH} looks down from: out along the way the wheel itself points, so a
+  * steered wheel finds the step it rolls toward. */
+ static Vector3d from(Vector3dc anchor, Vector3dc rolls, double radius, int at) {
+  return new Vector3d(anchor).fma(REACH[at] * radius, rolls);
+ }
+
  /** What the tire stands on: how far below the anchor its lowest point is, and which of
   * {@link #REACH} holds it, or -1 for the ground under the axle. */
- record Stand(double distance, int at) {}
+ record Stand(double distance, int at) {
+  /** The one of the two that holds the tire, for the material and the face it stands on. */
+  <T> T on(T underAxle, T[] rim) { return at < 0 ? underAxle : rim[at]; }
+ }
+ /** Reads the ground at one of {@link #REACH}. */
+ interface Ground {
+  /** @param farthest how far below the anchor the ground can be and still hold the tire: no need to
+   *   look any further
+   * @return how far below the anchor the ground is, NaN for none */
+  double below(int at, double farthest);
+ }
+
+ /** One reading out on the tire. Only the top of something can hold a wheel up: a look that starts
+  * inside a wall, or meets its side, says nothing about how high that wall is.
+  * @return {@code distance}, or NaN when it is no ground to stand on */
+ static double reading(boolean found, boolean startsInside, boolean top, double distance) {
+  return found && !startsInside && top ? distance : Double.NaN;
+ }
 
  /**
   * @param radius of the tire
   * @param under how far below the anchor the ground under the axle is, NaN when none is in reach
   * @param hanging how far below the anchor the tire's lowest point is with its spring let out
-  * @param ground how far below the anchor the ground is at each of {@link #REACH}, NaN for none
+  * @param ground the ground at each of {@link #REACH}
   * @return null when neither the axle nor the tire has ground in reach
   */
- static Stand stand(double radius, double under, double hanging, IntToDoubleFunction ground) {
+ static Stand stand(double radius, double under, double hanging, Ground ground) {
   double lowest = Double.isNaN(under) ? hanging : under, best = lowest;
   int at = -1;
   for (int i = 0; i < REACH.length; i++) {
-   double there = ground.applyAsDouble(i);
-   if (!(lowest - there <= STEP)) continue;
-   double distance = there + drop(radius, REACH[i]);
-   if (distance < best) { best = distance; at = i; }
+   double drop = drop(radius, REACH[i]);
+   if (best <= drop) continue;
+   double there = ground.below(i, best - drop);
+   if (lowest - there <= STEP && there + drop < best) { best = there + drop; at = i; }
   }
   return at < 0 && Double.isNaN(under) ? null : new Stand(best, at);
  }
