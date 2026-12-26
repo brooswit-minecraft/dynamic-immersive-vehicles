@@ -21,7 +21,9 @@ jobs:
           show() { javap -p -c -cp "$J" "$1" | sed "s/$M\.//g;s/^ *[0-9]*: //" | awk -v m="$2" '$0 ~ "^  .*[( .]"m"\\(" {on=1} /^$/ {on=0} on' | grep -vE '^(checkcast|return|aload|astore|dup|pop|iload|istore|goto|dload|dstore)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -${3:-60} | sed "s/^/${2} /"; }
           M2=$M.entities.instances
           set +e +o pipefail
-          show $M2.EntityVehicleF_Physics getLiftCoeff 80 | grep -E "ldc|const|if|Math|dmul|ddiv|dadd|dsub|dneg"
-          show $M2.EntityVehicleF_Physics getForcesAndMotions 900 | grep -B14 -A14 -iE "dragCoeff|wingDrag|0.0004|Drag" | grep -E "ldc|Field|dmul|ddiv|dadd|Math" | head -120
-          for f in build/packs/*.jar; do for n in $(unzip -Z1 "$f" | grep -iE "(mc172|comanche)[^/]*json$"); do echo "== $n"; unzip -p "$f" "$n" | tr -d ' \t\r\n' | grep -oE '"(tailDistance|wingSpan|wingArea|emptyMass|crossSectionalArea|dragCoefficient|flapSpeed|flapNotches|fuelCapacity)":[^,}]{1,40}' | sort -u; done; done
+          show $M2.EntityVehicleF_Physics getForcesAndMotions 1500 | grep -B9 -A9 -iE "gravit|9\.8|400\.0" | grep -E "ldc|Field|dmul|ddiv|dadd|dsub|dneg|Math|if" | head -90
+          echo == speedFactor users
+          for c in EntityVehicleF_Physics AEntityVehicleE_Powered AEntityVehicleD_Moving EntityVehicleD_Moving; do javap -p -c -cp "$J" $M2.$c $M.entities.instances.$c $M.entities.components.$c 2>/dev/null | sed "s/^ *[0-9]*: //" | awk -v c=$c '/^  [a-z].*\(/ {m=$0} /speedFactor/ {print c" | "m}' | sort | uniq -c | cut -c1-200; done
+          C=$(unzip -Z1 "$J" | grep VehicleD_Moving.class | head -1 | sed 's/.class//;s#/#.#g'); echo "$C"
+          javap -p -c -cp "$J" "$C" | sed "s/^ *[0-9]*: //" | grep -B7 -A7 speedFactor | grep -vE '^(checkcast|return|astore|dup|pop)' | sed -E 's/minecrafttransportsimulator\/([a-z]+\/)*//g;s/#[0-9]+ *\/\/ //' | cut -c1-120 | head -110
           true
