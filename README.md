@@ -593,7 +593,9 @@ template. When you leave one out, its default is lowered for a ground vehicle
 that it would tip over: at most 65% of the force that lifts the front or rear
 wheels, worked out from the vehicle's weight, wheelbase and height
 ([`TipSafeForce`](src/main/java/io/github/brooswitminecraft/div/TipSafeForce.java)).
-A 450 kg quad gets about 2500 N of each. There is no minimum, so a very short
+A 450 kg quad gets about 2500 N of each. The side grip of a wheel that is
+turned far counts too, because part of it then pushes along the vehicle: with
+drive and brakes together it stays under 80% of that force. There is no minimum, so a very short
 or tall vehicle can end up with little push of its own; set the two values if
 you want more than it can take without tipping. (`gearRatioAware`, off by
 default, still scales the drive force per gear afterwards.) An ordinary car, truck or bus is far
