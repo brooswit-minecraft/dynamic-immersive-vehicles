@@ -22,14 +22,10 @@ class ChassisApproachSweepTest {
  private static DoubleUnaryOperator down(int steps) { return z -> slabs(steps).applyAsDouble(-z); }
  private static final DoubleUnaryOperator FLAT = z -> 0;
 
- /** Where the axle of a wheel sits when its tire rests on the ground around z. */
+ /** Where the axle of a wheel sits around z: the same rule that holds a wheel up in the game. */
  private static double axleHeight(DoubleUnaryOperator ground, double z, double radius) {
-  double y = Double.NEGATIVE_INFINITY;
-  for (int i = -40; i <= 40; i++) {
-   double d = radius * i / 40;
-   y = Math.max(y, ground.applyAsDouble(z + d) + Math.sqrt(radius * radius - d * d));
-  }
-  return y;
+  double under = ground.applyAsDouble(z);
+  return under + radius - WheelRim.stand(radius, 0, 1, i -> under - ground.applyAsDouble(z + WheelRim.REACH[i] * radius)).distance();
  }
 
  /** One vehicle: hull ends, the height of its underside, of each half, its axles and its tires. */
