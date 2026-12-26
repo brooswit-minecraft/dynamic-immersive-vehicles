@@ -3,7 +3,7 @@ the throttle a review's fixture used (.8 below 5 m/s, none above, from the first
 p = 'src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java'
 s = open(p).read()
 # the way each wheel is pushed: its own (#85 as it is now), or one for the whole vehicle (before)
-PUSH = 'wheelPush[i]' if 'wheelPush[i]' in s else 'roadPush'
+PUSH = 'wheelPush[i]' if 'wheelPush[i]' in s else 'roadPush' if 'roadPush' in s else 'up'
 
 
 def once(a, b):

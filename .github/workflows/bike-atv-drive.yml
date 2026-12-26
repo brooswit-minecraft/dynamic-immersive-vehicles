@@ -48,6 +48,8 @@ jobs:
           - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2,new-3', expect: '', judge: '', cuts: '', again: 3}
           - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@wall,new-1@wall', expect: '', judge: '', cuts: ''}
           - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@refit', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'iv-1@fly,new-1@fly', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'iv-1@fly,new-1@fly', expect: '', judge: '', cuts: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

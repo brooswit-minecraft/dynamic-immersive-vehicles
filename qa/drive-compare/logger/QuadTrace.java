@@ -240,27 +240,32 @@ public final class QuadTrace {
             throttle = within(since / 40.0, 0, 1);
             rudder = within(2 * yaw + side + 8 * yawRate, -30, 30);
             double lift = 9;
-            elevator = speed > 12 ? within(2 * (lift - nose) - 12 * noseRate, -25, 25) : 0;
+            elevator = speed > 9 ? within(1.2 * (lift - nose) - 8 * noseRate, -15, 15) : 0;
             aileron = within(-1.5 * roll - 10 * rollRate, -20, 20);
             if (high > 2) go("climb");
             if (since > 700) go("never-off");
         } else if (state.equals("climb") || state.equals("level") || state.equals("descend")) {
             double wantedClimb = state.equals("descend") ? (high > 3 ? -1.8 : -.7) : within((14 - high) * .4, -1.5, 2.5);
-            trim = within(trim + .03 * (wantedClimb - climb), -4, 10);
-            double wantedNose = within(trim + 1.5 * (wantedClimb - climb), state.equals("descend") && high < 3 ? 1 : -6, 11);
-            elevator = within(2 * (wantedNose - nose) - 12 * noseRate, -25, 25);
+            boolean landing = state.equals("descend") && high < 4;
+            trim = within(trim + .02 * (wantedClimb - climb), -4, 10);
+            double wantedNose = within(trim + (wantedClimb - climb), landing ? -2 : -6, landing ? 8 : 11);
+            elevator = within(1.2 * (wantedNose - nose) - 8 * noseRate, -15, 15);
             double wantedRoll = within(.8 * yaw + .3 * side - .8 * right * .3, -12, 12);
             aileron = within(1.5 * (wantedRoll - roll) - 10 * rollRate, -20, 20);
             rudder = within(.5 * yaw + 6 * yawRate, -15, 15);
-            double wantedSpeed = state.equals("descend") ? 23 : 26;
+            double wantedSpeed = state.equals("descend") ? 18 : 26;
             power = within(power + .003 * (wantedSpeed - speed), 0, 1);
             throttle = within(power + .12 * (wantedSpeed - speed) - (state.equals("descend") && climb > wantedClimb + .5 ? .3 : 0), 0, 1);
+            if (landing) throttle = power = 0; // as a pilot does over the runway: no power, and the nose up as the speed goes
             if (state.equals("climb") && (high > 12 || since > 200)) go("level");
             else if (state.equals("level")) {
                 boolean folds = since == 5 ? gear(craft, 1) : since == 65 && gear(craft, 0);
                 if (since == 5) say("PLAN folding gear in the air: " + folds);
                 if (since == 125) go("descend");
-            } else if (state.equals("descend") && (high < .15 || since > 700)) go(high < .15 ? "roll-out" : "never-down");
+            } else if (state.equals("descend") && (high < .15 || since > 700)) {
+                say(String.format(Locale.ROOT, "PLAN down=%s at %.1f m/s, sinking %.2f m/s, nose %.1f roll %.1f", high < .15, speed, -climb, nose, roll));
+                go(high < .15 ? "roll-out" : "never-down");
+            }
         } else if (state.equals("roll-out") || state.equals("never-off") || state.equals("never-down")) {
             elevator = within(2 * (1 - nose) - 12 * noseRate, -15, 15);
             aileron = within(-1.5 * roll - 10 * rollRate, -20, 20);
