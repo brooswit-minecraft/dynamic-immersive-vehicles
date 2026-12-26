@@ -22,6 +22,7 @@ MOVED = .5          # blocks a phase has to cover, unless its name says that it 
 DROVE_ON = 3        # blocks after the last change of hook
 UNSEEN = 40         # ticks between two looks at the joint, and from the first and last coupled tick to the nearest one
 ROWS = 4            # ticks between two rows: drives print every second tick
+NEAR = 10           # ticks by which two looks may miss the phase that built the joint anew: drives look every tenth tick
 STANDS = ("still", "stand", "brake", "coast", "park", "unpark", "rest", "end", "none", "engines", "qa-")
 LETS_GO, HOOKS_UP = "qa-uncouple", ("qa-recouple", "qa-rehook")
 ROLLING = "against a trailer that only rolls"  # what trailer_path.study said about each phase
@@ -136,63 +137,143 @@ def whole(value):
 
 
 def towing(lines, run):
-    """tick -> trailers held, from the drive's ROW lines. A line that can't be read is a missing one."""
-    held = {}
+    """tick -> trailers held, from the drive's ROW lines, and the ticks two rows disagree on. A line that can't be read is a missing one."""
+    held, rows, twice = {}, {}, set()
     for line in lines:
-        row = line.split(f"ROW {run} ", 1)[1].split(",") if f"ROW {run} " in line else []
+        text = line.split(f"ROW {run} ", 1)[1].strip() if f"ROW {run} " in line else ""
+        row = text.split(",")
         if len(row) > 14 and row[0].isdigit() and row[14].isdigit():
-            held[int(row[0])] = int(row[14])
-    return held
+            tick = int(row[0])
+            if rows.setdefault(tick, text) != text:
+                twice.add(tick)
+            held[tick] = int(row[14])
+    return held, twice
 
 
-def rows_missing(held, result):
-    """What the rows leave out of the drive the result tells of, "" when they show all of it."""
+def phase_spans(result):
+    """[(name, first tick, last tick)] as the result declares them, or None and what is wrong with that."""
     span = result.get(TICKS)
     if not (isinstance(span, list) and len(span) == 2 and all(map(whole, span)) and span[0] < span[1]):
-        return f"the result doesn't say from which tick to which it drove: {span}"
-    phases = [said.get("ticks") if isinstance(said, dict) else None for said in drive_phases(result).values()]
-    if not all(map(whole, phases)) or min(phases, default=0) < 0 or sum(phases) != span[1] - span[0]:
-        return f"the phases' ticks {phases} don't make up the drive from tick {span[0]} to {span[1]}"
-    looks = [span[0]] + sorted(tick for tick in held if span[0] <= tick <= span[1]) + [span[1]]
-    for before, after in zip(looks, looks[1:]):
-        if after - before > ROWS:
-            return f"no rows between tick {before} and {after}"
-    return ""
+        return None, f"the result doesn't say from which tick to which it drove: {span}"
+    phases = {name: said.get("ticks") if isinstance(said, dict) else None for name, said in drive_phases(result).items()}
+    if not all(map(whole, phases.values())) or min(phases.values(), default=0) < 0 or sum(phases.values()) != span[1] - span[0]:
+        return None, f"the phases' ticks {list(phases.values())} don't make up the drive from tick {span[0]} to {span[1]}"
+    spans, start = [], span[0]
+    for name, count in phases.items():
+        spans.append((name, start, start + count))
+        start += count
+    return spans, ""
+
+
+def holding(held, spans):
+    """Whether the trailer was held when it should be: it lets go in a phase that lets it go, comes back in one that couples, never else."""
+    found, coupled = [], True
+    for name, start, end in spans:
+        ticks = [tick for tick in sorted(held) if start < tick <= end or tick == start == spans[0][1]]
+        now = [coupled] + [held[tick] > 0 for tick in ticks]
+        turns = [tick for tick, before, after in zip(ticks, now, now[1:]) if before != after]
+        ends = False if called(name).startswith(LETS_GO) else True if called(name).startswith(HOOKS_UP) else coupled
+        allowed = 0 if not called(name).startswith((LETS_GO, *HOOKS_UP)) else 2 if ends and coupled else int(ends != coupled)
+        if len(turns) > allowed:
+            what = "comes off" if held[turns[allowed]] < 1 else "is coupled"
+            found.append(f"the trailer {what} at tick {turns[allowed]} in '{name}', and nobody asked for it")
+        elif ticks and end - ticks[-1] <= ROWS and now[-1] != ends:
+            found.append(f"the trailer {'is still held' if now[-1] else 'is not coupled'} at the end of '{name}'")
+        coupled = ends
+    return found
+
+
+def against_result(held, trailer):
+    """What the result says of the coupling against the rows of the same ticks: faults, and what no row shows."""
+    said, end = trailer.get("coupled"), trailer.get("coupled at the end")
+    rows = [min(held.values()), max(held.values())]
+    if not (isinstance(said, list) and len(said) == 2 and all(map(number, said)) and number(end)):
+        return [], ""  # trailer_faults has said so
+    found = []
+    if rows[0] < said[0] or rows[1] > said[1]:
+        found.append(f"the result says that {said} trailers were held, the rows say {rows}")
+    if (held[max(held)] > 0) != (end > 0):
+        found.append(f"the result says that {end} trailers were held at the end, the last row says {held[max(held)]}")
+    return found, "" if found or rows == said else f"the result says that {said} trailers were held, the rows only show {rows}"
+
+
+def new_joints(seen, stretches, spans):
+    """Every joint built anew has to belong to a phase that couples, and every such phase to a new joint."""
+    found, unseen = [], ""
+    hooks = [phase for phase in spans if called(phase[0]).startswith(HOOKS_UP)]
+    for before, after in zip(seen, seen[1:]):
+        if before[1] == after[1]:
+            continue
+        old, new = int(before[0]), int(after[0])
+        if any(old < first <= new for first, _ in stretches[1:]):  # it wasn't held in between, so this is when it was built
+            old = max(old, max(last for _, last in stretches if last < new))
+            old = max([old] + [first - ROWS for first, _ in stretches if first <= new])
+        while hooks and hooks[0][2] <= old:
+            unseen = unseen or f"no look shows the new joint of '{hooks[0][0]}'"
+            hooks.pop(0)
+        if not hooks or new < hooks[0][1]:
+            found.append(f"the hitch joint was built anew between tick {old} and {new}, and nobody asked for it")
+            continue
+        name, start, end = hooks.pop(0)
+        if old < start - NEAR or new > end + NEAR:
+            unseen = unseen or f"the looks at tick {old} and {new} don't show that the joint was built anew in '{name}'"
+    return found, unseen or (f"no look shows the new joint of '{hooks[0][0]}'" if hooks else "")
 
 
 def joint_check(lines, mine, result):
     """The hitch joint itself, while the trailer is coupled: one joint, whole, until somebody couples again.
-    Gives the faults, and what the log doesn't show ("" only when rows and joint cover the whole drive)."""
-    held = towing(lines, result["run"])
-    looks = sorted({match.groups() for match in map(JOINT.search, mine) if match}, key=lambda s: int(s[0]))
-    seen, unseen, stretch = [], rows_missing(held, result), []
-    for tick in sorted(held) + [None]:
-        if tick is not None and held[tick] > 0:
-            stretch.append(tick)
-        elif stretch:
-            inside = [look for look in looks if stretch[0] <= int(look[0]) <= stretch[-1]]
-            seen += inside
-            ticks = [stretch[0]] + [int(look[0]) for look in inside] + [stretch[-1]]
-            for before, after in zip(ticks, ticks[1:]):
-                if after - before > UNSEEN or not inside:
-                    unseen = unseen or f"the hitch joint isn't in this log between tick {before} and {after}"
-            stretch = []
-    if not seen:
-        return [], "the hitch joint isn't in this log"
+    Gives the faults, and what the log doesn't show ("" only when rows and joint cover the whole drive and agree with the result).
+    Rows and looks from before or after the declared drive prove nothing about it, and don't count."""
+    held, twice = towing(lines, result["run"])
+    spans, unseen = phase_spans(result)
     found = []
+    inside = (lambda tick: spans[0][1] <= tick <= spans[-1][2]) if spans else lambda tick: True
+    held = {tick: held[tick] for tick in sorted(held) if inside(tick)}
+    looks = sorted({match.groups() for match in map(JOINT.search, mine) if match and inside(int(match[1]))}, key=lambda s: int(s[0]))
+    if spans and held:
+        found += holding(held, spans)
+        told, unshown = against_result(held, result["trailer"])
+        found += told
+        ticks = [spans[0][1], *held, spans[-1][2]]
+        gap = next((f"no rows between tick {a} and {b}" for a, b in zip(ticks, ticks[1:]) if b - a > ROWS), "")
+        unseen = gap or unshown
+    stretches = []
+    for before, tick in zip([None, *held], held):
+        if held[tick] > 0:
+            if before is None or held[before] < 1:
+                stretches.append([tick, tick])
+            stretches[-1][1] = tick
+    seen = [look for look in looks if any(first <= int(look[0]) <= last for first, last in stretches)]
+    if not seen:
+        return found, "the hitch joint isn't in this log"
+    for first, last in stretches:
+        own = [int(look[0]) for look in seen if first <= int(look[0]) <= last]
+        for before, after in zip([first, *own], [*own, last]):
+            if after - before > UNSEEN or not own:
+                unseen = unseen or f"the hitch joint isn't in this log between tick {before} and {after}"
+    twice = sorted(filter(inside, twice)) + [int(a[0]) for a, b in zip(looks, looks[1:]) if a[0] == b[0]]
+    if twice:
+        found.append(f"the log contradicts itself at tick {min(twice)}")
     broken = next((s for s in seen if s[2] != "true"), None)
     if broken:
         found.append(f"the hitch joint is broken at tick {broken[0]}")
     touching = next((s for s in seen if s[3] != s[4]), None)
     if touching:
         found.append(f"only {touching[3]} of {touching[4]} contacts between truck and trailer are off at tick {touching[0]}")
+    # the joint may still stand in the row that first shows the trailer loose
+    before, after = (lambda tick: [held[t] for t in range(tick - ROWS, tick + 1) if t in held]), (lambda tick: [held[t] for t in range(tick, tick + ROWS + 1) if t in held])
+    loose = lambda tick: before(tick) and after(tick) and max(before(tick)) < 1 and after(tick)[0] < 1
+    stray = next((s[0] for s in looks if loose(int(s[0]))), None)
+    if stray:
+        found.append(f"there is a hitch joint at tick {stray}, but no trailer is held")
+    if spans:
+        built, unshown = new_joints(seen, stretches, spans)
+        unseen = unseen or unshown
+        return found + built, unseen
     rebuilt = sum(a[1] != b[1] for a, b in zip(seen, seen[1:]))
-    asked = [called(name) for name in drive_phases(result) if called(name).startswith((LETS_GO, *HOOKS_UP))]
-    hooked = sum(name.startswith(HOOKS_UP) for name in asked)
-    if rebuilt > hooked:
-        found.append(f"the hitch joint was built anew {rebuilt} times, {hooked} of them asked for")
-    if not asked and 0 in held.values():
-        unseen = unseen or f"the rows show no trailer at tick {min(tick for tick in held if not held[tick])}, though nobody let it go"
+    asked = sum(called(name).startswith(HOOKS_UP) for name in drive_phases(result))
+    if rebuilt > asked:
+        found.append(f"the hitch joint was built anew {rebuilt} times, {asked} of them asked for")
     return found, unseen
 
 

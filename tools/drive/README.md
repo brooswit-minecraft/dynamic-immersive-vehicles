@@ -26,15 +26,20 @@ that only rolls. That is a measurement and has no limit.
 | It doesn't move in a phase | less than 0.5 blocks | only phases whose name begins with still, stand, brake, coast, park, unpark, rest, end, none, engines or qa- may stand. A drive of nothing else is a fault too |
 | It was never coupled, or came off | | a phase named `qa-uncouple`, `qa-recouple` or `qa-rehook` allows a time without the trailer |
 | It isn't coupled at the end | | unless the last of those phases is `qa-uncouple`: then it mustn't be |
-| The joint breaks, is built anew unasked, or leaves contacts on | | only while the trailer is coupled |
+| It comes off or is coupled where nobody asked | | by the drive's rows: it may let go only in the ticks of a `qa-uncouple` phase, or for a moment in a `qa-rehook` or `qa-recouple` phase, and must be back when that ends |
+| The joint breaks, is built anew unasked, or leaves contacts on | | a new joint belongs to a phase that couples, up to 10 ticks off because drives look every tenth tick. None may stand while the trailer is off |
+| The log contradicts itself | | the result's `coupled` and `coupled at the end` against the rows, or two different rows or looks for one tick |
 | A figure is missing, or isn't a finite number | | nobody measured it, so it hasn't passed |
 
 The joint's lines are optional. The judge calls the joint `unverified`, and fails with `--need-joint`, unless the log shows it
 through the whole drive:
 
 - the result says from which tick to which it drove, and its phases' ticks add up to that
-- a row at least every 4 ticks, from the first of them to the last
+- a row at least every 4 ticks, from the first of them to the last, and they show the numbers of trailers the result names
 - a look at the joint at least every 40 ticks each time the trailer is coupled, counted from its first coupled row to its last
+- the looks show the new joint of every `qa-recouple` and `qa-rehook`
+
+Rows and looks from before or after the declared drive don't count, neither as proof nor as a fault.
 
 Change a limit only with the drive that shows why.
 

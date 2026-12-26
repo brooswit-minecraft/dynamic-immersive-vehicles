@@ -177,12 +177,18 @@ def timed(first, *ticks, result=GOOD):
     return {**result, judge.TICKS: [first, first + sum(ticks)]}
 
 
+def coupled_again(first, *ticks):
+    """A drive whose trailer is let go in its third phase and coupled again in its fourth."""
+    more = {"2:qa-uncouple": {"minUp": 1, "blocks": 0}, "3:qa-recouple": {"minUp": 1, "blocks": 0}, "4:drive on": {"minUp": 1, "blocks": 9}}
+    return timed(first, *ticks, result={**GOOD, **dict(list(more.items())[:len(ticks) - 2]), "trailer": {**GOOD["trailer"], "coupled": [0, 1]}})
+
+
 class Joint(unittest.TestCase):
     def test_one_joint_whole_until_somebody_couples_again(self):
         good = timed(100, 20, 20)
         once = timed(100, 20, 10, 10, result={**GOOD, "2:qa-recouple": {"minUp": 1, "blocks": 0}})
-        for lines, result, words in (([joint(110), joint(130)], good, None), ([joint(110), joint(130, 8)], good, "built anew 1 times"),
-                                     ([joint(110), joint(130, 8)], once, None), ([joint(110), joint(120, 8), joint(130, 9)], once, "built anew 2 times"),
+        for lines, result, words in (([joint(110), joint(130)], good, None), ([joint(110), joint(130, 8)], good, "between tick 110 and 130"),
+                                     ([joint(120), joint(140, 8)], once, None), ([joint(110), joint(120, 8), joint(130, 9)], once, "between tick 110 and 120"),
                                      ([joint(110, valid="false")], good, "broken at tick 110"), ([joint(110, filters="19/20")], good, "19 of 20"),
                                      ([joint(50, valid="false"), joint(110), joint(141, 8), joint(143, 9)], good, None)):
             found, unseen = judge.joint_check(rows("new", *range(100, 141, 2)), lines, result)
@@ -206,13 +212,80 @@ class Joint(unittest.TestCase):
             self.assertIn(words, self.unseen(ticks, left, good))
 
     def test_every_time_it_is_coupled_counts(self):
-        result = timed(100, 100, 100, 100, result={**GOOD, "2:qa-recouple": {"minUp": 1, "blocks": 0}})
-        apart = rows("new", *range(100, 200, 2)) + rows("new", *range(200, 300, 2), towing=0) + rows("new", *range(300, 401, 2))
-        first, second = ([joint(tick) for tick in range(start, start + 100, 10)] for start in (100, 300))
+        result = coupled_again(100, 60, 40, 100, 100)
+        apart = rows("new", *range(100, 201, 2)) + rows("new", *range(202, 301, 2), towing=0) + rows("new", *range(302, 401, 2))
+        first, second = ([joint(tick, number) for tick in range(start, start + 101, 10)] for start, number in ((100, 7), (302, 8)))
         self.assertEqual(self.unseen(apart, first + second, result), "")
-        self.assertIn("between tick 300 and 400", self.unseen(apart, first, result))
+        self.assertIn("between tick 302 and 400", self.unseen(apart, first, result))
         short = rows("new", *range(100, 380, 2)) + rows("new", *range(380, 390, 2), towing=0) + rows("new", *range(390, 401, 2))
-        self.assertIn("between tick 390 and 400", self.unseen(short, [joint(tick) for tick in range(100, 380, 10)], result))
+        self.assertIn("between tick 390 and 400", self.unseen(short, [joint(tick) for tick in range(100, 380, 10)], coupled_again(100, 260, 19, 10, 11)))
+
+    def hitch(self, coupled, looks, result, words):
+        """What the judge says of a drive whose trailer is held at the ticks `coupled` says. words: None = proven whole."""
+        first, last = result[judge.TICKS]
+        lines = [line for tick in range(first, last + 1, 2) for line in rows("new", tick, towing=int(coupled(tick)))]
+        found, unseen = judge.joint_check(lines, looks, result)
+        if words is None:
+            self.assertEqual((found, unseen), ([], ""))
+        else:
+            self.assertTrue(any(words in said for said in (*found, unseen)), (words, found, unseen))
+        return found
+
+    def test_a_trailer_lets_go_only_in_the_phase_that_asks(self):
+        result = coupled_again(0, 20, 0, 6, 6, 20)
+        right = lambda tick: not 20 < tick <= 28
+        looks = [joint(2), joint(20), joint(30, 8), joint(50, 8)]
+        self.hitch(right, looks, result, None)
+        self.hitch(right, looks + [joint(22)], result, None)  # its joint goes within the tick
+        early = lambda tick: not 6 <= tick <= 12
+        found = self.hitch(early, [joint(2), joint(14, 8), joint(50, 8)], result, "comes off at tick 6 in '0:forward'")
+        self.assertTrue(any("built anew between tick" in fault for fault in found), found)
+        self.hitch(lambda tick: True, [joint(2), joint(30, 8), joint(50, 8)], result, "still held at the end of '2:qa-uncouple'")
+        self.hitch(lambda tick: tick <= 20, [joint(2), joint(20)], result, "not coupled at the end of '3:qa-recouple'")
+        self.hitch(lambda tick: right(tick) and tick != 40, looks, result, "comes off at tick 40 in '4:drive on'")
+        self.hitch(lambda tick: right(tick) or tick == 24, looks, result, "is coupled at tick 24 in '2:qa-uncouple'")
+        self.hitch(right, [joint(2), joint(20), joint(30), joint(50)], result, "no look shows the new joint of '3:qa-recouple'")
+        self.hitch(right, looks[:-1] + [joint(40, 9), joint(50, 9)], result, "built anew between tick 30 and 40")
+        self.hitch(right, looks + [joint(26)], result, "there is a hitch joint at tick 26, but no trailer is held")
+
+    def test_a_trailer_that_moves_to_another_hook(self):
+        result = timed(0, 20, 0, 20, 20, result={**GOOD, "2:qa-rehook": {"minUp": 1, "blocks": 0}, "3:drive on": {"minUp": 1, "blocks": 9}})
+        always = lambda tick: True
+        self.hitch(always, [joint(10), joint(20), joint(22, 8), joint(50, 8)], result, None)
+        self.hitch(always, [joint(10), joint(22), joint(40, 8), joint(50, 8)], result, None)
+        self.hitch(always, [joint(8), joint(40, 8), joint(50, 8)], result, "don't show that the joint was built anew in '2:qa-rehook'")
+        self.hitch(always, [joint(21), joint(52, 8)], result, "don't show that the joint was built anew in '2:qa-rehook'")
+        self.hitch(always, [joint(10), joint(15, 8), joint(22, 9), joint(50, 9)], result, "built anew between tick 10 and 15")
+        away = {**result, "trailer": {**result["trailer"], "coupled": [0, 1]}}
+        self.hitch(lambda tick: not 24 <= tick <= 28, [joint(10), joint(20), joint(30, 8), joint(50, 8)], away, None)
+        self.hitch(lambda tick: tick not in (24, 30), [joint(10), joint(20), joint(32, 8), joint(50, 8)], away, "comes off at tick 30")
+
+    def test_the_result_and_the_rows_have_to_agree(self):
+        result, looks = coupled_again(0, 20, 0, 6, 6, 20), [joint(0), joint(20), joint(30, 8), joint(50, 8)]
+        right = lambda tick: not 20 < tick <= 28
+        self.hitch(lambda tick: right(tick) and tick < 52, looks, result, "1 trailers were held at the end, the last row says 0")
+        plain = timed(0, 26, 26)
+        self.hitch(lambda tick: tick < 52, [joint(0), joint(40)], plain, "comes off at tick 52")
+        said = lambda result, *held: {**result, "trailer": {**result["trailer"], "coupled": list(held)}}
+        self.hitch(right, looks, said(result, 1, 1), "the result says that [1, 1] trailers were held, the rows say [0, 1]")
+        self.hitch(lambda tick: True, [joint(0), joint(40)], said(plain, 0, 1), "the rows only show [1, 1]")
+
+    def test_a_log_that_contradicts_itself(self):
+        good, ticks, looks = timed(100, 20, 20), rows("new", *range(100, 141, 2)), [joint(110), joint(130)]
+        self.assertEqual(judge.joint_check(ticks * 2, looks * 2, good), ([], ""))
+        for more, look in ((rows("new", 120, towing=0), []), ([line.replace("0,0,1", "0,9,1") for line in rows("new", 120)], []),
+                           ([], [joint(110, 8)]), ([], [joint(110, valid="false")]), ([], [joint(110, filters="19/20")])):
+            for order in (1, -1):
+                found, _ = judge.joint_check((ticks + more)[::order], (looks + look)[::order], good)
+                self.assertTrue(any("contradicts itself" in fault for fault in found), (more, look, found))
+
+    def test_what_is_outside_the_declared_drive_doesnt_count(self):
+        good, looks = timed(100, 20, 20), [joint(110), joint(130)]
+        around = rows("new", *range(40, 100, 2), towing=0) + rows("new", *range(142, 200, 2), towing=0)
+        self.assertEqual(judge.joint_check(rows("new", *range(100, 141, 2)) + around, looks + [joint(60, 3), joint(60, 4), joint(150, 9, "false")], good), ([], ""))
+        self.assertEqual(self.unseen(rows("new", *range(40, 100, 2)), looks, good), "the hitch joint isn't in this log")
+        self.assertIn("no rows between tick 100 and 120", self.unseen(rows("new", *range(40, 100, 2), *range(120, 200, 2)), looks, good))
+        self.assertEqual(self.unseen(rows("new", *range(100, 141, 2)), [joint(98), joint(142)], good), "the hitch joint isn't in this log")
 
     def test_rows_have_to_cover_the_drive(self):
         every, good = [joint(tick) for tick in range(100, 401, 10)], timed(100, 200, 100)
@@ -220,8 +293,7 @@ class Joint(unittest.TestCase):
                              (rows("new", *range(100, 300, 2)), "no rows between tick 298 and 400"),
                              (rows("new", *range(200, 401, 2)), "no rows between tick 100 and 200"),
                              (rows("new", *range(100, 200, 2), *range(206, 401, 2)), "no rows between tick 198 and 206"),
-                             (rows("new", *range(100, 200, 2)) + ["ROW new 2x0,1,2"] * 9 + rows("new", *range(260, 401, 2)), "no rows between tick 198 and 260"),
-                             (rows("new", *range(100, 200, 2), *range(202, 401, 2)) + rows("new", 200, towing=0), "no trailer at tick 200")):
+                             (rows("new", *range(100, 200, 2)) + ["ROW new 2x0,1,2"] * 9 + rows("new", *range(260, 401, 2)), "no rows between tick 198 and 260")):
             self.assertIn(words, self.unseen(ticks, every, good))
 
     def test_the_result_has_to_say_what_it_drove(self):
@@ -267,6 +339,18 @@ class Main(unittest.TestCase):
             self.assertEqual(self.run_it(part, "--need-joint")[0], 1)
             code, said = self.run_it(part)
             self.assertEqual((code, "unverified" in said), (0, True))
+
+    def test_letting_go_and_coupling_again_from_the_log_alone(self):
+        def drive(result, loose, *looks):
+            result["trailer"]["sharpest angle in"] = {name: 0 for name in judge.drive_phases(result)}
+            lines = [line for tick in range(0, 53, 2) for line in rows("new", tick, towing=int(tick not in loose))]
+            return self.run_it(self.log(result) + lines + list(looks), "--need-joint")[0]
+        asked = [joint(2), joint(20), joint(30, 8), joint(50, 8)]
+        self.assertEqual(drive(coupled_again(0, 20, 0, 6, 6, 20), range(22, 29), *asked), 0)
+        self.assertEqual(drive(coupled_again(0, 20, 0, 6, 6, 20), range(6, 13), joint(2), joint(14, 8), joint(50, 8)), 1)
+        self.assertEqual(drive(coupled_again(0, 20, 0, 6, 6, 20), [*range(22, 29), 52], *asked), 1)
+        self.assertEqual(drive(timed(0, 26, 26), [], joint(0), joint(40)), 0)
+        self.assertEqual(drive(timed(0, 26, 26), [52], joint(0), joint(40)), 1)
 
     def test_a_broken_joint_in_the_second_of_two_drives(self):
         second = {**GOOD, "run": "again"}
