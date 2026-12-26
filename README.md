@@ -600,6 +600,11 @@ default, still scales the drive force per gear afterwards.) An ordinary car, tru
 under its limit and keeps the full defaults on the flat, and so do trailers, vehicles
 whose wheels are all on one axle, and a plane's or helicopter's thrust.
 
+While only the leading wheels stand on a ramp, the ground already tilts the vehicle
+back over the wheels that push, and that limit is worked out for the tilt. A quad starts
+gently at the foot of a 1-in-2 ramp and has its usual push again once it is on it. A
+vehicle that tows keeps the limit for level ground.
+
 On a slope a heavy vehicle gets more than the defaults, because 8000 N holds
 only about 3 tonnes on a 1-in-4 ramp: its own weight's pull (and that of a
 trailer it tows) is added while it drives uphill, up to 35% of the weight on a
