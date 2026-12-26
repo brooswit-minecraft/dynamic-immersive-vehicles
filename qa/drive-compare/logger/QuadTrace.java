@@ -168,7 +168,7 @@ public final class QuadTrace {
         } else if (state.equals("up-the-ramp")) { // up a slope, and back down by its own weight, tail first
             throttle = within(.5 * (2.5 - speed), 0, 1);
             rudder = within(2 * yaw + side * 2, -30, 30);
-            if (high > 2.1 || since > 500) go("back-into-the-wall");
+            if (high > 1.6 || since > 500) go("back-into-the-wall");
         } else if (state.equals("back-into-the-wall")) {
             if (since == 1) for (APart part : craft.allParts) if (part instanceof PartEngine engine) engine.magnetoVar.setTo(0, false); // an idling propeller still pulls
             if (since > 500) go("end");
@@ -176,7 +176,7 @@ public final class QuadTrace {
             throttle = within(since / 40.0, 0, 1);
             rudder = within(2 * yaw + side + 8 * yawRate, -30, 30);
             double lift = 9;
-            elevator = speed > 19 ? within(2 * (lift - nose) - 12 * noseRate, -25, 25) : 0;
+            elevator = speed > 12 ? within(2 * (lift - nose) - 12 * noseRate, -25, 25) : 0;
             aileron = within(-1.5 * roll - 10 * rollRate, -20, 20);
             if (high > 2) go("climb");
             if (since > 700) go("never-off");

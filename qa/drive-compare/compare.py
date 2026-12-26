@@ -25,7 +25,7 @@ SETTINGS = "dynamic-immersive-vehicles.json"
 TARGET, STOPPED = 0.35, 0.015  # blocks per tick, from the real position
 # name: (which DIV jar, extra settings for the vehicle)
 RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None), "base-2": ("base", None), "base-bare": ("base", "bare"),
-        "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-bare": ("new", "bare"),
+        "new-1": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-3": ("new", None), "new-bare": ("new", "bare"),
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
@@ -593,7 +593,7 @@ def drive(name, base, work, vehicle, neoforge, project):
         both = ["dynamicimmersivevehicles:narrow_track", "dynamicimmersivevehicles:single_track"]
         (files / "good.json").write_text(json.dumps({"format": 1, "vehicles": {f"{STATE['pack']}:{vehicle}": {"add": ["grouptest:unknown"], "remove": both}}}), encoding="utf-8")
         (files / "broken.json").write_text(json.dumps({"format": 7, "vehicles": {}}), encoding="utf-8")
-    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={(not os.environ.get('TRACE_TRUCK') and os.environ.get('TRY_TRAILER')) or STATE['pack'] + ':' + vehicle} -Ddiv.debugChassisContactTicks=1800" if scene else ""
+    trace = f" -Ddiv.debugChassisContact=true -Ddiv.debugChassisContactVehicle={(not os.environ.get('TRACE_TRUCK') and os.environ.get('TRY_TRAILER')) or STATE['pack'] + ':' + vehicle} -Ddiv.debugChassisContactTicks={1800 if scene else 6000}" if scene or vehicle.startswith("merc230") else ""
     (root / "user_jvm_args.txt").write_text(f"-Xmx6G\n{DEBUG}{trace}\n".replace(" -D", "\n-D"), encoding="utf-8")
     STATE["csv"] = root / "quad-trace.csv"
     STATE["csv"].unlink(missing_ok=True)

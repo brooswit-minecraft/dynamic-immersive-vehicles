@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: a9d5a5d70b072f2deb2462e727ceaf8c73000eb1}
+          - {name: child, ref: e620d7d97212fc8882707ff8634988b342c41a47}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -45,8 +45,11 @@ jobs:
           - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: '', cuts: ''}
           - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@tail', expect: '', judge: '', cuts: ''}
           - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@hover', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2,new-3', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1,new-2,new-3', expect: '', judge: '', cuts: '', again: 2}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer', expect: '', judge: '', cuts: ''}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1', expect: '', judge: '', cuts: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
