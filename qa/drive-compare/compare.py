@@ -33,7 +33,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
 SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
           # An aircraft's own plans (QuadTrace.fly).
           "fly": (171, (), "fly"), "turn": (171, (), "turn"), "taxi": (171, (), "taxi"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "dense": (171, (), "dense"), "tail": (130, (2, 3, 5, 6, 8, 10, 11, 13, 14, 16), "tail"),
-          "handback": (171, (), "handback"), "refittow": (171, (), "refittow"),
+          "handback": (171, (), "handback"), "refittow": (171, (), "refittow"), "towleave": (171, (), "towleave"),
           "back": (171, (), "back"), "recover": (171, (), "recover"), "steep": (245, (8, 16), False), "steepsteer": (245, (8, 16), True),
           # Full throttle all the way: from the usual start, and from a standstill 6 blocks before the ramp.
           "steepfull": (245, (8, 16), False), "steepnear": (245, (8, 16), False),
@@ -468,6 +468,13 @@ def ramp_script(said):
         time.sleep(1.5)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
+    if steer == "towleave":  # a truck and its trailer stand, the player leaves, comes back, and later the server starts again
+        cruise("forward", None, lambda z: z > 995, 20)
+        press("brake", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        press("stand", [], lambda data: False, 3)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        leave_and_return()
+        return
     if steer in ("handback", "refittow"):  # level ground, and seen.py holds the client's places against the server's
         stop = lambda data: speed(data, len(data) - 1) <= STOPPED
         ask = lambda what: (STATE["csv"].parent / what).write_text("now", encoding="utf-8")
@@ -677,6 +684,7 @@ def drive(name, base, work, vehicle, neoforge, project):
         print(f"VARIANT {name} {shape}={value} hull={os.environ.get('DIVT_HULL')}", flush=True)
     os.environ["TRY_RUN"] = build
     os.environ["TRY_AIR_PLAN"] = scene if STATE["air"] else ""
+    os.environ["TRY_LEAVES"] = "1" if scene == "towleave" else ""
     os.environ["TRY_SEEN"] = "1" if scene in ("handback", "refittow") else ""
     if scene.startswith("restart"):
         os.environ["DIVT_GAS"] = ".8"
@@ -798,7 +806,7 @@ def drive(name, base, work, vehicle, neoforge, project):
     for row in data[max(0, first - 60):end:2]:
         print(f"ROW {name} " + ",".join(row[k] for k in ("tick", "x", "y", "z", "noseUp", "rollDeg", "yaw", "speed", "throttle", "brake", "gear", "rpm", "grounded", "steer") + (("towing", "tx", "ty", "tz", "tnose", "troll", "tyaw", "tgrounded") if os.environ.get("TRY_TRAILER") else ())))
     require(result["vehicles"] == [1], f"{name}: vehicles in the world: {result['vehicles']}")
-    if STATE["air"] and scene == "dense":
+    if scene in ("dense", "towleave"):
         rejoined(name, "stay", said)
         os.environ["TRY_AGAIN"] = "1"
         try:

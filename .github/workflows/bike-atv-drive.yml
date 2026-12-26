@@ -20,7 +20,7 @@ jobs:
       matrix:
         include:
           - {name: old, ref: 07efe43a933537d2c6f3f185d2c18238b989cd80}
-          - {name: child, ref: 7fde89fbe4a5866d4c336549c16679244af674ec}
+          - {name: child, ref: 689fb2ce38d5c60c19b7773525aeea82dd4a55a7}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -45,6 +45,7 @@ jobs:
         include:
           - {pack: mtsofficialpack, vehicle: trimotor, item: auto, mods: 'none', base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 3}
           - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: old, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@dense,new-1@dense', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 3}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: old, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'base-1@towleave,new-1@towleave', expect: '', judge: 'refit', cuts: '', hull: '', vary: '', wheel: '', again: 1}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
