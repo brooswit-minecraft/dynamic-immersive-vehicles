@@ -1347,11 +1347,17 @@ public final class PhysicsBridge {
   }
   return thrust;
  }
+ /** Whether a joint holds {@code v} behind what tows it. Then the hitch sets how far its nose stands
+  * up, on level ground too, and its wheels are on the road though they may all be on one axle. */
+ private static boolean hangsOnHitch(EntityVehicleF_Physics v) {
+  TowingConnection towedBy = v.towedByConnection;
+  return towedBy != null && hitches.isCoherentlyJointedTo(v, towedBy.towingVehicle);
+ }
  /** Where the hitches that hold {@code v} to its truck or its trailers sit, from {@code center} in its own frame. */
  private static List<Vector3d> hitchPoints(EntityVehicleF_Physics v, Vector3dc center) {
   List<Vector3d> points = new java.util.ArrayList<>();
   TowingConnection towedBy = v.towedByConnection;
-  if (towedBy != null && hitches.isCoherentlyJointedTo(v, towedBy.towingVehicle))
+  if (hangsOnHitch(v))
    points.add(HitchJoint.anchorLocalOffset(center, connectionOffsetVehicleLocal(towedBy.towedEntity, towedBy.hookupConnection.pos), new Vector3d()));
   for (TowingConnection connection : v.towingConnections)
    if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v))
@@ -4319,7 +4325,8 @@ public final class PhysicsBridge {
    // Each wheel stands on the ground right under it. Where a ramp starts, the front wheels climb
    // and the rear ones still stand on the flat, which pushes them straight up and not back.
    Vector3d[] wheelPush=new Vector3d[hits.size()];
-   if (hill.drivesOnIt(up,bodyForward)) {
+   boolean alongRoad=hill.drivesOnIt(up,bodyForward);
+   if (alongRoad||hangsOnHitch(v)) {
     int[] on=new int[hits.size()];
     double[] slopes=new double[hits.size()], loads=new double[hits.size()];
     for (int i=0;i<hits.size();i++) {
@@ -4327,12 +4334,14 @@ public final class PhysicsBridge {
      on[i]=h.wheelIndex(); loads[i]=h.normal();
      slopes[i]=slopeAt(level,new Vector3d(h.point()).add(pose.position()),bodyForward);
     }
-    slopes=wheelRoad.follow(wheels.size(),on,slopes,hill.slope(bodyForward));
+    // One axle of a hitched trailer tells no slope of its own: there a wheel that reads no ground
+    // keeps the push it had, along the body's own up.
+    slopes=wheelRoad.follow(wheels.size(),on,slopes,alongRoad?hill.slope(bodyForward):Double.NaN);
     for (int i=0;i<hits.size();i++) {
      wheelPush[i]=WheelRoad.push(up,bodyForward,slopes[i]);
      hits.set(i,hits.get(i).onRoad(wheelPush[i]));
     }
-    hill.loaded(WheelRoad.grade(slopes,loads),bodyForward);
+    if (alongRoad) hill.loaded(WheelRoad.grade(slopes,loads),bodyForward);
    } else {
     wheelRoad.forget();
     java.util.Arrays.fill(wheelPush,up);
