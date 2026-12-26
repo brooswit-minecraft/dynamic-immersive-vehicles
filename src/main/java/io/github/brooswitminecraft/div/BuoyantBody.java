@@ -97,7 +97,7 @@ final class BuoyantBody implements VehicleBody, HitchAnchor {
  // bookkeeping above - exposed here, read-only, for PhysicsBridge.createHitch to compose a hitch
  // anchor against, exactly like PhysicsBridge.Body's own box/center fields.
  public BoxPhysicsObject box() { return box; }
- public Vector3dc center() { return center; }
+ public Vector3dc boxCenter() { return center; }
  // MINECRAFT-545/547 diagnostic seam (John's own directive, ticket comment 54230: "compare
  // actual native body/joint lifecycle and linear/angular state at attach versus replacement"):
  // read-only, package-private access to the SAME handle BuoyantBody.step already reads

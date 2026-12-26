@@ -74,6 +74,8 @@ public final class TwoBodyChassis {
   * constant, independent of mass fraction (ticket: "preserve original world/model geometry"). */
  public static Vector3d upperCenterOffsetFromG(double halfHeightB) { return new Vector3d(0, halfHeightB / 2, 0); }
  public static Vector3d lowerCenterOffsetFromG(double halfHeightB) { return new Vector3d(0, -halfHeightB / 2, 0); }
+ /** Where the lower half's own middle sits, in the frame {@code center} (the whole chassis's middle) is given in. */
+ public static Vector3d lowerCenter(Vector3dc center, double halfHeightB) { return lowerCenterOffsetFromG(halfHeightB).add(center); }
  /** Each half's own half-extents - same width/depth as the original box, half the height. */
  public static Vector3d halfExtentsOfEachHalf(Vector3dc originalHalfExtents) {
   return new Vector3d(originalHalfExtents.x(), originalHalfExtents.y() / 2, originalHalfExtents.z());
