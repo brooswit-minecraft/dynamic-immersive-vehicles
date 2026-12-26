@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: 7f6edf5e5b49a1f063aa4acced9b79f8b82a0fdc}
+          - {name: child, ref: 07efe43a933537d2c6f3f185d2c18238b989cd80}
           - {name: before, ref: e4a15fb36ff25e16599ba353da570cad9f761ca2}
     steps:
       - uses: actions/checkout@v4
@@ -43,12 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: 'flight', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@turn', expect: '', judge: 'flight', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: comanche, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@fly', expect: '', judge: 'flight', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@hover', expect: '', judge: 'flight', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'none', base: before, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'base-1@tail,new-1@tail', expect: '', judge: '', cuts: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: mc172, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'iv-1@taxi,new-1@taxi', expect: '', judge: '', cuts: '', again: 1}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', base: before, new: child, trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest,new-2@crest', expect: '', judge: '--need-joint', cuts: '', again: 1}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: 'unu', base: before, new: child, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint', cuts: '', again: 1}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
