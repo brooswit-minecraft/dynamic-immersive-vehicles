@@ -4148,7 +4148,7 @@ public final class PhysicsBridge {
      driven+=results[i].longitudinal()*hits.get(i).forward().dot(bodyForward);
      side+=results[i].lateral()*hits.get(i).right().dot(bodyForward);
     }
-    double share=TipSafeForce.sideShare(driven,side,tipSafeLimit);
+    double share=TipSafeForce.sideShare(driven,side,tipSafeLimit,mass*gravity,Math.asin(Math.clamp(bodyForward.y,-1,1))-Math.asin(Math.clamp(grade,-1,1)));
     if (share<1) for (int i=0;i<hits.size();i++) if (results[i].lateral()*hits.get(i).right().dot(bodyForward)*side>0)
      results[i]=new io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.FrictionResult(results[i].longitudinal(),results[i].lateral()*share);
    }

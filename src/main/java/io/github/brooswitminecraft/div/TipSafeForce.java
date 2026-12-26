@@ -57,10 +57,27 @@ final class TipSafeForce {
   * {@code limit} is {@link #limit}. Below {@link #TURNED} of the tipping force nothing changes, which
   * is always for an ordinary car. Beyond it the front slides a little instead. A turned wheel always
   * keeps what the drive's own limit leaves free, so the vehicle still steers at full throttle.
+  *
+  * <p>{@code lean} is how far the nose is up from the ground under it, in radians, and {@code weight}
+  * the vehicle's in newtons. Leaning the way the wheels push it over brings the center of mass closer
+  * to the wheels it would go over, and higher, so less is enough to finish it: see {@link #left}. The
+  * quad reverses with its nose 5 to 9 degrees down, and from 17 on kept going over with the force that
+  * a level one takes.
   */
- static double sideShare(double driven, double side, double limit) {
-  double tipsAt = limit / MARGIN, room = tipsAt * TURNED - driven * Math.signum(side);
-  room = Math.max(room, tipsAt * (TURNED - MARGIN));
+ static double sideShare(double driven, double side, double limit, double weight, double lean) {
+  if (!Double.isFinite(limit)) return 1;
+  double tipsAt = limit / MARGIN * left(limit / MARGIN / weight, lean * Math.signum(side));
+  double room = Math.max(tipsAt * TURNED - driven * Math.signum(side), tipsAt * (TURNED - MARGIN));
   return Math.abs(side) > room ? room / Math.abs(side) : 1;
+ }
+ /**
+  * What is left of the force that tips a level vehicle once it leans {@code lean} radians toward going
+  * over, from 1 to 0. {@code reach} is how far the wheels it goes over stand from the center of mass,
+  * as a part of that center's height. At {@code atan(reach)} the center is straight above those wheels.
+  */
+ static double left(double reach, double lean) {
+  if (!(lean > 0)) return 1;
+  double slope = Math.tan(Math.min(lean, Math.PI / 2 - .01));
+  return Math.max(0, (1 - slope / reach) / (1 + slope * reach));
  }
 }

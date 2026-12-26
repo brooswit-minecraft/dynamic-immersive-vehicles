@@ -83,27 +83,54 @@ class TipSafeForceTest {
   assertTrue(lines.stream().noneMatch(l -> l.contains("lowered for a vehicle it would tip over")));
  }
 
- /** The official quad's numbers in a full-lock reverse turn: it tips at 3846 N along itself. */
- private static final double QUAD = 2500, QUAD_TIPS = QUAD / TipSafeForce.MARGIN;
+ /** The official quad's numbers in a full-lock reverse turn: level, it tips at 3846 N along itself. */
+ private static final double QUAD = 2500, QUAD_TIPS = QUAD / TipSafeForce.MARGIN, QUAD_WEIGHT = 450 * 11;
+ private static double quad(double driven, double side, double noseUpDegrees) {
+  return TipSafeForce.sideShare(driven, side, QUAD, QUAD_WEIGHT, Math.toRadians(noseUpDegrees));
+ }
  @Test void aTurnedWheelNeverBringsTheForceAlongTheVehiclePastWhatItCanTake() {
-  assertEquals(1, TipSafeForce.sideShare(-750, -1500, QUAD));
-  double share = TipSafeForce.sideShare(-750, -3700, QUAD);
+  assertEquals(1, quad(-750, -1500, 0));
+  double share = quad(-750, -3700, 0);
   assertEquals(.8 * QUAD_TIPS, 750 + 3700 * share, 1e-9);
-  assertEquals(share, TipSafeForce.sideShare(750, 3700, QUAD), 1e-12, "the same forward and in reverse");
+  assertEquals(share, quad(750, 3700, 0), 1e-12, "the same forward and in reverse");
  }
  @Test void sideForceAgainstTheDriveHasMoreRoom() {
-  assertEquals(1, TipSafeForce.sideShare(1000, -3700, QUAD));
-  assertTrue(TipSafeForce.sideShare(-750, 9000, QUAD) > TipSafeForce.sideShare(750, 9000, QUAD));
+  assertEquals(1, quad(1000, -3700, 0));
+  assertTrue(quad(-750, 9000, 0) > quad(750, 9000, 0));
  }
  @Test void theWheelsStillSteerAtFullThrottle() {
-  assertEquals(.15 * QUAD_TIPS, 3700 * TipSafeForce.sideShare(QUAD, 3700, QUAD), 1e-9);
-  assertEquals(.15 * QUAD_TIPS, 3700 * TipSafeForce.sideShare(9000, 3700, QUAD), 1e-9, "with a stronger drive of one's own too");
+  assertEquals(.15 * QUAD_TIPS, 3700 * quad(QUAD, 3700, 0), 1e-9);
+  assertEquals(.15 * QUAD_TIPS, 3700 * quad(9000, 3700, 0), 1e-9, "with a stronger drive of one's own too");
+ }
+ // Pushed backwards it goes over its front wheels: the further its nose is down, the less that takes.
+ @Test void alreadyLeaningItTakesLess() {
+  double before = quad(-600, -3700, 0);
+  for (int down = 4; down <= 36; down += 4) {
+   double share = quad(-600, -3700, -down);
+   assertTrue(share < before, "at " + down);
+   before = share;
+  }
+  assertEquals(0, quad(-600, -3700, -40), "its center of mass is past its front wheels");
+  assertEquals(quad(-600, -3700, 0), quad(-600, -3700, 17), "nose up, only its rear wheels come down");
+  assertEquals(quad(-600, -3700, -17), quad(600, 3700, 17), 1e-12, "the same the other way round");
+ }
+ /** The moments about the front contact: the push that is left tips the leaning quad exactly. */
+ @Test void whatIsLeftJustTipsIt() {
+  double reach = .777, height = .9;
+  for (double lean : new double[]{.05, .15, .3, .6}) {
+   double ahead = reach * height * Math.cos(lean) - height * Math.sin(lean), up = height * Math.cos(lean) + reach * height * Math.sin(lean);
+   assertEquals(ahead / up, reach * TipSafeForce.left(reach, lean), 1e-12);
+  }
+  assertEquals(0, TipSafeForce.left(reach, 1.5));
+  assertEquals(0, TipSafeForce.left(reach, 3));
  }
  @Test void anOrdinaryCarKeepsAllItsGrip() {
   // 1500 kg, 2.6 m between the axles, centre of mass .55 m up: both front tires at full grip and full lock.
-  double car = TipSafeForce.limit(1500, 11, new double[]{1.3, -1.3}, new double[]{-.55, -.55});
-  assertEquals(1, TipSafeForce.sideShare(8000, 1500 * 11 * .7, car));
-  assertEquals(1, TipSafeForce.sideShare(0, 0, car));
-  assertEquals(1, TipSafeForce.sideShare(500, 5000, Double.POSITIVE_INFINITY));
+  double weight = 1500 * 11, car = TipSafeForce.limit(1500, 11, new double[]{1.3, -1.3}, new double[]{-.55, -.55});
+  for (double lean : new double[]{-.05, 0, .05}) {
+   assertEquals(1, TipSafeForce.sideShare(8000, weight * .7, car, weight, lean));
+   assertEquals(1, TipSafeForce.sideShare(0, 0, car, weight, lean));
+   assertEquals(1, TipSafeForce.sideShare(500, 5000, Double.POSITIVE_INFINITY, weight, lean));
+  }
  }
 }
