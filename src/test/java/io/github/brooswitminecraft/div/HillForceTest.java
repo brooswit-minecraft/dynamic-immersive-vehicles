@@ -383,4 +383,16 @@ class HillForceTest {
   var body = body(0, 40, 0);
   assertSame(body.transform(new Vector3d(0, 1, 0)), push(standsOn(0, 0, 0, CAR), body));
  }
+ @Test void theGroundToTheSideTurnsWithTheVehicle() {
+  // A hill that rises along x. A car along z has it at its side; one along x has it ahead.
+  var tracker = new HillForce.Tracker();
+  Vector3d alongZ = new Vector3d(0, 0, 1), alongX = new Vector3d(1, 0, 0);
+  assertEquals(0, tracker.across(alongZ));
+  var contacts = java.util.List.of(new Vector3d(-1, -.25, -2), new Vector3d(1, .25, -2), new Vector3d(-1, -.25, 2), new Vector3d(1, .25, 2));
+  for (int i = 0; i < 60; i++) tracker.update(contacts, alongZ);
+  assertEquals(.25, tracker.across(alongZ), 1e-4);
+  assertEquals(-.25, tracker.across(new Vector3d(0, 0, -1)), 1e-4);
+  assertEquals(0, tracker.across(alongX), 1e-9);
+  assertEquals(0, tracker.across(new Vector3d(0, 1, 0)));
+ }
 }
