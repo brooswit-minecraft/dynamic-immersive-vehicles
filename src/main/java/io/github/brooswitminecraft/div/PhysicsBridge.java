@@ -298,6 +298,12 @@ public final class PhysicsBridge {
   var partOverride = Overrides.effectivePartOverride(partKey);
   return (partOverride != null && partOverride.driveForce != null) ? partOverride.driveForce : vehicleDriveForce;
  }
+ /** What {@link HillForce#atThrottle} may take up of a slope for this engine: nothing when the engine
+  * part has a drive force of its own, which counts exactly as written, like the vehicle's. */
+ static double enginePartPull(String partKey, double pull) {
+  var partOverride = Overrides.effectivePartOverride(partKey);
+  return partOverride != null && partOverride.driveForce != null ? 0 : pull;
+ }
  /**
   * The drive or brake force a vehicle's wheels really use. {@code configured} is what the operator
   * config sets for this vehicle, directly or through a template, or {@code null}: a configured
@@ -1243,6 +1249,38 @@ public final class PhysicsBridge {
    thrust += accessor.div$getThrustForceValue() + unjointedTowingThrust(towed);
   }
   return thrust;
+ }
+ /** The mass, in kg, that hangs on {@code v} through joints: each trailer, and what that one tows. */
+ private static double jointedTowedMass(EntityVehicleF_Physics v) {
+  double mass = 0;
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed)
+    mass += towed.mass + jointedTowedMass(connection.towedVehicle);
+  return mass;
+ }
+ /** What slopes pull back, in kg along {@code forward}, on everything that hangs on {@code v}
+  * through joints. Each trailer counts with the ground under its own wheels, so one that is still
+  * on the ramp pulls at a truck already over the crest; one that can't measure any, on a single
+  * axle, counts with the ground of what tows it ({@code towingGrade}). */
+ private static double jointedTowedPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade) {
+  double pull = 0;
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
+    double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
+    pull += towed.mass*grade + jointedTowedPull(connection.towedVehicle, forward, grade);
+   }
+  return pull;
+ }
+ /** The part of that pull, in newtons, that the trailers' own brakes don't take: a trailer that
+  * brakes along with its truck holds itself, and one that rolls free hangs on the truck's brakes. */
+ private static double jointedUnheldPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade, double gravity) {
+  double pull = 0;
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
+    double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
+    pull += HillForce.unheld(towed.mass*gravity*grade, towed.brakesNow, forward) + jointedUnheldPull(connection.towedVehicle, forward, grade, gravity);
+   }
+  return pull;
  }
  /**
   * Whether one towing connection's towed-vehicle contribution belongs in
@@ -2615,6 +2653,11 @@ public final class PhysicsBridge {
   private static final int EXPERIMENTAL_THROTTLE_RAMP_TICKS = resolveExperimentalThrottleRampTicks(System.getProperty("div.experimentalThrottleRampTicks"));
   private final io.github.brooswitminecraft.div.experimental.DriveRateLimiter.State throttleRampState =
     EXPERIMENTAL_THROTTLE_RAMP_TICKS>0 ? new io.github.brooswitminecraft.div.experimental.DriveRateLimiter.State() : null;
+  /** The slope of the ground under this vehicle, from its wheels' contacts. */
+  private final HillForce.Tracker hill = new HillForce.Tracker();
+  /** The force, in newtons and along the world direction its wheels roll in, that this vehicle's
+   * own brakes could put on the ground the last time it was stepped, with the grip it had there. */
+  private final Vector3d brakesNow = new Vector3d();
   // Opt-in experimental higher-iteration friction-solve candidate (ticket comments 53127/53130) -
   // an accuracy comparison only, NOT an anti-roll fix or rollover cure. Bypassed
   // (EXPERIMENTAL_FRICTION_SOLVER_ITERATIONS==0) for every vehicle/session unless explicitly
@@ -3281,6 +3324,8 @@ public final class PhysicsBridge {
    }
    boolean skipNonGroundForTwoBody = twoBodyActive && plan.stepper()!=Stepper.GROUND;
    if (!skipNonGroundForTwoBody) { lastExecutedStepper = plan.stepper(); executedStepCount++; }
+   // Only a step on wheels can brake: whatever tows this must not count on last tick's.
+   brakesNow.zero();
    boolean primaryAwake = skipNonGroundForTwoBody ? false : switch (plan.stepper()) {
     case GROUND -> stepGround(v,pose,q,inverse,angular,velocity,up);
     case FLIGHT -> stepFlight(v,pose,q,inverse,velocity,up);
@@ -3347,6 +3392,12 @@ public final class PhysicsBridge {
    return support;
   }
   private String loggedRollSupport;
+  /** Which way the engine turns the wheels: 1, -1 in reverse, 0 in neutral or without an engine. */
+  private static double selectedGearSign(EntityVehicleF_Physics v) {
+   double sign=0;
+   for (var part : v.allParts) if (part instanceof PartEngine engine && engine.running) sign=Math.signum(engine.currentGearVar.currentValue);
+   return sign;
+  }
   private static boolean occupied(EntityVehicleF_Physics v) {
    for (var part : v.allParts) if (part instanceof PartSeat seat && seat.rider != null) return true;
    return false;
@@ -3372,17 +3423,31 @@ public final class PhysicsBridge {
    // different tire or another dimension's gravity counts at once.
    double tipSafeLimit=tipSafeLimit(v,wheels,wheelPlaces,gravity);
    double groundDriveForce=tuning.driveForce, groundBrakeForce=tuning.brakeForce;
-   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce)) {
+   // A slope pulls on a heavy vehicle, and on what it tows, harder than those defaults can. The
+   // slope is the ground's, measured between last tick's wheel contacts: the body also points up
+   // when it squats under power on a flat road.
+   Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
+   double grade=hill.grade(bodyForward);
+   double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
+   double hillWeight=(mass+jointedTowedMass(v))*gravity;
+   double hillDriveForce=HillForce.drive(groundDriveForce,hillWeight,hillPull);
+   double hillBrakeForce=HillForce.brake(groundBrakeForce,
+     mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
+   double throttlePull=hillPull;
+   if (hillPull>0 || tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
-    groundDriveForce=groundForce(configured != null ? configured.driveForce : null,groundDriveForce,tipSafeLimit);
-    groundBrakeForce=groundForce(configured != null ? configured.brakeForce : null,groundBrakeForce,tipSafeLimit);
+    if (configured != null && configured.driveForce != null) throttlePull=0;
+    if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,tipSafeLimit);
+    if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;
-   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
-    rawDrive=Math.signum(engine.currentGearVar.currentValue)*v.throttleVar.currentValue
-      *enginePartDriveForce(engine.definition.packID+":"+engine.definition.systemName, groundDriveForce)
+   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running) {
+    String engineKey=engine.definition.packID+":"+engine.definition.systemName;
+    rawDrive=Math.signum(engine.currentGearVar.currentValue)
+      *HillForce.atThrottle(enginePartDriveForce(engineKey,groundDriveForce),v.throttleVar.currentValue,enginePartPull(engineKey,throttlePull),hillWeight)
       *gearForceScale(gearRatioMagnitudeAt(engine,(int)engine.currentGearVar.currentValue),
           gearRatioMagnitudeAt(engine,1), Boolean.TRUE.equals(tuning.gearRatioAware));
+   }
    // G29/wheel analog brake pedal strength (ticket MINECRAFT-504, comment 52840/53522) - IV's own
    // brakeVar.currentValue (ComputedVariable) already carries the real 0-1 pedal magnitude from
    // its ControlsJoystick.CAR_BRAKE axis (isActive is merely currentValue>0 - see that class's own
@@ -3445,7 +3510,7 @@ public final class PhysicsBridge {
      // throttleRampTicks=0 together prove the experimental candidate is bypassed on this build/
      // session; otherwise shows exactly which configured tick count shaped this tick's drive.
      +" driveRaw="+rawDrive+" throttleRampTicks="+EXPERIMENTAL_THROTTLE_RAMP_TICKS
-     +" tipSafeLimit="+tipSafeLimit+" groundDriveForce="+groundDriveForce+" groundBrakeForce="+groundBrakeForce);
+     +" tipSafeLimit="+tipSafeLimit+" grade="+grade+" groundDriveForce="+groundDriveForce+" groundBrakeForce="+groundBrakeForce);
    if (debugThisTick) logEngineFuelElectricalReceiptIfDue(v, debugTick);
    if (debugThisTick) logChassisCornerGroundClearanceIfDue(v, up, debugTick);
    // Phase 1: raycast every wheel and compute its vertical/suspension force exactly as before -
@@ -3856,6 +3921,7 @@ public final class PhysicsBridge {
     hits.clear();
     hits.addAll(kept);
    }
+   hill.update(hits.stream().map(WheelHit::point).toList(),bodyForward);
    // MINECRAFT-532: opt-in contact-aware axle drive-force sharing - deliberately AFTER the
    // anti-roll pass above, so the per-wheel `load` this consults is the FINAL, already-
    // redistributed contact load, not Phase 1's pre-anti-roll value. Builds grounded/load arrays
@@ -4067,13 +4133,14 @@ public final class PhysicsBridge {
    var results=io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.solveFriction(contacts,mass,aggregateInertiaBody,q,inverse,workingVelocity,workingAngular,
      wheels.isEmpty()?0:groundBrakeForce/wheels.size(),wheels.isEmpty()?0:drive/wheels.size(),tuning.friction,tuning.lateralGripMultiplier,DT,
      effectiveFrictionSolverIterations());
+   if (!wheels.isEmpty()) brakesNow.set(io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver.brakeCapacity(
+     contacts,results,groundBrakeForce/wheels.size(),tuning.friction,tuning.lateralGripMultiplier));
    // Phase 3 below returns to the OWNER-HALF basis (owner.ownerVelocity()/ownerAngular()/
    // leverArmCorrection()/handle()) deliberately - pure kinematics (contactVelocity) is
    // mathematically equivalent either way (same real shared angular velocity), and the actual
    // native applyImpulseAtPoint call MUST target the real owning half's own local point
    // regardless of which basis sized the impulse above.
    // What this tick's tire forces do to the roll, for RollStability below.
-   Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double tireRollMoment=0, totalNormalLoad=0;
    for (int i=0;i<hits.size();i++) {
     var h=hits.get(i);

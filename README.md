@@ -597,8 +597,23 @@ A 450 kg quad gets about 2500 N of each. There is no minimum, so a very short
 or tall vehicle can end up with little push of its own; set the two values if
 you want more than it can take without tipping. (`gearRatioAware`, off by
 default, still scales the drive force per gear afterwards.) An ordinary car, truck or bus is far
-under its limit and keeps the full defaults, and so do trailers, vehicles
+under its limit and keeps the full defaults on the flat, and so do trailers, vehicles
 whose wheels are all on one axle, and a plane's or helicopter's thrust.
+
+On a slope a heavy vehicle gets more than the defaults, because 8000 N holds
+only about 3 tonnes on a 1-in-4 ramp: its own weight's pull (and that of a
+trailer it tows) is added while it drives uphill, up to 35% of the weight on a
+slope of 1 in 4 and up to 56% on one of 1 in 2, and
+its brakes stay half again ahead of the slope. The slope is measured between the
+points where the wheels touch the ground, so a truck that lifts its nose under
+power on a flat road still gets exactly the defaults
+([`HillForce`](src/main/java/io/github/brooswitminecraft/div/HillForce.java)).
+At part throttle the pedal first takes up what the slope pulls, all of it from half
+throttle on, and shares out the rest evenly, so a vehicle climbs without its foot on
+the floor. Full throttle gives no more for it.
+Nothing changes on the flat, or at full throttle for a vehicle under about 2 tonnes on
+a slope of up to 1 in 4. A force you
+set yourself is still used exactly as written.
 
 `marineSteerDegrees` (optional, 0-60 degrees) is an independent steering
 limit for water-propeller thrust direction (float-only hulls, and the water
