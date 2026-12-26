@@ -1313,27 +1313,40 @@ public final class PhysicsBridge {
     mass += towed.mass + jointedTowedMass(connection.towedVehicle);
   return mass;
  }
- /** What slopes pull back, in kg along {@code forward}, on everything that hangs on {@code v}
+ /** What of {@code body}'s weight, in newtons, rests on the hitch of what tows it: its own share, and
+  * what its own trailers put on it. */
+ private static double restingOnTower(Body body, EntityVehicleF_Physics v) {
+  double load = body.hitchLoad.now();
+  for (TowingConnection connection : v.towingConnections)
+   if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed)
+    load += restingOnTower(towed, connection.towedVehicle);
+  return load;
+ }
+ /** What slopes pull back, in newtons along {@code forward}, on everything that hangs on {@code v}
   * through joints. Each trailer counts with the ground under its own wheels, so one that is still
   * on the ramp pulls at a truck already over the crest; one that can't measure any, on a single
-  * axle, counts with the ground of what tows it ({@code towingGrade}). */
- private static double jointedTowedPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade) {
+  * axle, counts with the ground of what tows it ({@code towingGrade}). The part of it that rests on
+  * the hitch goes up and down with that too. */
+ private static double jointedTowedPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade, double gravity) {
   double pull = 0;
   for (TowingConnection connection : v.towingConnections)
    if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
     double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
-    pull += towed.mass*grade + jointedTowedPull(connection.towedVehicle, forward, grade);
+    double onHitch = restingOnTower(towed, connection.towedVehicle);
+    pull += HitchLoad.pull(towed.mass*gravity, onHitch, grade) + onHitch*towingGrade + jointedTowedPull(connection.towedVehicle, forward, grade, gravity);
    }
   return pull;
  }
  /** The part of that pull, in newtons, that the trailers' own brakes don't take: a trailer that
-  * brakes along with its truck holds itself, and one that rolls free hangs on the truck's brakes. */
+  * brakes along with its truck holds itself, and one that rolls free hangs on the truck's brakes.
+  * What rests on the hitch presses on the truck's wheels, so that part is always the truck's. */
  private static double jointedUnheldPull(EntityVehicleF_Physics v, Vector3d forward, double towingGrade, double gravity) {
   double pull = 0;
   for (TowingConnection connection : v.towingConnections)
    if (hitches.isCoherentlyJointedTo(connection.towedVehicle, v) && registry.get(connection.towedVehicle) instanceof Body towed) {
     double grade = towed.hill.measures() ? towed.hill.grade(forward) : towingGrade;
-    pull += HillForce.unheld(towed.mass*gravity*grade, towed.brakesNow, forward) + jointedUnheldPull(connection.towedVehicle, forward, grade, gravity);
+    double onHitch = restingOnTower(towed, connection.towedVehicle);
+    pull += HillForce.unheld(HitchLoad.pull(towed.mass*gravity, onHitch, grade), towed.brakesNow, forward) + onHitch*towingGrade + jointedUnheldPull(connection.towedVehicle, forward, grade, gravity);
    }
   return pull;
  }
@@ -3613,7 +3626,7 @@ public final class PhysicsBridge {
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double grade=hill.grade(bodyForward);
-   double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
+   double hillPull=(mass*gravity*grade+jointedTowedPull(v,bodyForward,grade,gravity))*selectedGearSign(v);
    double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,hillPull);
    double hillBrakeForce=HillForce.brake(HeavyBrakes.force(groundBrakeForce,mass*gravity),
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));

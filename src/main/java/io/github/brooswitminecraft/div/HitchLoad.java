@@ -56,6 +56,16 @@ final class HitchLoad {
    push(velocity, angular, new Vector3d(push).mul(held * dt / hitches.size()), hitch, mass, inertiaBody, orientation, inverseOrientation);
  }
 
+ /** The newest of it, for the forces of the next tick. */
+ double now() { return load; }
+
+ /**
+  * What a slope takes from a trailer, in newtons: only from the weight on its own wheels. The rest,
+  * {@code onHitch}, stands on the wheels of what tows it and climbs that one's slope. Where a ramp
+  * starts, the trailer is still on the flat and the truck has to carry that part up all the same.
+  */
+ static double pull(double weight, double onHitch, double grade) { return (weight - onHitch) * grade; }
+
  /** Adds what {@code impulse} at {@code point}, seen from the middle of the mass, does to a body's motion. */
  static void push(Vector3d velocity, Vector3d angular, Vector3dc impulse, Vector3dc point, double mass, Vector3dc inertiaBody,
    Quaterniondc orientation, Quaterniondc inverseOrientation) {
