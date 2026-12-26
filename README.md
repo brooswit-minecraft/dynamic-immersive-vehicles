@@ -1310,7 +1310,7 @@ square ends as well. A rise never uses more than 85% of the collider's height.
 A low, long car also gets its whole underside raised. Between axles that far
 apart, the edge at the top of a ramp would lift it off its wheels and it would
 lie there on its belly. The raise is what that edge needs on the same slope of
-one slab per block, with 0.05 blocks to spare, and never more than a quarter of
+one slab per block, with 0.05 blocks to spare, and never more than 35% of
 the collider's height. A vehicle whose underside clears the edge already keeps
 it where it was, and so does a trailer with its axles close together. The
 slanted ends still start from the collider's own underside, so that raising a
@@ -1340,7 +1340,7 @@ one vehicle. A length on its own, with no rise, keeps both ends square.
   chassis that is the lower half, so a gap of the same size opens between the
   lower and upper halves along the sides. The upper half, wheels, suspension and
   visuals do not change. It needs a taper (it is rejected without one) and may
-  be at most a quarter of the collider's height (0.1875 for the Mercedes 230's
+  be at most 35% of the collider's height (0.2625 for the Mercedes 230's
   lower half).
 
 How it is built: Sable 2.0.5, DIV's physics backend, only creates plain boxes
