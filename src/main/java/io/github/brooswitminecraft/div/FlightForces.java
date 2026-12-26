@@ -89,6 +89,33 @@ public final class FlightForces {
   return (WING_MAX_LIFT + Math.max(0, flapDegrees) / FLAP_DEGREES_PER_LIFT) * Math.sin(Math.PI / 2 * share);
  }
 
+ /** What IV pulls a vehicle down with, in m/s² of its own speed: {@code 0.0245} blocks a tick, every tick. */
+ static final double IV_GRAVITY = 9.8;
+
+ /**
+  * How much weight to take off a vehicle whose wings can carry it, in newtons, straight up.
+  *
+  * <p>IV's gravity works on its own speed, like its air forces, so through the world a vehicle
+  * weighs only {@link #IV_GRAVITY} times its speed factor: 3.4 m/s² by default. Every wing in a
+  * content pack is made to carry that. The physics engine pulls with 11, for which no plane has the
+  * wings or the engine: a Cessna and a Comanche rolled to the end of the runway and never left it.
+  *
+  * <p>So as far as the wings, at the greatest lift they have at this speed, and the upward part of
+  * the engines' push can carry the weight that IV gives the vehicle, it weighs what it does there.
+  * From the speed at which it can just stay up it flies as in IV alone, whatever the wing's angle at
+  * the moment; below it the rest of its weight comes back bit by bit, so it stands on its wheels and
+  * falls like everything else. The other way round, with the wings made stronger, it would lift off
+  * as well, but bounce around in the air three times as hard as it is made for.
+  *
+  * @param gravity what the physics engine pulls with, m/s²
+  * @param carrying the greatest force the wings and engines can hold it up with right now, newtons
+  */
+ public static double weightRelief(double mass, double gravity, double speedFactor, double carrying) {
+  double ivWeight = mass * IV_GRAVITY * speedFactor;
+  if (!(ivWeight > 0) || !(carrying > 0)) return 0;
+  return Math.max(0, mass * gravity - ivWeight) * Math.min(1, carrying / ivWeight);
+ }
+
  /**
   * Parasitic plus induced drag coefficient. {@code nativeDragCoefficient} is IV's own raw
   * {@code motorized.dragCoefficient} - this method applies the existing {@code Math.max(0.02,

@@ -66,7 +66,11 @@ each vehicle from IV's own definition at the moment it is needed:
   `driveForce` keeps that one force along the nose instead, linear in the
   throttle. Wings, control surfaces and propellers in content packs are made for
   IV's own airspeed, which is a vehicle's speed through the world divided by its
-  speed factor (0.35), so the forces here are worked out from that too. On the ground it stands, steers and brakes on its own landing gear
+  speed factor (0.35), so the forces here are worked out from that too. They are also made
+  for IV's own gravity, which through the world is a third of the physics engine's
+  (3.4 against 11 m/s²). So a plane fast enough for its wings to carry that weight
+  weighs what it does in IV; below that speed the rest comes back bit by bit, and a
+  plane that stands or falls flat keeps its whole weight. On the ground it stands, steers and brakes on its own landing gear
   (see below). A blimp with a configured, nonzero `ballastVolume`
   additionally gets mass/gravity-compatible neutral-buoyancy lift plus
   ballast trim - gated and scaled the way IV's own ballast system is, not a

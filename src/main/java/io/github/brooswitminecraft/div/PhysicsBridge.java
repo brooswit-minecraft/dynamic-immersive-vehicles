@@ -5132,7 +5132,15 @@ public final class PhysicsBridge {
     thrustYaw=0;
    }
    Vector3d dragDirection=speed>1e-6 ? new Vector3d(velocity).normalize() : new Vector3d();
-   Vector3d force=new Vector3d(up).mul(lift).fma(buoyant,WORLD_UP).add(q.transform(thrustForce)).fma(-drag,dragDirection);
+   q.transform(thrustForce);
+   // The wings carry only along the way they are made to fly, so falling flat gives no relief. A
+   // blimp's own buoyancy already answers its whole weight.
+   double carrying=motorized.isBlimp ? 0 : FlightForces.aeroForce(
+     FlightForces.wingLift(Math.toRadians(tuning.stallAngleDegrees),tuning.stallAngleDegrees,tuning.liftSlope,v.flapActualAngleVar.currentValue),
+     motorized.wingArea,FlightForces.dynamicPressure(AIR_DENSITY,Math.max(0,forwardSpeed))*AircraftThrust.airForceScale(v.speedFactor))
+     +Math.max(0,thrustForce.dot(WORLD_UP));
+   double relief=FlightForces.weightRelief(mass,DimensionPhysicsData.getGravity(level).length(),v.speedFactor,carrying);
+   Vector3d force=new Vector3d(up).mul(lift).fma(buoyant+relief,WORLD_UP).add(thrustForce).fma(-drag,dragDirection);
    Vector3d linearImpulse=force.mul(DT);
    // The native calls take the body's own axes, like every call in stepGround and BuoyantForces.
    if (usable(linearImpulse,"push")) handle.applyLinearImpulse(inverse.transform(new Vector3d(linearImpulse)));
