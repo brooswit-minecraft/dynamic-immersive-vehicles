@@ -10,6 +10,7 @@ import dev.ryanhcode.sable.api.physics.object.box.BoxPhysicsObject;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
+import dev.ryanhcode.sable.sublevel.system.ticket.PhysicsChunkTicketManager;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import io.github.brooswitminecraft.div.mixin.PartEngineAccessor;
@@ -937,6 +938,13 @@ public final class PhysicsBridge {
    GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "noServerLevelOrContainer:"+key);
    return false;
   }
+  // Nobody near enough: Sable would take a new body away again a tick later. A vehicle on its own waits
+  // where it is, as every other entity there does, and keeps its speed for when somebody comes near. A
+  // towed one goes on following its hitch the native way, as it does while its towing vehicle has no body.
+  if (!registry.isActive(v) && !keepsBody(server, v)) {
+   GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "notSimulated:"+key);
+   return towed ? deactivate(v) : true;
+  }
   Supplier<VehicleBody> construct = ground
     ? () -> new Body(server,v,tuning(definition))
     : () -> new BuoyantBody(server,v,tuning(definition));
@@ -956,6 +964,16 @@ public final class PhysicsBridge {
  }
  private static HitchRegistry.Coupling coupling(TowingConnection c) {
   return c == null ? null : new HitchRegistry.Coupling(c.towingEntity, c.hitchConnection, c.towedEntity, c.hookupConnection);
+ }
+ /** Whether Sable would keep a body built for this vehicle where it stands, see {@link BodyRange}. */
+ private static boolean keepsBody(ServerLevel level, EntityVehicleF_Physics v) {
+  BodyRange.Chunks chunks = (x, z) -> PhysicsChunkTicketManager.isChunkLoadedEnough(level, x, z);
+  if (!BodyRange.middle(v.position.x, v.position.z, chunks)) return false;
+  Vector3d[] bounds;
+  try { bounds = Body.computeChassisBounds(v); } catch (RuntimeException broken) { return true; } // the body's own constructor judges that
+  var r = v.orientation;
+  return BodyRange.whole(bounds[0], bounds[1], new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22),
+    new Vector3d(v.position.x, v.position.y, v.position.z), chunks);
  }
  /** Whether the given towing vehicle's own active VehicleBody exposes {@link HitchAnchor} - a
   * ground/flight/rotor {@code Body} or (MINECRAFT-545) a float-only {@link BuoyantBody} - rather
