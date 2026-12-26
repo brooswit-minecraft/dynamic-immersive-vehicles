@@ -11,10 +11,10 @@ concurrency:
   cancel-in-progress: false
 env:
   # JUDGE_REF: main, whose tools/drive/judge.py judges every drive as it stands.
-  # NEW_REF: main with the exact heads of all 20 open pull requests; HOLD_REF: the same without #98, the body whose boxes are gone
-  NEW_REF: b9a108f549a1d09fcd8e3ff3eccff42cced33b54
+  # NEW_REF: main with the exact heads of all 20 open pull requests; HOLD_REF: the same with #98 as it was before it looked at the truck too
+  NEW_REF: 4f96334dc691858b9720abda4c16876fc151cecb
   JUDGE_REF: ff4f17d62afd16e9142b01411e96eb197fa2244a
-  HOLD_REF: 93a5a68d1cc8bd87321cb27d968ede7f451adf0b
+  HOLD_REF: b9a108f549a1d09fcd8e3ff3eccff42cced33b54
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -38,6 +38,24 @@ jobs:
             return v.definition.systemName+" body="+System.identityHashCode(body)+" active="+body.isActive();
            }
           TXT
+      # Only for this drive, in both builds: the truck's boxes go just before the trailer's first turn on the hitch.
+      - run: |
+          cat > /tmp/truckgone.py <<'PY'
+          p='src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java'
+          s=open(p).read()
+          def put(a,b):
+              global s
+              assert s.count(a)==1,a
+              s=s.replace(a,a+b)
+          put('  if (lostItsBoxes(registry, v)) return true;\n','''  if (!isClient && towed && divtTruck<0 && new java.io.File("qa-truckgone").exists()) { divtTruck=0; System.out.println("DIVT G truck's boxes gone: "+divtLoseBoxes(towedByConnection.towingVehicle)); }
+            if (!isClient && towed && divtTruck>=0 && divtTruck<12) { divtTruck++; var truck=registry.get(towedByConnection.towingVehicle);
+             System.out.println("DIVT G trailer's turn "+divtTruck+": truck's body="+(truck==null?"none":System.identityHashCode(truck)+" boxes="+truck.isActive())+" own boxes="+(registry.get(v)!=null&&registry.get(v).isActive())+" hitched="+hitches.isJointed(v)); }
+          ''')
+          a=' private static PhysicsConstraintHandle createHitch(HitchAnchor towing, HitchAnchor trailer, TowingConnection connection) {\n'
+          put(a,'  if (divtTruck>=0) System.out.println("DIVT G makes a hitch, truck\'s boxes="+towing.box().isActive());\n')
+          s=s.replace(' public static boolean active(EntityVehicleF_Physics v) {',' private static int divtTruck=-1;\n public static boolean active(EntityVehicleF_Physics v) {',1)
+          open(p,'w').write(s)
+          PY
       # Only for this drive: one short line per packet, client tick and server tick, to see why the client reads zero.
       - run: |
           python3 - <<'PY'
@@ -130,11 +148,11 @@ jobs:
           s=s.replace(' private double load;',' private double load;')
           open(p,'w').write(s)
           PY
-      - run: gradle --no-daemon jar -x test && ls -l build/libs
+      - run: python3 /tmp/truckgone.py && gradle --no-daemon jar -x test && ls -l build/libs
       - run: mkdir -p out && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" out/new.jar && sha256sum out/new.jar
       - uses: actions/checkout@v4
         with: {ref: '${{ env.HOLD_REF }}', path: hold, persist-credentials: false}
-      - run: cd hold && git rev-parse HEAD && python3 -c "p='src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java';s=open(p).read();a=' public static void step(EntityVehicleF_Physics vehicle) {';assert s.count(a)==1;open(p,'w').write(s.replace(a,open('/tmp/lose.txt').read()+a))" && gradle --no-daemon jar -x test && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" ../out/hold.jar && sha256sum ../out/*.jar
+      - run: cd hold && git rev-parse HEAD && python3 -c "p='src/main/java/io/github/brooswitminecraft/div/PhysicsBridge.java';s=open(p).read();a=' public static void step(EntityVehicleF_Physics vehicle) {';assert s.count(a)==1;open(p,'w').write(s.replace(a,open('/tmp/lose.txt').read()+a))" && python3 /tmp/truckgone.py && gradle --no-daemon jar -x test && cp "$(ls build/libs/*.jar | grep -v sources | head -1)" ../out/hold.jar && sha256sum ../out/*.jar
       - uses: actions/upload-artifact@v4
         with: {name: new-jar, path: out, retention-days: 2}
   drive:
@@ -145,7 +163,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hillcare', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@cresttruck', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'hold-1@cresttruck', expect: '', judge: '--need-joint'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -191,7 +210,7 @@ jobs:
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
             --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --hold build/new/hold.jar --extra build/packs \
             ${{ matrix.air }} ${{ matrix.expect }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar 2>&1 | tee build/drive.log || code=$?
-          crash="$(grep -hE 'NullPointerException|captureReplacementState|boxes gone at' build/drive/logs/*/server.log | cut -c1-220 | head -8 || true)"
+          crash="$(grep -hE 'NullPointerException|captureReplacementState|boxes gone at|DIVT G' build/drive/logs/*/server.log | cut -c1-220 | head -40 || true)"
           echo "CRASH LINES: $crash"
           if [ -n "${{ matrix.crash }}" ]; then
             [ $code -ne 0 ] && grep -q captureReplacementState <<<"$crash" && echo "CRASHED AS EXPECTED without #98"
