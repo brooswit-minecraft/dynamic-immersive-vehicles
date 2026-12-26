@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # NEW_REF: every open branch plus the steady client speed and the body that is no longer rebuilt while driving; HOLD_REF: the same with a slanted underside at a trailer front, to test the stop at the crest
-  NEW_REF: 9afb09b50b37ff35dc9134fe5011e9654c13e547
+  NEW_REF: bf445c4be9f37929a780f62693f83dadbd43ada2
   HOLD_REF: 739f7a32e9899fd167cfd5511cf3ce76a01338d1
 jobs:
   build:
@@ -86,8 +86,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill,new-2@hill'}
-          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '', half: '', runs: 'new-1@hill,hold-1@hill'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '16', runs: 'new-1,new-1@rampsteer'}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', truck: '', half: '16', runs: 'new-1,new-1@rampsteer'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
