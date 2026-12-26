@@ -3420,9 +3420,10 @@ public final class PhysicsBridge {
    double look=HullChange.lookUp(oldUnderside,min.y,q.transform(new Vector3d(0,1,0)).y);
    if (!(look>0)) return 0;
    Vector3d half=HullChange.insideItsSides(min,max), middle=q.transform(new Vector3d(min).add(max).mul(.5)).add(v.position.x,v.position.y,v.position.z);
-   double ground=HullSweep.free(new Vector3d(middle).add(0,look,0),half,q,-1,look,solids(level,middle,half,q,look)), depth=look-ground;
+   List<HullSweep.Piece> around=solids(level,middle,half,q,look+2*HullChange.CLEARANCE); // read once, for both looks
+   double ground=HullSweep.free(new Vector3d(middle).add(0,look,0),half,q,-1,look,around), depth=look-ground;
    if (!(depth>0)) return 0;
-   double most=depth+2*HullChange.CLEARANCE, room=HullSweep.free(middle,half,q,1,most,solids(level,middle,half,q,most));
+   double most=depth+2*HullChange.CLEARANCE, room=HullSweep.free(middle,half,q,1,most,around);
    return HullChange.lift(depth,room);
   }
   /** Every solid piece of the blocks that a chassis box touches on its way straight up. */
