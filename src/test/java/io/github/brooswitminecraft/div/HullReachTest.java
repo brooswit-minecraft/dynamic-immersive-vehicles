@@ -45,4 +45,32 @@ class HullReachTest {
   assertTrue(new HullReach().isEmpty());
   assertEquals(new Vector3d(Double.POSITIVE_INFINITY), new HullReach().bounds()[0]);
  }
+
+ /** A car trailer with solid boxes on its drawbar only, as its pack draws it. */
+ private static HullReach drawbar() { return box(0, 0, 2.8125, 1, .25).add(0, .25, 5.0625, .25, .25); }
+
+ @Test void aTrailerWithBoxesOnItsDrawbarOnlyAlsoLiesOverItsAxles() {
+  var hull = drawbar().overAxles(new double[]{-.4375, -.4375, .4375, .4375}, new double[]{.35, .35, .35, .35});
+  assertEquals(-.7875, hull.bounds()[0].z, 1e-9);
+  assertEquals(5.1875, hull.bounds()[1].z, 1e-9);
+  assertEquals(.5, hull.bounds()[1].x, 1e-9);
+  assertEquals(-.125, hull.bounds()[0].y, 1e-9);
+ }
+
+ @Test void axlesAheadOfTheHullCountToo() {
+  var hull = box(0, 1, -4, 1, 1).overAxles(new double[]{0, 1}, new double[]{.5, .5});
+  assertEquals(-4.5, hull.bounds()[0].z, 1e-9);
+  assertEquals(1.5, hull.bounds()[1].z, 1e-9);
+ }
+
+ @Test void aTrailerWhoseHullCoversAnAxleKeepsItsHull() {
+  var hull = box(0, 1, 2, 4, 1).overAxles(new double[]{-1, .5}, new double[]{.5, .5});
+  assertEquals(0, hull.bounds()[0].z, 1e-9);
+  assertEquals(4, hull.bounds()[1].z, 1e-9);
+ }
+
+ @Test void withoutWheelsOrBoxesNothingChanges() {
+  assertEquals(2.3125, drawbar().overAxles(new double[0], new double[0]).bounds()[0].z, 1e-9);
+  assertTrue(new HullReach().overAxles(new double[]{0}, new double[]{.5}).isEmpty());
+ }
 }
