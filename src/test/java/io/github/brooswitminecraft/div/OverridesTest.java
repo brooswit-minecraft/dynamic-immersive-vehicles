@@ -72,7 +72,7 @@ class OverridesTest {
   assertEquals(0.0, r.angularWaterDrag, "angularWaterDrag's fallback is 0 - no rotational damping term unless configured");
   assertNull(r.antiRollStiffness, "antiRollStiffness has no flat fallback - unset, AntiRoll.derivedStiffness works it out from the vehicle's shape");
   assertEquals(FlightForces.DEFAULT_STALL_ANGLE_DEGREES, r.stallAngleDegrees, "stallAngleDegrees falls back to FlightForces's own previously-hardcoded 15deg");
-  assertEquals(FlightForces.DEFAULT_LIFT_SLOPE, r.liftSlope, 1e-9, "liftSlope falls back to FlightForces's own previously-hardcoded 2*pi");
+  assertNull(r.liftSlope, "liftSlope has no flat fallback - unset, the wing has IV's own lift curve (FlightForces.wingLift)");
   assertEquals(FlightForces.DEFAULT_CONTROL_SURFACE_SLOPE, r.controlSurfaceSlope, 1e-9, "controlSurfaceSlope falls back to the same previously-hardcoded 2*pi");
   assertEquals(1.0, r.aileronAuthorityScale, "aileronAuthorityScale's fallback is unit scaling - no change from prior behavior");
   assertEquals(1.0, r.elevatorAuthorityScale, "elevatorAuthorityScale's fallback is unit scaling - no change from prior behavior");
@@ -102,7 +102,7 @@ class OverridesTest {
   assertNotNull(r.marineSteerDegrees);
   assertNotNull(r.hullFillFactor); assertNotNull(r.waterDrag); assertNotNull(r.propellerForce);
   assertNotNull(r.angularWaterDrag);
-  assertNotNull(r.stallAngleDegrees); assertNotNull(r.liftSlope); assertNotNull(r.controlSurfaceSlope);
+  assertNotNull(r.stallAngleDegrees); assertNotNull(r.controlSurfaceSlope);
   assertNotNull(r.aileronAuthorityScale); assertNotNull(r.elevatorAuthorityScale); assertNotNull(r.rudderAuthorityScale);
   assertNotNull(r.cyclicLimitDegrees); assertNotNull(r.cyclicAuthorityScale); assertNotNull(r.yawAuthorityScale);
   assertNotNull(r.rotorAngularDampingCoefficient);

@@ -58,7 +58,7 @@ each vehicle from IV's own definition at the moment it is needed:
 - **Fixed-wing aircraft and blimps** (`motorized.isAircraft` / `isBlimp`,
   with no installed rotor propeller): a server-owned Sable rigid body using a
   separate flight force model instead of the ground solver - wing lift
-  (thin-airfoil lift slope with a hard stall cutoff), parasitic+induced drag,
+  (IV's own lift curve and flaps, holding at the stall angle), parasitic+induced drag,
   aileron/elevator/rudder control torques, and thrust. The thrust is the sum
   of what every installed propeller and jet pushes with, by IV's own formulas
   and along each one's own axis, so more or bigger engines pull harder and one
@@ -986,13 +986,16 @@ control-surface model for them to act on; see the rotor bullet above):
 | Field | Units | Valid range | Default (unconfigured) |
 | --- | --- | --- | --- |
 | `stallAngleDegrees` | degrees | `(0, 45]` | `15.0` |
-| `liftSlope` | per radian of angle of attack | `(0, 10]` | `6.283185307179586` (`2*pi`) |
+| `liftSlope` | per radian of angle of attack | `(0, 10]` | none: IV's own lift curve |
 | `controlSurfaceSlope` | per radian of aileron/elevator/rudder deflection | `(0, 10]` | `6.283185307179586` (`2*pi`) |
 
 `stallAngleDegrees` is the hard cutoff angle of attack beyond which wing
 lift stops growing (a simplified thin-airfoil model, not a literal
 post-stall/spin simulation - see the fixed-wing bullet above); `liftSlope`
-is how steeply lift grows with angle of attack below that cutoff; and
+is how steeply lift grows with angle of attack below that cutoff, in a
+straight line. Leave it out and the wing lifts as in IV itself, for which
+packs make their wings: a quarter of a sine up to a coefficient of 2 at
+`stallAngleDegrees`, and a little more with the flaps out. And
 `controlSurfaceSlope` is the separate, independently-tunable per-radian
 authority of the aileron/elevator/rudder control surfaces themselves (no
 longer tied to the wing's own `liftSlope`). None of the three has any

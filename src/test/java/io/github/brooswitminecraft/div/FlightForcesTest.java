@@ -53,6 +53,21 @@ class FlightForcesTest {
   assertEquals(atCap, pastCap, 1e-9, "still a hard cutoff at the extreme end of the validated range");
  }
 
+ @Test void aWingWithNothingSetLiftsAsInImmersiveVehicles() {
+  assertEquals(0, FlightForces.wingLift(0, 15, null, 0));
+  assertEquals(1, FlightForces.wingLift(Math.toRadians(5), 15, null, 0), 1e-9, "a third of the way to the stall is half of the most lift");
+  assertEquals(2, FlightForces.wingLift(Math.toRadians(15), 15, null, 0), 1e-9);
+  assertEquals(2, FlightForces.wingLift(Math.toRadians(80), 15, null, 0), 1e-9, "no more past the stall");
+  assertEquals(-1, FlightForces.wingLift(Math.toRadians(-5), 15, null, 0), 1e-9);
+  assertEquals(2.1, FlightForces.wingLift(Math.toRadians(15), 15, null, 35), 1e-9, "flaps out lift a little more");
+  assertTrue(FlightForces.wingLift(Math.toRadians(5), 15, null, 0) > 1.7 * FlightForces.liftCoefficient(Math.toRadians(5), 15, FlightForces.DEFAULT_LIFT_SLOPE));
+ }
+
+ @Test void aSetLiftSlopeCountsExactlyAsItIs() {
+  for (double degrees : new double[]{-20, -3, 0, 6, 15, 40}) for (double slope : new double[]{4, FlightForces.DEFAULT_LIFT_SLOPE, 10})
+   assertEquals(FlightForces.liftCoefficient(Math.toRadians(degrees), 12, slope), FlightForces.wingLift(Math.toRadians(degrees), 12, slope, 30));
+ }
+
  @Test void noWingMeansNoInducedDrag() {
   // Zero/negative aspectRatio (a blimp hull, or a degenerate zero-wing-area config) skips the
   // induced term entirely AND returns the floored native value UNSCALED by

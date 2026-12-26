@@ -162,7 +162,8 @@ public final class Overrides {
   // MINECRAFT-521: bounded fixed-wing lift/stall-cap and control-authority tuning, consumed by
   // PhysicsBridge.stepFlight via FlightForces.liftCoefficient/controlSurfaceForce. stallAngleDegrees
   // is the hard stall cutoff (degrees) FlightForces.liftCoefficient clamps angle of attack to;
-  // liftSlope is the wing's own per-radian lift-curve slope; controlSurfaceSlope is the
+  // liftSlope is the wing's own per-radian lift-curve slope, with no flat fallback: null means IV's
+  // own curve (FlightForces.wingLift), a set value counts as it is; controlSurfaceSlope is the
   // independently-tunable per-radian aileron/elevator/rudder authority slope (previously the same
   // hardcoded constant as liftSlope - see FlightForces's own doc). None of these affect a
   // rotorcraft (stepRotor has no wing/control-surface model to apply them to) or a ground vehicle.
@@ -965,10 +966,10 @@ public final class Overrides {
   * Values/units/provenance unchanged from the shared numbers this ticket's physics work has
   * always used: driveForce 8000N, brakeForce 12000N, suspensionTravel 0.3m, friction mu=1.0
   * (dimensionless), maxSteerDegrees 30deg, hullFillFactor 0.5 (dimensionless), waterDrag 400
-  * (solver-internal units), propellerForce 6000N. MINECRAFT-521: stallAngleDegrees/liftSlope/
+  * (solver-internal units), propellerForce 6000N. MINECRAFT-521: stallAngleDegrees/
   * controlSurfaceSlope fall back to {@link FlightForces}'s own DEFAULT_* constants - the exact
-  * values that class previously hardcoded, so an unconfigured fixed-wing vehicle flies
-  * byte-identically to before this ticket. MINECRAFT-522: cyclicLimitDegrees 20deg and
+  * values that class previously hardcoded, and
+  * liftSlope has none (IV's own lift curve then counts). MINECRAFT-522: cyclicLimitDegrees 20deg and
   * cyclicAuthorityScale/yawAuthorityScale 1.0 (unit scaling) reproduce RotorForces' own prior
   * hardcoded constant/behavior exactly - see that class's doc. MINECRAFT-536:
   * parasiticDragMultiplier 1.0 is a pure no-op against the existing native-derived parasitic
@@ -993,7 +994,7 @@ public final class Overrides {
   // No antiRollStiffness here: without a set value the vehicle's own width and height decide, see
   // AntiRoll#derivedStiffness. It comes to exactly 0 for every wide enough vehicle.
   FALLBACK.stallAngleDegrees=FlightForces.DEFAULT_STALL_ANGLE_DEGREES;
-  FALLBACK.liftSlope=FlightForces.DEFAULT_LIFT_SLOPE;
+  // No liftSlope here: without a set value the wing has IV's own lift curve, see FlightForces#wingLift.
   FALLBACK.controlSurfaceSlope=FlightForces.DEFAULT_CONTROL_SURFACE_SLOPE;
   // MINECRAFT-541: 1.0 on every axis is a pure no-op multiplier against the existing shared
   // controlSurfaceSlope-derived force - an unconfigured fixed-wing vehicle's roll/pitch/yaw

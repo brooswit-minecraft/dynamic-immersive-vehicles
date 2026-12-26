@@ -23,8 +23,10 @@ public final class FlightForces {
   * same numbers a second time.
   */
  public static final double DEFAULT_STALL_ANGLE_DEGREES = 15.0;
- /** Thin-airfoil lift slope, per radian of angle of attack. */
+ /** Thin-airfoil lift slope, per radian of angle of attack. A wing with nothing set has {@link #wingLift}'s curve instead. */
  public static final double DEFAULT_LIFT_SLOPE = 2 * Math.PI;
+ /** IV's own most lift of a wing with its flaps in, and how many degrees of flap add one more. */
+ private static final double WING_MAX_LIFT = 2.0, FLAP_DEGREES_PER_LIFT = 350.0;
  /** Per-radian control-surface deflection authority - previously the same constant as the wing's
   * own lift slope; now independently tunable (see {@link #controlSurfaceForce}). */
  public static final double DEFAULT_CONTROL_SURFACE_SLOPE = 2 * Math.PI;
@@ -69,6 +71,22 @@ public final class FlightForces {
   double stallAngleRadians = Math.toRadians(stallAngleDegrees);
   double clamped = Math.max(-stallAngleRadians, Math.min(stallAngleRadians, angleOfAttackRadians));
   return liftSlope * clamped;
+ }
+
+ /**
+  * Lift coefficient of a vehicle's wing. With a {@code liftSlope} set it is the straight line of
+  * {@link #liftCoefficient}, as set. Without one ({@code null}) the wing lifts as in IV itself, for
+  * which every content pack's wing is made: up along a quarter of a sine to 2 at the stall angle,
+  * and a little more with the flaps out. At small angles that is nearly twice the straight line of
+  * {@link #DEFAULT_LIFT_SLOPE}, with which a Cessna stayed on the runway at the speed and angle that
+  * lift it in IV alone. Past the stall angle it holds, as {@link #liftCoefficient} does.
+  *
+  * @param flapDegrees how far the flaps are out right now, IV's {@code flapActualAngle}
+  */
+ public static double wingLift(double angleOfAttackRadians, double stallAngleDegrees, Double liftSlope, double flapDegrees) {
+  if (liftSlope != null) return liftCoefficient(angleOfAttackRadians, stallAngleDegrees, liftSlope);
+  double share = Math.max(-1, Math.min(1, Math.toDegrees(angleOfAttackRadians) / stallAngleDegrees));
+  return (WING_MAX_LIFT + Math.max(0, flapDegrees) / FLAP_DEGREES_PER_LIFT) * Math.sin(Math.PI / 2 * share);
  }
 
  /**

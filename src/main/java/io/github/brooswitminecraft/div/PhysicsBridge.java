@@ -5094,7 +5094,7 @@ public final class PhysicsBridge {
    double dynamicPressure=FlightForces.dynamicPressure(AIR_DENSITY,speed)*AircraftThrust.airForceScale(v.speedFactor);
    double angleOfAttack=Math.atan2(-verticalSpeed,Math.abs(forwardSpeed));
    double sideslip=Math.atan2(lateralSpeed,Math.abs(forwardSpeed));
-   double liftCoeff=FlightForces.liftCoefficient(angleOfAttack,tuning.stallAngleDegrees,tuning.liftSlope);
+   double liftCoeff=FlightForces.wingLift(angleOfAttack,tuning.stallAngleDegrees,tuning.liftSlope,v.flapActualAngleVar.currentValue);
    double aspectRatio=motorized.wingArea>0 ? (motorized.wingSpan*motorized.wingSpan)/motorized.wingArea : 0;
    // MINECRAFT-536 (review correction): the Math.max(0.02,native) floor, tuning.
    // parasiticDragMultiplier, and tuning.oswaldEfficiency are now all applied INSIDE
