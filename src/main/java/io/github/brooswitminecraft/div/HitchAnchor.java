@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * The minimal pose/anchor surface {@code PhysicsBridge.createHitch} needs from EITHER side of a
  * hitch joint: the Sable level/box a {@code GenericConstraintConfiguration} connects, and the
- * body-local origin ({@code center}) {@link HitchJoint#anchorLocalOffset} composes a connection's
+ * body-local origin ({@code boxCenter}) {@link HitchJoint#anchorLocalOffset} composes a connection's
  * vehicle-root-local {@code pos} against - exactly the three fields {@code createHitch} already
  * read directly off {@code PhysicsBridge.Body} before this ticket. MINECRAFT-545: a float-only
  * hull's own {@link BuoyantBody} already holds the identical three fields (see its own
@@ -23,7 +23,12 @@ import java.util.List;
 interface HitchAnchor {
  ServerLevel level();
  BoxPhysicsObject box();
- Vector3dc center();
  /** Every solid piece this body is made of, {@link #box} included. */
  List<BoxPhysicsObject> solids();
+ /**
+  * Where the middle of {@link #box()} itself sits on the vehicle, in the vehicle's own frame: the
+  * point the joint's body-local anchors count from. Not always the middle of the chassis. A chassis
+  * made of two stacked halves hands out its lower one, which sits a quarter of its height below.
+  */
+ Vector3dc boxCenter();
 }
