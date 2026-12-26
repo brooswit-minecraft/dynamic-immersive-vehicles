@@ -10,8 +10,10 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # NEW_REF: complete build with the newest trailer, hitch and climbing changes; HOLD_REF: the same without the gentle coupling
-  NEW_REF: 7096cc501cba20797fcf630c69b321d8e1d9b1af
+  # JUDGE_REF: main, whose tools/drive/judge.py judges every drive as it stands.
+  # NEW_REF: main with the exact heads of all 19 open pull requests; HOLD_REF: the same without the gentle coupling
+  NEW_REF: 93a5a68d1cc8bd87321cb27d968ede7f451adf0b
+  JUDGE_REF: ff4f17d62afd16e9142b01411e96eb197fa2244a
   HOLD_REF: 10509369afe73ad4328d1699c93e9029ed188fb2
 jobs:
   build:
@@ -131,10 +133,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@recover', expect: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'iv-1@recover', expect: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@recover', expect: ''}
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'iv-1@recover', expect: ''}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@recover', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'iv-1@recover', expect: '', judge: ''}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@recover', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'iv-1@recover', expect: '', judge: ''}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'hold-1@crest', expect: '--expect-fault', judge: '--need-joint --expect-fault'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crestgo', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crestgo', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_trafficcontrol', air: '', truck: '1', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_juggernaut_semi_truck_s_tq1, item: auto, mods: 'trin belroft', trailer: 'belroftmotors:trailer_tanker', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: '--need-joint'}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '', runs: 'new-1@hill', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: quad, item: quad_olive, mods: none, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer', expect: '', judge: ''}
+          - {pack: belroftmotors, vehicle: silver, item: silver_red, mods: belroft, trailer: '', air: '', truck: '', half: '16', runs: 'new-1@rampsteer', expect: '', judge: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -142,6 +156,8 @@ jobs:
         with: {repository: brooswit-minecraft/sickos, ref: b3d121cb37941c4c3aebc7e91ba519953957dffb, path: sickos, persist-credentials: false}
       - uses: actions/checkout@v4
         with: {repository: brooswit-minecraft/sickos, ref: 227ae99c126b740064c814f7795d934d61fe51f9, path: trial, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.JUDGE_REF }}', path: judge, persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/setup-java@v4
@@ -172,10 +188,19 @@ jobs:
           RAMP_HALF: '${{ matrix.half }}'
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
         run: |
+          set -o pipefail
           xvfb-run -a -s "-screen 0 854x480x24" python3 qa/drive-compare/compare.py \
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
             --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --hold build/new/hold.jar --extra build/packs \
-            ${{ matrix.air }} ${{ matrix.expect }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
+            ${{ matrix.air }} ${{ matrix.expect }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar 2>&1 | tee build/drive.log
+      # The drive's own output and every line about the hitch joint, held against the judge as it stands on main.
+      - name: Judge with main's own judge
+        if: always()
+        run: |
+          (cd judge && git rev-parse HEAD && sha256sum tools/drive/judge.py)
+          cp build/drive.log build/judged.log
+          for r in $(ls -d build/drive/logs/*/); do echo "FORCES $r"; grep -hoE 'DIVT [HK] .*' $r/server.log || true; done >> build/judged.log
+          python3 judge/tools/drive/judge.py ${{ matrix.judge }} < build/judged.log
       # Numbers only: how near Immersive Vehicles wants a hook to be.
       - name: Reach of a hitch
         if: always()
