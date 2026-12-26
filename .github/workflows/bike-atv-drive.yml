@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # NEW_REF: the complete build; HOLD_REF: the complete build before #84's last change
-  NEW_REF: 8f1131b4336eb09b4c75eeeb8ec18c0ac4097601
+  NEW_REF: b39139deb88635d165a407f46c6c5a5b487ed25e
   HOLD_REF: bf445c4be9f37929a780f62693f83dadbd43ada2
 jobs:
   build:
