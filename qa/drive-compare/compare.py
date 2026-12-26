@@ -38,6 +38,8 @@ SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "h
           # From a standstill 4 blocks before it, at 5 m/s at most.
           # One whole block high: a wall, which no tire may climb.
           "wall": (266, (16,) if "@wall" in " ".join(sys.argv) else (), False),
+          # Three blocks high and upright: a house.
+          "flatwall": (193, (16,) if "@flatwall" in " ".join(sys.argv) else (), False),
           "steepfoot": (245, (8, 16), False),
           # As in a review of #78: 5.5 blocks before it, .8 throttle below 5 m/s and none above (patch_fixture.py).
           "steepcut": (245, (8, 16), False),
@@ -79,7 +81,10 @@ def make_ground(server):
             server.run("fill " + box.format(160, 166) + " minecraft:air", r"Successfully filled|No blocks were filled", 60)
             server.run("fill " + box.format(159, 159) + " minecraft:stone", r"Successfully filled", 60)
     for x, layers in {(x, layers) for x, layers, _ in SCENES.values() if layers}:
-        make_ramp(server, x, layers)
+        if x == SCENES["flatwall"][0]:
+            server.run(f"fill {x - 6} 160 {FOOT} {x + 6} 162 {FOOT + 1} minecraft:stone_bricks", r"Successfully filled", 60)
+        else:
+            make_ramp(server, x, layers)
     if STATE["air"]:
         for x in (171, 215):  # a wall for the tail, 10 blocks behind the start
             server.run(f"fill {x - 8} 160 973 {x + 8} 169 974 minecraft:stone_bricks", r"Successfully filled", 60)

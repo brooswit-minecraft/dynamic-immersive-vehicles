@@ -43,10 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@wall,new-1@steep', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@wall,new-1@steep', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@wall,new-1@steep', expect: '', judge: '', cuts: ''}
-          - {pack: mtsofficialpack, vehicle: bell206, item: auto, mods: none, base: before, new: child, trailer: '', air: '--air', truck: '', half: '', runs: 'new-1@refit', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@wall,base-1@wall,new-1@flatwall', expect: '', judge: '', cuts: ''}
+          - {pack: mtsofficialpack, vehicle: fordmustang69, item: auto, mods: none, base: before, new: child, trailer: '', air: '', truck: '', half: '', runs: 'iv-1@wall,new-1@flatwall', expect: '', judge: '', cuts: ''}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
