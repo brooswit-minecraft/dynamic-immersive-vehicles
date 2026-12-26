@@ -85,15 +85,20 @@ def not_driven(rows, result, who, told):
         ticks = after[0] - before[0]
         move = [(b - a) / ticks for a, b in zip(before[place:place + 3], after[place:place + 3])]
         steps.append((move, dist(move, (0, 0, 0)), ticks, before, after))
+    # A row every second tick shows the mean of two steps. When they change bit by bit, the greater is at most this far above it.
+    hidden = JOLT / 2
+    fast, start = set(), None  # the steps on the way to one that can be over the limit and back, with the slow one before and after
+    for i, step in enumerate([*steps, (None, 0)]):
+        if step[1] > STEP / 2:
+            start = i if start is None else start
+        elif start is not None:
+            if max(step[1] for step in steps[start:i]) > STEP - hidden:
+                fast.update(range(max(start - 1, 0), i + 1))
+            start = None
     unpressed = 0
     for i, (move, size, ticks, before, after) in enumerate(steps):
-        first = last = i
-        while first > 0 and steps[first][1] > STEP / 2:
-            first -= 1
-        while last < len(steps) - 1 and steps[last][1] > STEP / 2:
-            last += 1
-        if max(step[1] for step in steps[first:last + 1]) <= STEP:
-            continue  # not on the way to a step over the limit, or back from one
+        if i not in fast:
+            continue
         tick = f"at tick {int(after[0])}"
         if ticks > ROWS:
             return f"no rows between tick {int(before[0])} and {int(after[0])}"
@@ -101,19 +106,18 @@ def not_driven(rows, result, who, told):
             return f"it has no wheel on the ground {tick}"
         if trailer and min(before[14], after[14]) < 1:
             return f"nothing pulls it {tick}"
-        if i == 0:
+        if i - 1 not in fast:
             continue
         change = dist(steps[i - 1][0], move) / ticks
         if change > JOLT:
             return f"its step changes by {change:.2f} blocks at once {tick}"
         if max(before[8], after[8]) < PEDAL:
             unpressed += max(0, size - steps[i - 1][1])
-    if steps[0][1] > STEP / 2 or steps[-1][1] > STEP:
+    if steps[0][1] > STEP / 2 or steps[-1][1] > STEP - hidden:
         return "the rows don't show it from everyday speed"
     if unpressed > JOLT:
         return f"it gains {unpressed:.2f} blocks a tick with the throttle off"
-    # A row every second tick shows the mean of two steps. When they change bit by bit, the greater is that close to it.
-    return "" if -.002 <= told - max(step[1] for step in steps) <= JOLT / 2 else "the rows don't show that step"
+    return "" if -.002 <= told - max(step[1] for step in steps) <= hidden else "the rows don't show that step"
 
 
 def faults(result, rows=None):

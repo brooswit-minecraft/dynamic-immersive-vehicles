@@ -48,8 +48,8 @@ Change a limit only with the drive that shows why.
 Half a block in a tick is 10 blocks a second, and on a long flat field an ordinary car gets there. Such a step is no fault when
 the drive's rows show the whole way up to it, from less than 0.25 blocks a tick and back:
 
-- the step never changes by more than 0.05 blocks from one tick to the next, in any direction. Braking hard on the flat
-  changes it by up to 0.04, and vehicles that were thrown by 0.2 to 0.6, whatever their speed before
+- from one row to the next the step never changes by more than 0.05 blocks a tick, in any direction. Braking hard on the flat
+  changes it by up to 0.04, a throw or a dead stop mostly by 0.2 to 0.6, whatever the speed before
 - a wheel is on the ground in every row, and a trailer is held
 - it gains its speed with the throttle pressed
 - the rows are at most 4 ticks apart, don't contradict each other, and show the step the result names

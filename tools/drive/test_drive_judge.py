@@ -216,6 +216,17 @@ class FastCar(unittest.TestCase):
     def test_a_sideways_kick_at_full_speed(self):
         self.jumps("at once", lambda ticks: [ticks[i].update(move=[.4, 0., .63]) for i in range(56, 65)])
 
+    def test_a_dead_stop_just_over_the_limit(self):
+        """The rows show the mean of two ticks, so they can stay under the limit that the result is over."""
+        def stops(ticks):
+            for i, tick in enumerate(ticks):
+                tick["move"] = [0., 0., min(.0085 * i, .507) if i < 60 else .05]
+
+        result, lines = fast(stops)
+        self.assertLess(max(float(b.split(",")[3]) - float(a.split(",")[3]) for a, b in zip(lines, lines[1:])) / 2, judge.STEP)
+        self.jumps("at once", stops)
+        self.jumps("at once", lambda ticks: [tick.update(move=[0., 0., 0.]) for tick in ticks[60:]], lambda ticks: ticks[64].update(move=[0., 0., 0.]))
+
     def test_a_flying_car_and_one_nobody_drives(self):
         self.jumps("no wheel on the ground", lambda ticks: [ticks[i].update(wheels=0) for i in (40, 41, 42)])
         self.jumps("with the throttle off", lambda ticks: [tick.update(throttle=0.) for tick in ticks])
