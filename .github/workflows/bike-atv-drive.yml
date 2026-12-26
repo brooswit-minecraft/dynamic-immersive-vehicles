@@ -69,7 +69,7 @@ jobs:
           a='  boolean chassisBoundsChanged(EntityVehicleF_Physics v) {'
           assert s.count(a)==1
           s=s.replace(a,'''  static String divtBody(EntityVehicleF_Physics v, HitchAnchor b) {
-             var line=new StringBuilder(" "+v.definition.systemName+" at="+vfull(new Vector3d(v.position.x,v.position.y,v.position.z))+" center="+vfull(new Vector3d(b.center())));
+             var line=new StringBuilder(" "+v.definition.systemName+" at="+vfull(new Vector3d(v.position.x,v.position.y,v.position.z))+" center="+vfull(new Vector3d(b instanceof Body whole ? whole.center : b.boxCenter())));
              for (var solid : b.solids()) { solid.updatePose(); var p=solid.getPose(); line.append(" ["+vfull(new Vector3d(p.position()))+" q="+qfull(p.orientation())+" half="+vfull(new Vector3d(solid.getHalfExtents()))+"]"); }
              return line.toString();
             }
