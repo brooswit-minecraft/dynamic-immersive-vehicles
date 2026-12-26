@@ -36,6 +36,11 @@ class WheelRimTest {
   assertEquals(.5, before, 1e-9);
   assertTrue(most < .27, "never the whole slab at once: " + most);
  }
+ /** The example from the review that asked for this: .28 blocks is where the second reading, at .7
+  * of the radius, reaches the step. Between two readings the wheel stands as the outer one says. */
+ @Test void aWheelTwentyEightHundredthsBeforeALowStepIsAlreadyUpByWhatItsCircleSays() {
+  assertEquals(.216, AXLE - at(-.279, step(.33)).distance(), 1e-3);
+ }
  @Test void andLeavesItAsSlowly() {
   double before = .5;
   for (double z = -.2; z < .6; z += .005) {
