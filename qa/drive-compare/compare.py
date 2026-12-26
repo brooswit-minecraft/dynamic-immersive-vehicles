@@ -517,7 +517,9 @@ def drive(name, base, work, vehicle, neoforge, project):
     jar, extra = RUNS[build]
     STATE["scene"] = scene
     STATE["reload"] = extra if extra and extra.startswith("reload") else ""
-    os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 {994 if scene in ('steepnear', 'steepcut') else 996 if scene == 'steepfoot' else 985} 0 1" if scene else "171 160 985 0 1"
+    if os.environ.get("CUTS"):  # "start:cut:rider" of the first and of the second run
+        start, os.environ["DIVT_CUT"], os.environ["DIVT_LESS"] = os.environ["CUTS"].split(",")[0 if build.startswith("base") else 1].split(":")
+    os.environ["QUAD_ROUTE"] = f"{SCENES[scene][0]} 160 {int(start) if os.environ.get('CUTS') else 994 if scene in ('steepnear', 'steepcut') else 996 if scene == 'steepfoot' else 985} 0 1" if scene else "171 160 985 0 1"
     name = name.replace("@", "-")
     logs, root, game = work / "logs" / name, base / "server", work / name
     logs.mkdir(parents=True)

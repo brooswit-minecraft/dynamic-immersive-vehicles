@@ -19,9 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: parent, ref: 5991ac7126428c6ba818100fe1711efd92ff0507}
           - {name: child, ref: 59014380259ecfa78881d64b9d40d8f62ee99762}
-          - {name: combo, ref: e3a827e208e69f7479addb37d9b21ee353bc61a5}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -44,8 +42,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: parent, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: ''}
-          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: combo, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: ''}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '994:5:100,994:4.7:100'}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '994:4.4:100,994:5.3:100'}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '995:5:100,995:4.6:100'}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '993:5:100,993:4.7:0'}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '996:5:100,996:4.6:0'}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '992:5:0,992:4.6:100'}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '995:4.3:0,994:4.1:0'}
+          - {pack: mtsofficialpack, vehicle: scout, item: auto, mods: none, base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'base-1@steepcut,new-1@steepcut', expect: '', judge: '', cuts: '993:4.4:100,996:5.4:100'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -85,6 +89,7 @@ jobs:
           RAMP_HALF: '${{ matrix.half }}'
           RAMP_RISE: '2'
           DIVT_FIXTURE: '1'
+          CUTS: '${{ matrix.cuts }}'
           RAMP_TOP: '10'
           SICKOS_SCRIPTS: ${{ github.workspace }}/sickos/scripts
         run: |
