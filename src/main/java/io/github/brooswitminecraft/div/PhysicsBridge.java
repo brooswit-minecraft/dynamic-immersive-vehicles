@@ -3711,14 +3711,24 @@ public final class PhysicsBridge {
     double length=wheelRayLength(radius,tuning.suspensionTravel);
     double searchLength=wheelRaySearchLength(radius,tuning.suspensionTravel);
     Vector3d end=new Vector3d(start).fma(-searchLength,up);
-    var hit=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
-    if(hit.getType()==HitResult.Type.MISS) {
+    var underAxle=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+    boolean axleMissed=underAxle.getType()==HitResult.Type.MISS;
+    // The tire around the axle finds a step before the ray under the axle does.
+    var rim=new net.minecraft.world.phys.BlockHitResult[WheelRim.REACH.length];
+    var stand=WheelRim.stand(radius,axleMissed?Double.NaN:underAxle.getLocation().distanceTo(vec(start)),length,i -> {
+     Vector3d ahead=new Vector3d(bodyForward).mul(WheelRim.REACH[i]*radius);
+     Vec3 from=vec(new Vector3d(start).add(ahead)), to=vec(new Vector3d(end).add(ahead));
+     rim[i]=level.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+     return rim[i].getType()==HitResult.Type.MISS?Double.NaN:rim[i].getLocation().distanceTo(from);
+    });
+    if(stand==null) {
      wheel.contactThisTick=false;
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
        +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength+" MISS");
      continue;
     }
-    double compression=length-hit.getLocation().distanceTo(vec(start));
+    var hit=axleMissed?rim[stand.at()]:underAxle;
+    double compression=length-stand.distance();
     // localVelocity samples the suspension anchor's own motion for damping - must use the
     // OWNING body's real velocity/angular and an owner-relative arm, not the generic
     // velocity/angular/G-relative arm (review 53277's audit finding).
