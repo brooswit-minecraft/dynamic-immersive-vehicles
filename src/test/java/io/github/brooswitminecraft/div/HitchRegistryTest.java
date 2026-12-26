@@ -822,4 +822,53 @@ class HitchRegistryTest {
   assertFalse(behind[0] || filter[0]);
   assertTrue(hitches.isCoherentlyJointedTo("C", "B"));
  }
+ private static HitchRegistry.Coupling coupling(Object hitch, Object hook) { return new HitchRegistry.Coupling("truck", hitch, "trailer", hook); }
+ @Test void theSameTruckByAnotherHookGetsANewJoint() {
+  // Let go and hooked up again between two ticks: the registry never sees the pair apart.
+  var hitches = new HitchRegistry<String>();
+  Object hitch = new Object(), nose = new Object(), tail = new Object();
+  java.util.List<boolean[]> joints = new java.util.ArrayList<>(), filters = new java.util.ArrayList<>();
+  java.util.function.Consumer<Object> tick = hook -> hitches.reconcile("trailer", "truck", coupling(hitch, hook),
+    () -> { joints.add(new boolean[1]); return fakeJoint(joints.get(joints.size() - 1)); },
+    (of, made) -> { filters.add(new boolean[1]); made.add(fakeJoint(filters.get(filters.size() - 1))); }, (a, b) -> true);
+  tick.accept(nose); tick.accept(nose);
+  assertEquals(1, joints.size(), "the same coupling keeps its joint");
+  assertTrue(hitches.isCoherentlyJointedTo("trailer", "truck", coupling(hitch, nose)));
+  assertFalse(hitches.isCoherentlyJointedTo("trailer", "truck", coupling(hitch, tail)));
+  tick.accept(tail);
+  assertEquals(2, joints.size());
+  assertTrue(joints.get(0)[0] && filters.get(0)[0], "the old joint and its filters are gone");
+  assertFalse(joints.get(1)[0] || filters.get(1)[0]);
+  assertFalse(hitches.isParting("trailer"));
+  assertTrue(hitches.isCoherentlyJointedTo("trailer", "truck", coupling(hitch, tail)));
+  tick.accept(tail);
+  assertEquals(2, joints.size());
+ }
+ @Test void aNewJointThatFailsAtAnotherHookKeepsThePairFromColliding() {
+  var hitches = new HitchRegistry<String>();
+  Object hitch = new Object(), nose = new Object(), tail = new Object();
+  boolean[] first = {false}, filter = {false}, second = {false}, broken = {false};
+  java.util.function.Consumer<Object> tick = hook -> hitches.reconcile("trailer", "truck", coupling(hitch, hook),
+    () -> { if (broken[0]) throw new IllegalStateException("no joint"); return fakeJoint(hook == nose ? first : second); },
+    (of, made) -> made.add(fakeJoint(hook == nose ? filter : new boolean[1])), (a, b) -> true);
+  tick.accept(nose);
+  broken[0] = true;
+  assertThrows(IllegalStateException.class, () -> tick.accept(tail));
+  assertTrue(first[0], "the joint at the old hook is gone");
+  assertFalse(filter[0], "they still reach into each other");
+  assertTrue(hitches.isParting("trailer") && !hitches.isJointed("trailer"));
+  broken[0] = false;
+  tick.accept(tail);
+  assertTrue(filter[0] && !second[0]);
+  assertFalse(hitches.isParting("trailer"));
+ }
+ @Test void anotherHookLeavesTheTrailerBehindItCoupled() {
+  var hitches = new HitchRegistry<String>();
+  boolean[] behind = {false};
+  hitches.reconcile("B", "A", coupling("one", "hook"), () -> fakeJoint(new boolean[1]), (of, made) -> {}, (a, b) -> false);
+  hitches.reconcile("C", "B", () -> fakeJoint(behind));
+  hitches.reconcile("B", "A", coupling("two", "hook"), () -> fakeJoint(new boolean[1]), (of, made) -> {}, (a, b) -> false);
+  assertFalse(behind[0]);
+  assertTrue(hitches.isCoherentlyJointedTo("C", "B"));
+ }
 }
