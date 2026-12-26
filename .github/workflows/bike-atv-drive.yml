@@ -99,8 +99,8 @@ jobs:
           assert s.count(a)==1
           s=s.replace(a,'''   if (level.getServer().getTickCount()%5==0) {
               var line=new StringBuilder("DIVT F "+level.getServer().getTickCount()+" "+v.definition.systemName+String.format(java.util.Locale.ROOT," v=%.3f grade=%.4f pull=%.0f mass=%.0f drive=%.0f brake=%.0f/%.2f tip=%.0f dl=%.0f bl=%.0f hd=%.0f hb=%.0f nose=%.3f stands=%b/%b hitch=%.0f mu=%.2f |",
-                velocity.dot(bodyForward),grade,hillPull,mass,drive,groundBrakeForce,brakeMagnitude,tipSafeLimit,driveLimit,brakeLimit,hillDriveForce,hillBrakeForce,noseUp,true,true,hitchLoad.now(),tuning.friction));
-              for (int i=0;i<hits.size();i++) line.append(String.format(java.util.Locale.ROOT," %.1f:%.0f:%.0f:%.0f",wheelZ[hits.get(i).wheelIndex()],hits.get(i).normal(),results[i].longitudinal(),results[i].lateral()));
+                velocity.dot(bodyForward),grade,hillPull,mass,drive,groundBrakeForce,brakeMagnitude,tipSafeLimit,TipSafeForce.onSlope(tipSafeLimit,hillPull),tipSafeLimit,hillDriveForce,hillBrakeForce,Math.asin(Math.max(-1,Math.min(1,bodyForward.y)))-Math.asin(grade),true,true,hitchLoad.now(),tuning.friction));
+              for (int i=0;i<hits.size();i++) line.append(String.format(java.util.Locale.ROOT," %.1f:%.0f:%.0f:%.0f",wheelPlaces[hits.get(i).wheelIndex()].z-center.z,hits.get(i).normal(),results[i].longitudinal(),results[i].lateral()));
               System.out.println(line);
              }
           '''+a)
