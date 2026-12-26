@@ -135,7 +135,8 @@ def key(kind, name):
 
 def leave_and_return():
     """The player leaves the server, which goes on without anybody, and comes back 25 seconds later."""
-    log, root = STATE["logs"] / "server.log", STATE["csv"].parent
+    root = STATE["csv"].parent
+    log = root / "logs" / "latest.log"  # the game's own: server.log is only written once the server has stopped
     def times(words):
         return log.read_text(encoding="utf-8", errors="replace").count(words)
     (root / "qa-rejoin").write_text("watch", encoding="utf-8")
