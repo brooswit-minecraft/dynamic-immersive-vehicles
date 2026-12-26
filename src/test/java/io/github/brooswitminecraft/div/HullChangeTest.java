@@ -39,18 +39,28 @@ class HullChangeTest {
 
  // OVS's Bell 206 lying on its belly, bottom at -1.122, gets its skids: the box now ends at -1.549.
  @Test void aHelicopterThatGetsItsSkidsStartsOnTheGroundNotInIt() {
-  double lift = HullChange.lift(-1.122, -1.549, 0);
-  assertTrue(lift >= .427 && lift < .45, "lift " + lift);
+  assertEquals(.427, HullChange.lookUp(-1.122, -1.549, 1), 1e-9);
+  assertEquals(.427 + HullChange.CLEARANCE, HullChange.lift(.427, 5), 1e-9);
  }
 
- @Test void onlyTheMissingPartOfTheWayIsLifted() {
-  assertEquals(.1 + HullChange.CLEARANCE, HullChange.lift(0, -.4, .75), 1e-9);
+ @Test void onASlopeItLooksStraightUpToTheOldUnderside() {
+  assertEquals(.4 / Math.cos(.4), HullChange.lookUp(0, -.4, Math.cos(.4)), 1e-9);
  }
 
  @Test void nothingIsLiftedInTheAirOrWhenTheHullGetsShallower() {
-  assertEquals(0, HullChange.lift(-1.122, -1.549, 1));
-  assertEquals(0, HullChange.lift(-.47, -.1875, 0));
-  assertEquals(0, HullChange.lift(Double.NaN, -1, 0));
+  assertEquals(0, HullChange.lift(0, 5));
+  assertEquals(0, HullChange.lookUp(-.47, -.1875 - .5, 0));
+  assertEquals(0, HullChange.lookUp(-.47, -.1875, 1));
+  assertEquals(0, HullChange.lookUp(Double.NaN, -1, 1));
+ }
+
+ @Test void aVehicleOnItsSideOrItsRoofIsNotLifted() {
+  for (double lean : new double[]{50, 90, 135, 180}) assertEquals(0, HullChange.lookUp(0, -.4, Math.cos(Math.toRadians(lean))), "" + lean);
+ }
+
+ @Test void underALowCeilingItGoesUpNoFurtherThanThereIsRoom() {
+  assertEquals(.2 - HullChange.CLEARANCE, HullChange.lift(.427, .2), 1e-9);
+  assertEquals(0, HullChange.lift(.427, 0));
  }
 
  @Test void groundUnderAnyPartOfTheChassisIsFound() {

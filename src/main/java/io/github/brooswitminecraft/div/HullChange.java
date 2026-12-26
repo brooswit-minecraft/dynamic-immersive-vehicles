@@ -22,17 +22,32 @@ final class HullChange {
  /** Blocks between the ground and a chassis that was lifted out of it. */
  static final double CLEARANCE = .01;
 
+ /** How far a vehicle may lean, as the cosine of 45 degrees, and still have its underside below it.
+  * One that lies on its side has a wall or the open air there, and no ground to be set on. */
+ static final double UPRIGHT = Math.cos(Math.toRadians(45));
+
  /**
-  * How far to lift a new body whose chassis reaches lower than the old one's, so that it does not
-  * start inside the ground. Fitting skids to a helicopter that lies on its belly lowers the
-  * chassis by almost half a block, and taking the wheels off a car brings out a lower box in some
-  * packs. A box that starts that deep in the ground is thrown out of it at 50 m/s.
+  * How far up to look for ground from a point on the new underside: straight up, to the height of
+  * the old one. Fitting skids to a helicopter that lies on its belly lowers the chassis by almost
+  * half a block, and taking the wheels off a car brings out a lower box in some packs. A box that
+  * starts that deep in the ground is thrown out of it at 50 m/s.
   *
-  * @param open the free part of the way from the old underside down to the new one, 0 to 1
+  * @param upright how much of the vehicle's own up points up in the world, 1 to -1
+  * @return 0 when the chassis gets no lower, or when what is below it isn't its underside
   */
- static double lift(double oldUnderside, double newUnderside, double open) {
+ static double lookUp(double oldUnderside, double newUnderside, double upright) {
   double drop = oldUnderside - newUnderside;
-  return drop > 0 && open < 1 ? (1 - Math.max(0, open)) * drop + CLEARANCE : 0;
+  return drop > 0 && upright >= UPRIGHT ? drop / upright : 0;
+ }
+
+ /**
+  * How far to lift the new body, straight up.
+  *
+  * @param depth how deep the deepest point of the new underside would be in the ground
+  * @param room how much is free above the chassis: under a low ceiling it goes up no further
+  */
+ static double lift(double depth, double room) {
+  return depth > 0 ? Math.max(0, Math.min(depth + CLEARANCE, room - CLEARANCE)) : 0;
  }
 
  /** Points from one side of the chassis to the other, a block apart at most, just inside its edges. */
