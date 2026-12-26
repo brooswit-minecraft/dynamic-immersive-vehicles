@@ -10,9 +10,9 @@ concurrency:
   group: bike-atv-drive-${{ github.sha }}
   cancel-in-progress: false
 env:
-  # NEW_REF: complete build with the newest trailer, hitch and climbing changes; HOLD_REF: not driven here
-  NEW_REF: 10509369afe73ad4328d1699c93e9029ed188fb2
-  HOLD_REF: e759ecfd11dc9b654b358b2f0dd556da584ef11c
+  # NEW_REF: complete build with the newest trailer, hitch and climbing changes; HOLD_REF: the same without the gentle coupling
+  NEW_REF: 7096cc501cba20797fcf630c69b321d8e1d9b1af
+  HOLD_REF: 10509369afe73ad4328d1699c93e9029ed188fb2
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -92,6 +92,13 @@ jobs:
           assert s.count(a)==1
           s=s.replace(a,'   if (level.getServer().getTickCount()%10==0) divtHitch(v);\n'+a)
           open(p,'w').write(s)
+          a='   drawings.put(connection.towedVehicle,'
+          assert s.count(a)==1
+          s=s.replace(a,'   System.out.println("DIVT D "+towing.level().getGameTime()+" drawn from "+vfull(draw.point())+" to "+vfull(hookupOffset));\n'+a)
+          a='  if (there) drawings.remove(v);'
+          assert s.count(a)==1
+          s=s.replace(a,'  if (there) System.out.println("DIVT D "+now+" at the hitch");\n'+a)
+          open(p,'w').write(s)
           p='src/main/java/io/github/brooswitminecraft/div/HitchRegistry.java'
           s=open(p).read()
           a=' boolean isJointed(K trailer)'
@@ -125,6 +132,9 @@ jobs:
       matrix:
         include:
           - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@crest'}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'hold-1@crest'}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: unu, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '', half: '', runs: 'new-1@crest'}
+          - {pack: iv_tcp_v3_utility, vehicle: trin_bolter_tq1, item: auto, mods: 'trin', trailer: 'mtsofficialpack:merc230', air: '', truck: '', half: '', runs: 'new-1@crest'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -166,6 +176,17 @@ jobs:
             --work build/drive --pack ${{ matrix.pack }} --trailer "${{ matrix.trailer }}" --vehicle ${{ matrix.vehicle }} --item ${{ matrix.item }} \
             --runs "${{ matrix.runs }}" --base build/div/base.jar --new build/new/new.jar --hold build/new/hold.jar --extra build/packs \
             ${{ matrix.air }} --bootstrap build/tools/bootstrap.jar --installer build/tools/installer.jar
+      # Numbers only: how near Immersive Vehicles wants a hook to be.
+      - name: Reach of a hitch
+        if: always()
+        run: |
+          for j in $(find build -name '*.jar'); do
+            if unzip -l "$j" 2>/dev/null | grep -q 'entities/components/AEntityE_Interactable.class'; then
+              javap -c -p -cp "$j" minecrafttransportsimulator.entities.components.AEntityE_Interactable 2>/dev/null \
+                | awk '/^  [a-z].*\(.*\)/{m=$0} /onnect/&&/^  [a-z]/{on=1} /^$/{on=0} on&&/(ldc2_w|dconst|isDistanceToCloserThan|sipush|bipush|distance)/{print substr(m,1,60) " | " $0}' | cut -c1-200 | head -40
+              break
+            fi
+          done
       - name: Show every new body
         if: always()
         run: |

@@ -284,6 +284,10 @@ def ramp_script(said):
         for what, seconds in (("qa-uncouple", 4), ("qa-recouple", 4), ("qa-rehook", 4)):
             (STATE["csv"].parent / what).write_text("now", encoding="utf-8")
             press(what, [], lambda data: False, seconds)
+            if what == "qa-uncouple":  # a little ahead of the trailer, so that it's coupled from a distance
+                z = float(rows()[-1]["z"])
+                cruise("ahead", None, lambda now: now > z + 1, 6, top=.05)
+                press("brake ahead", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         cruise("drive on", None, lambda z: z > crest + 13, 12)
         press("brake on top", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         time.sleep(1.5)

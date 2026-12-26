@@ -149,6 +149,7 @@ public final class QuadTrace {
             }
             if (!again && trailer != null && new java.io.File("qa-recouple").exists()) {
                 again = true;
+                say("gap before coupling again: " + gap(car, trailer));
                 couple(car, trailer);
                 boolean own = !car.towingConnections.isEmpty();
                 if (!own) {
@@ -159,7 +160,7 @@ public final class QuadTrace {
             }
             if (!other && trailer != null && new java.io.File("qa-rehook").exists() && !car.towingConnections.isEmpty()) {
                 other = true;
-                String was = held(car);
+                String was = held(car) + " gap " + gap(car, trailer);
                 car.disconnectTrailer(0);
                 car.connectTrailer(connection(car, trailer, "tow_wheel"), false);
                 trailer.parkingBrakeVar.setTo(0, false);
@@ -214,12 +215,25 @@ public final class QuadTrace {
         return null;
     }
 
+    /** Blocks between the truck's hitch and the hook of its type on the other one. */
+    private static double gap(EntityVehicleF_Physics car, EntityVehicleF_Physics trailer) {
+        Object[] pair = match(car, trailer.definition);
+        Point3D hitch = ((Point3D) pair[1]).copy();
+        hitch.rotate(car.orientation);
+        hitch.add(car.position);
+        Point3D hook = ((Point3D) pair[2]).copy();
+        hook.rotate(trailer.orientation);
+        hook.add(trailer.position);
+        hook.subtract(hitch);
+        return Math.sqrt(hook.x * hook.x + hook.y * hook.y + hook.z * hook.z);
+    }
+
     private static String held(EntityVehicleF_Physics car) {
         if (car.towingConnections.isEmpty()) {
             return "nothing";
         }
         var one = car.towingConnections.get(0);
-        return one.hitchConnection.type + " at " + one.hitchConnection.pos + " holds " + one.hookupConnection.type + " at " + one.hookupConnection.pos;
+        return "mounted=" + one.hitchConnection.mounted + " restricted=" + one.hitchConnection.restricted + " " + one.hitchConnection.type + " at " + one.hitchConnection.pos + " holds " + one.hookupConnection.type + " at " + one.hookupConnection.pos;
     }
 
     /** The truck's own hitch with the hook of that type on the other one, or the hook it already takes when there is none. */
