@@ -228,7 +228,11 @@ public final class PhysicsBridge {
   * successful Body or BuoyantBody constructor for this same vehicle, so a normal subsequent spawn is never affected
   * by a stale leftover entry.
   */
- record InheritedRigidBodyVelocity(Vector3d angularVelocity, Vector3d referenceLinearVelocity, Vector3d referencePosition) {
+ record InheritedRigidBodyVelocity(Vector3d angularVelocity, Vector3d referenceLinearVelocity, Vector3d referencePosition, double underside) {
+  /** For a body whose {@code underside}, the height of the chassis bottom on the vehicle, isn't known. */
+  InheritedRigidBodyVelocity(Vector3d angularVelocity, Vector3d referenceLinearVelocity, Vector3d referencePosition) {
+   this(angularVelocity,referenceLinearVelocity,referencePosition,Double.NaN);
+  }
   Vector3d velocityAt(org.joml.Vector3dc point) {
    return new Vector3d(referenceLinearVelocity).add(new Vector3d(angularVelocity)
      .cross(new Vector3d(point).sub(referencePosition)));
@@ -3248,6 +3252,8 @@ public final class PhysicsBridge {
    // Never start from a turn or a speed that isn't a number: the engine drops such a body at once.
    Quaterniond q=FinitePose.orLevel(new Quaterniond().setFromNormalized(new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22)));
    Vector3d position=q.transform(new Vector3d(center)).add(v.position.x,v.position.y,v.position.z);
+   if (pendingInheritedVelocity.get(v) instanceof InheritedRigidBodyVelocity before)
+    position.y+=liftOutOfGround(level,v,q,before.underside(),min,max);
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisReceipt entity="+v.uniqueUUID+" key="+v.definition.packID+":"+v.definition.systemName
      +" mass="+mass+" center="+vfull(center)+" halfExtents="+vfull(halfExtents)+" hullVolume="+hullVolume
      +" suspensionTravel="+tuning.suspensionTravel+" friction="+tuning.friction+" driveForce="+tuning.driveForce+" brakeForce="+tuning.brakeForce
@@ -3395,6 +3401,19 @@ public final class PhysicsBridge {
     if (inherited != null) pendingInheritedVelocity.consumeOnSuccess(v); // success-only consume (review 53388)
     handle=h;
    }
+  }
+  /** How far up a chassis box that replaces a shallower one has to start to stand on the ground
+   * the old one stood on. See {@link HullChange#lift}. */
+  private static double liftOutOfGround(ServerLevel level, EntityVehicleF_Physics v, Quaterniond q, double oldUnderside, Vector3d min, Vector3d max) {
+   double drop=oldUnderside-min.y, open=1;
+   if (!(drop>0)) return 0;
+   Vector3d down=q.transform(new Vector3d(0,-drop,0));
+   for (double x : HullChange.samples(min.x,max.x)) for (double z : HullChange.samples(min.z,max.z)) {
+    Vector3d from=q.transform(new Vector3d(x,oldUnderside,z)).add(v.position.x,v.position.y,v.position.z);
+    var hit=level.clip(new ClipContext(vec(from),vec(new Vector3d(from).add(down)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+    if (hit.getType()!=HitResult.Type.MISS) open=Math.min(open,hit.getLocation().distanceTo(vec(from))/drop);
+   }
+   return HullChange.lift(oldUnderside,min.y,open);
   }
   public ServerLevel level() { return level; }
   public Overrides.Tuning tuning() { return tuning; }
@@ -3633,7 +3652,8 @@ public final class PhysicsBridge {
    v.motion.set(velocity.x,velocity.y,velocity.z).scale(1/(20*v.speedFactor));
   }
   public InheritedRigidBodyVelocity captureReplacementState(EntityVehicleF_Physics v) {
-   return PhysicsBridge.captureReplacementState(v, box, handle, center, twoBodyActive, halfExtents.y);
+   var state=PhysicsBridge.captureReplacementState(v, box, handle, center, twoBodyActive, halfExtents.y);
+   return new InheritedRigidBodyVelocity(state.angularVelocity(),state.referenceLinearVelocity(),state.referencePosition(),center.y-halfExtents.y);
   }
   private boolean loggedUnusable;
   /** Whether a force may go to the physics engine, which never recovers from one that isn't a
