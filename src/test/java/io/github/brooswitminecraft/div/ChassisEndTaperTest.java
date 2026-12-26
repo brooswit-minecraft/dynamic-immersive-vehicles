@@ -333,6 +333,57 @@ class ChassisEndTaperTest {
   assertTrue(.45 - hang * Math.tan(tilt) < 0, "the square tail would dig in");
   assertTrue(.45 + trailer(-4, 6, .2, .2, -1.45, -1.45).rearRise() - hang * Math.tan(tilt) > 0);
  }
+ /** The same trailer while a truck holds its hook, {@code NaN} for let go. */
+ private static ChassisEndTaper.Config held(double rear, double front, double hook, double... axles) {
+  double[] bottom = new double[axles.length], radius = new double[axles.length];
+  java.util.Arrays.fill(radius, .55);
+  return ChassisEndTaper.derive(rear, front, .45, 1, axles, bottom, radius, hook);
+ }
+ @Test void aHeldTrailersNoseIsRaisedAndTheTailStaysAsItWas() {
+  double[] axles = d(.2, .2, -1.45, -1.45);
+  var free = trailer(-4, 6, axles); var c = held(-4, 6, 6, axles);
+  assertTrue(c.frontRise() > .3, "nose rise " + c.frontRise());
+  assertEquals(free.rearRise(), c.rearRise(), EPS);
+  assertTrue(c.frontLength() <= 6 - .2 + EPS, "the taper starts ahead of the axles");
+  assertEquals(free, held(-4, 6, Double.NaN, axles));
+ }
+ @Test void aLowTrailersNoseClearsTheRoadOnALowHitch() {
+  // One axle, a low flat hull, and a hitch .2 lower than the trailer's hook when it stands level.
+  var c = ChassisEndTaper.derive(-.6, 2.2, .24, .47, d(-.1, -.1), d(0, 0), d(.4, .4), 2.06);
+  double droop = .2 / (2.06 + .1) * (2.2 + .1);
+  assertTrue(.24 - droop < .03, "the square nose lies on the road");
+  assertTrue(.24 - droop + c.frontRise() > .2, "raised by " + c.frontRise());
+ }
+ @Test void aHookOnTheTailRaisesTheTail() {
+  var c = held(-6, 4, -6, 1.45, 1.45, -.2, -.2);
+  assertTrue(c.rearRise() > .3 && c.frontRise() > .3);
+ }
+ @Test void aHookBetweenTheAxlesChangesNothing() {
+  assertEquals(trailer(-4, 6, .2, .2, -1.45, -1.45), held(-4, 6, -.6, .2, .2, -1.45, -1.45));
+ }
+ @Test void hookedUpAgainByAnotherHookTheEndsAreWorkedOutAgain() {
+  // One hook on the nose, one between the axles. Both hold it, but only the first carries the nose.
+  double[] axles = d(.2, .2, -1.45, -1.45); double nose = 6, middle = -.6;
+  var wheels = java.util.List.of("wheel");
+  var byNose = new ChassisEndTaper.Source(wheels, nose); var byMiddle = new ChassisEndTaper.Source(wheels, middle);
+  assertNotEquals(byNose, byMiddle);
+  assertTrue(ChassisEndTaper.differs(held(-4, 6, nose, axles), held(-4, 6, middle, axles)));
+  // Back on the first one, or let go, is a change again and gives the very same ends as before.
+  assertNotEquals(byMiddle, new ChassisEndTaper.Source(wheels, nose));
+  assertNotEquals(byNose, new ChassisEndTaper.Source(wheels, Double.NaN));
+  assertEquals(held(-4, 6, nose, axles), held(-4, 6, nose, axles));
+ }
+ @Test void theSameHookOrNoneGivesNoReasonToWorkTheEndsOutAgain() {
+  assertEquals(new ChassisEndTaper.Source(java.util.List.of("wheel"), 6), new ChassisEndTaper.Source(java.util.List.of("wheel"), 6));
+  assertEquals(new ChassisEndTaper.Source(java.util.List.of("wheel"), Double.NaN), new ChassisEndTaper.Source(java.util.List.of("wheel"), Double.NaN));
+  assertNotEquals(new ChassisEndTaper.Source(java.util.List.of("wheel"), 6), new ChassisEndTaper.Source(java.util.List.of("other"), 6));
+ }
+ @Test void aHeldTrailerWithItsAxlesUnderItsMiddleIsWorkedOutToo() {
+  double[] z = d(.5, .5, -.6, -.6), bottom = d(0, 0, 0, 0), radius = d(.4, .4, .4, .4);
+  assertNull(ChassisEndTaper.derive(-3, 3, .4, .8, z, bottom, radius, Double.NaN));
+  var c = ChassisEndTaper.derive(-3, 3, .4, .8, z, bottom, radius, 3);
+  assertTrue(c.frontRise() > .3 && c.rearRise() > .3);
+ }
  @Test void whatRestsOnItsTailKeepsItsTail() {
   var c = trailer(-6, 4, 1.45, 1.45, -.2, -.2);
   assertEquals(0, c.rearRise(), EPS);

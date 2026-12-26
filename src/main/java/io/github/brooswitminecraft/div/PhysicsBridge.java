@@ -2728,11 +2728,11 @@ public final class PhysicsBridge {
   // vehicle asked for one at all, endTaperEligibleAtBuild whether its plan allowed it then.
   private final ChassisEndTaperBodies.Assembly endTaper;
   final boolean endTaperRequested, endTaperEligibleAtBuild;
-  // The ends came from the vehicle's own geometry, not its entry; what they were, and the wheels
-  // and tire heights they were worked out from.
+  // The ends came from the vehicle's own geometry, not its entry; what they were, and what they were
+  // worked out from: the wheels with their tire heights, and the hook a truck holds it by.
   private final boolean endTaperDerived;
   private final ChassisEndTaper.Config endTaperConfigAtBuild;
-  private List<TaperWheel> endTaperWheels;
+  private ChassisEndTaper.Source endTaperSource;
   // Diagnostic/test-only (MINECRAFT-526 review 53905/53907 - "last ACTUALLY EXECUTED stepper plus
   // advancing counter recorded inside non-skipped dispatch"): a selected Stepper alone does not
   // prove force application actually ran - M527's own root cause is exactly a selected non-GROUND
@@ -2914,10 +2914,15 @@ public final class PhysicsBridge {
     var place=PartPlace.atRest(g);
     z[i]=place.z; radius[i]=g.getHeight()/2; bottom[i]=place.y-radius[i];
    }
-   return ChassisEndTaper.derive(center.z-half.z,center.z+half.z,center.y-half.y,twoBody?half.y:2*half.y,z,bottom,radius);
+   return ChassisEndTaper.derive(center.z-half.z,center.z+half.z,center.y-half.y,twoBody?half.y:2*half.y,z,bottom,radius,heldHookZ(v));
   }
-  private static List<TaperWheel> taperWheels(EntityVehicleF_Physics v) {
-   return installedGroundParts(v).stream().map(g -> new TaperWheel(g.uniqueUUID, Math.round(g.getHeight()/TAPER_HEIGHT_STEP), PartPlace.atRest(g))).toList();
+  /** Where the hook that a truck holds this vehicle by is, along the vehicle; {@code NaN} when it isn't towed. */
+  private static double heldHookZ(EntityVehicleF_Physics v) {
+   var held=v.towedByConnection;
+   return held==null ? Double.NaN : connectionOffsetVehicleLocal(held.towedEntity,held.hookupConnection.pos).z;
+  }
+  private static ChassisEndTaper.Source taperSource(EntityVehicleF_Physics v) {
+   return new ChassisEndTaper.Source(installedGroundParts(v).stream().map(g -> new TaperWheel(g.uniqueUUID, Math.round(g.getHeight()/TAPER_HEIGHT_STEP), PartPlace.atRest(g))).toList(), heldHookZ(v));
   }
   /** The taper split for this vehicle's target box, or null (plain box) when it is off, the
    * vehicle is not a plain ground vehicle right now, or the entry does not fit this box. */
@@ -2946,7 +2951,10 @@ public final class PhysicsBridge {
    if (DEBUG_GROUND_CONTACT) LOGGER.info("[DIV debugGroundContact] chassisTaperReceipt entity="+v.uniqueUUID+" "+line);
   }
   private static Vector3d[] computeChassisBounds(EntityVehicleF_Physics v) {
-   Vector3d min=new Vector3d(Double.POSITIVE_INFINITY), max=new Vector3d(Double.NEGATIVE_INFINITY);
+   var fixed=new HullReach();
+   var moving=new java.util.ArrayList<HullReach[]>(); // where each moving group is now, and where it is at rest
+   var movingSolid=new java.util.ArrayList<Boolean>();
+   var boxes=new java.util.ArrayList<HullReach.Box>();
    for (var group : v.definition.collisionGroups) {
     // Review 53393: REVERTED the BLOCK filter immediately on real data - Zippy's own read-only
     // pack receipt shows NEITHER the quad NOR merc230 has a single group with BLOCK (or ENTITY)
@@ -2962,21 +2970,37 @@ public final class PhysicsBridge {
      if (!switchbox.runSwitchbox(0f, false)) continue;
      netMatrix = switchbox.netMatrix;
     }
+    var now=new HullReach();
+    var atRest=new HullReach();
+    // By now IV has filled these in for every loaded pack, also where the pack's own file leaves them out.
+    boolean solid=group.collisionTypes==null || group.collisionTypes.stream().anyMatch(type -> type == minecrafttransportsimulator.jsondefs.JSONCollisionGroup.CollisionType.BLOCK);
     for (var c : group.collisions) {
+     if (netMatrix == null) boxes.add(new HullReach.Box(new HullReach().add(c.pos.x,c.pos.y,c.pos.z,c.width,c.height),solid));
+     atRest.add(c.pos.x,c.pos.y,c.pos.z,c.width,c.height);
      if (netMatrix != null) {
       // Mirrors AEntityE_Interactable.updateCollisionBoxes' own
-      // globalCenter.set(localCenter); globalCenter.transform(netMatrix) exactly - an animated
-      // group's boxes union at their LIVE transformed center, not their static JSON position.
+      // globalCenter.set(localCenter); globalCenter.transform(netMatrix) exactly.
       var transformedCenter = c.pos.copy().transform(netMatrix);
-      min.min(new Vector3d(transformedCenter.x-c.width/2,transformedCenter.y-c.height/2,transformedCenter.z-c.width/2));
-      max.max(new Vector3d(transformedCenter.x+c.width/2,transformedCenter.y+c.height/2,transformedCenter.z+c.width/2));
-     } else {
-      min.min(new Vector3d(c.pos.x-c.width/2,c.pos.y-c.height/2,c.pos.z-c.width/2));
-      max.max(new Vector3d(c.pos.x+c.width/2,c.pos.y+c.height/2,c.pos.z+c.width/2));
+      now.add(transformedCenter.x,transformedCenter.y,transformedCenter.z,c.width,c.height);
      }
     }
+    if (netMatrix == null) fixed.add(atRest);
+    else if (!now.isEmpty()) { moving.add(new HullReach[]{now, atRest}); movingSolid.add(solid); }
    }
-   return new Vector3d[]{min, max};
+   var hull=new HullReach().add(fixed);
+   for (int i=0;i<moving.size();i++) {
+    var place=fixed.lesser(moving.get(i)[0],moving.get(i)[1]);
+    hull.add(place);
+    boxes.add(new HullReach.Box(place,movingSolid.get(i)));
+   }
+   if (v.definition.motorized != null && v.definition.motorized.isTrailer) {
+    var wheels=installedGroundParts(v);
+    hull.overAxles(wheels.stream().mapToDouble(g -> PartPlace.atRest(g).z).toArray(),
+      wheels.stream().mapToDouble(g -> g.getHeight()/2).toArray());
+    if (v.towedByConnection != null && !wheels.isEmpty())
+     hull.legsUp(boxes,wheels.stream().mapToDouble(g -> PartPlace.atRest(g).z+g.getHeight()/2).max().orElseThrow());
+   }
+   return hull.bounds();
   }
   /**
    * Ticket 53383's explicit priority: a vehicle whose parts are installed/removed AFTER this
@@ -3092,7 +3116,7 @@ public final class PhysicsBridge {
    endTaperDerived=!endTaperSet(tuning);
    ChassisEndTaper.Config taperConfig=endTaperDerived ? derivedEndTaper(v,center,half,twoBodyActive) : endTaperConfig(vehicleKey, tuning);
    endTaperConfigAtBuild=taperConfig;
-   endTaperWheels=taperWheels(v);
+   endTaperSource=taperSource(v);
    endTaperRequested=taperConfig!=null;
    // Same rule as the two-body split itself (GROUND stepper, no buoyancy), but independent of
    // the two-body kill-switch, so the taper also works on the single-box chassis.
@@ -3252,14 +3276,17 @@ public final class PhysicsBridge {
    * correctly reduces to the original single-box check.
    */
   public boolean isActive() { return box.isActive() && (!twoBodyActive || upperBox.isActive()) && (endTaper==null || endTaper.isActive()); }
-  /** True when the wheels this vehicle has now need other ends than the ones it was built with (its
-   * wheels go on one by one after the hull exists). */
+  /** True when this vehicle now needs other ends than the ones it was built with: its wheels go on one
+   * by one after the hull exists, and a truck takes a trailer's nose off the ground or sets it down. */
   boolean derivedEndTaperChanged(EntityVehicleF_Physics v) {
    if (!endTaperDerived) return false;
    // Wheels put on or taken off, or a tire that went flat or was changed; not the suspension's movement.
-   var wheels=taperWheels(v);
-   if (wheels.equals(endTaperWheels)) return false;
-   endTaperWheels=wheels;
+   // A trailer's nose is square while it rests on it, and raised while a truck holds it.
+   // Which hook holds it counts, not only that one does: let go and coupled again between two ticks,
+   // it can hang by another one.
+   var source=taperSource(v);
+   if (source.equals(endTaperSource)) return false;
+   endTaperSource=source;
    return ChassisEndTaper.differs(endTaperConfigAtBuild, derivedEndTaper(v,center,halfExtents,twoBodyActive));
   }
   /** True when this vehicle asked for tapered ends and its ground/flotation mode no longer matches
