@@ -145,11 +145,7 @@ final class BuoyantBody implements VehicleBody, HitchAnchor {
   // Sable is authoritative. The pose here is the most recent completed simulation step.
   Vector3d origin = new Vector3d(pose.position()).sub(q.transform(new Vector3d(center)));
   v.position.set(origin.x, origin.y, origin.z);
-  Matrix3d m = new Matrix3d().set(q);
-  var r = v.orientation;
-  r.m00 = m.m00(); r.m01 = m.m10(); r.m02 = m.m20();
-  r.m10 = m.m01(); r.m11 = m.m11(); r.m12 = m.m21();
-  r.m20 = m.m02(); r.m21 = m.m12(); r.m22 = m.m22(); r.convertToAngles();
+  VehicleTurn.write(q, v.orientation);
   v.motion.set(velocity.x, velocity.y, velocity.z).scale(1 / (20 * v.speedFactor));
  }
 }

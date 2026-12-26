@@ -816,12 +816,7 @@ public final class PhysicsBridge {
    if ((Object)v instanceof MovedByRebuild moved)
     moved.div$movedByRebuild(replacementOrigin.x-v.position.x, replacementOrigin.y-v.position.y, replacementOrigin.z-v.position.z);
    v.position.set(replacementOrigin.x, replacementOrigin.y, replacementOrigin.z);
-   Matrix3d replacementMatrix = new Matrix3d().set(replacementOrientation);
-   var orientation = v.orientation;
-   orientation.m00=replacementMatrix.m00(); orientation.m01=replacementMatrix.m10(); orientation.m02=replacementMatrix.m20();
-   orientation.m10=replacementMatrix.m01(); orientation.m11=replacementMatrix.m11(); orientation.m12=replacementMatrix.m21();
-   orientation.m20=replacementMatrix.m02(); orientation.m21=replacementMatrix.m12(); orientation.m22=replacementMatrix.m22();
-   orientation.convertToAngles();
+   VehicleTurn.write(replacementOrientation, v.orientation);
    return new InheritedRigidBodyVelocity(
      replacementTurning,
      replacementVelocity,
@@ -3579,11 +3574,7 @@ public final class PhysicsBridge {
    // Sable is authoritative. The pose here is the most recent completed simulation step.
    Vector3d origin=new Vector3d(pose.position()).sub(q.transform(new Vector3d(center)));
    v.position.set(origin.x,origin.y,origin.z);
-   Matrix3d m=new Matrix3d().set(q);
-   var r=v.orientation;
-   r.m00=m.m00();r.m01=m.m10();r.m02=m.m20();
-   r.m10=m.m01();r.m11=m.m11();r.m12=m.m21();
-   r.m20=m.m02();r.m21=m.m12();r.m22=m.m22();r.convertToAngles();
+   VehicleTurn.write(q,v.orientation);
    v.motion.set(velocity.x,velocity.y,velocity.z).scale(1/(20*v.speedFactor));
   }
   public InheritedRigidBodyVelocity captureReplacementState(EntityVehicleF_Physics v) {
