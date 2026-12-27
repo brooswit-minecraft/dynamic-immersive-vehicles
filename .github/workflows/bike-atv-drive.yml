@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: 22f2cc5bdc4f91fb3c3fb67f5bf562e4714a34cb}
+          - {name: child, ref: 8eed59d2a9be58ba9888da29d3254085a15c760f}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
@@ -42,8 +42,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: child, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@downtry', expect: '', judge: '--need-joint', cuts: '', hull: '', vary: '', wheel: '', again: 1}
-          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@downtry', expect: '', judge: '', cuts: '', hull: '', vary: '', wheel: '', again: 1}
+          - {pack: iv_tcp_v3_civil, vehicle: trin_springbok_root, item: auto, mods: 'trin unu', base: child, new: child, trailer: 'unucivil:unucivil_trailer_unu_cartrailer', air: '', truck: '1', half: '', runs: 'new-1@downhold', expect: '', judge: '--need-joint', cuts: '', hull: '', vary: '', wheel: '', again: 1}
+          - {pack: unucivil, vehicle: unucivil_vehicle_unu_burro_porter, item: auto, mods: 'unu', base: child, new: child, trailer: 'unucivil:unucivil_trailer_unu_standard', air: '', truck: '1', half: '', runs: 'new-1@downhold', expect: '', judge: '--need-joint', cuts: '', hull: '', vary: '', wheel: '', again: 1}
+          - {pack: mtsofficialpack, vehicle: merc230, item: auto, mods: 'none', base: child, new: child, trailer: '', air: '', truck: '', half: '', runs: 'new-1@downhold', expect: '', judge: '', cuts: '', hull: '', vary: '', wheel: '', again: 1}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

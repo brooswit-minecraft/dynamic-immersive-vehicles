@@ -558,18 +558,12 @@ def ramp_script(said):
         cruise("up and over", None, lambda z: z > down, 30)
         cruise("down the far side", None, lambda z: z > down + 7, 20)
         press("brake downhill", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 10)
-        press("stand on the slope", [], lambda data: False, 10 if steer == "downhold" else 2)
+        (STATE["csv"].parent / "qa-try").write_text("1", encoding="utf-8")
+        press("stand on the slope", [], lambda data: False, 12)
 
-        def attempt(where):
-            for ahead, hitch in ((.75, 1), (.5145, .5145), (.5145, 1), (.46, .46), (.42, .42), (.5145, 0), (.75, 1)) if steer == "downtry" else ():
-                (STATE["csv"].parent / "qa-try").write_text(f"{ahead} {hitch}", encoding="utf-8")
-                press(f"stand {where} {ahead} {hitch}", [], lambda data: False, 4)
-            (STATE["csv"].parent / "qa-try").unlink(missing_ok=True)
-
-        attempt("sloping")
         cruise("drive on", None, lambda z: z > down + RISE * len(layers) + 12, 20)
         press("brake at the bottom", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 8)
-        attempt("flat")
+        press("stand on the flat", [], lambda data: False, 10)
         time.sleep(1.5)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
