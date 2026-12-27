@@ -43,7 +43,7 @@ class HitchLoadTest {
    }
    // The very code the game runs, so that a hitch that doesn't hear of the wheels' load shows here.
    load.support(working, turning, stands, counted ? List.of(road.transform(new Vector3d(0, -.4, hitchZ))) : List.of(), out, weight, DT, MASS, inertia, q, inverse);
-   if (standstill != null) working.add(standstill.drift(new Vector3d(along).mul(moved), q, out.mul(-1.1, new Vector3d()), out, true, DT));
+   if (standstill != null) working.add(standstill.drift(new Vector3d(along).mul(moved), q, out.mul(-1.1, new Vector3d()), out, true, DT).velocity());
    for (var tire : MultiContactFrictionSolver.solveFriction(contacts, MASS, inertia, q, inverse, working, turning, 30000, 0, 1, 1, DT,
      MultiContactFrictionSolver.FRICTION_SOLVER_ITERATIONS)) speed += tire.longitudinal() * forward.dot(along) * DT / MASS;
    speed -= GRAVITY * Math.sin(slope) * DT;
