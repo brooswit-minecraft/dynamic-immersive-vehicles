@@ -30,7 +30,7 @@ RUNS = {"pack-1": ("new", "pack"), "iv-1": (None, None), "base-1": ("base", None
         "new-1": ("new", None), "new-4": ("new", None), "new-5": ("new", None), "hold-1": ("hold", None), "new-2": ("new", None), "new-3": ("new", None), "new-bare": ("new", "bare"),
         "reload-1": ("new", "reload"), "reload-2": ("new", "reload-back")}
 # A run may end in @scene: the same build on a ramp. x of the lane's middle, layers per block of its ramp.
-SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True),
+SCENES = {"ramp": (100, (4, 8, 12, 16), False), "hill": (100, (4, 8, 12, 16), "hill"), "hillcare": (100, (4, 8, 12, 16), "hillcare"), "crest": (100, (4, 8, 12, 16), "crest"), "crestgo": (100, (4, 8, 12, 16), "crestgo"), "cresttruck": (100, (4, 8, 12, 16), "cresttruck"), "crestheld": (100, (4, 8, 12, 16), "crestheld"), "crestgone": (100, (4, 8, 12, 16), "crestgone"), "rampsteer": (100, (4, 8, 12, 16), True), "downhold": (100, (4, 8, 12, 16), "downhold"),
           # An aircraft's own plans (QuadTrace.fly).
           "fly": (171, (), "fly"), "turn": (171, (), "turn"), "taxi": (171, (), "taxi"), "gear": (171, (), "gear"), "hover": (171, (), "hover"), "refit": (171, (), "refit"), "dense": (171, (), "dense"), "tail": (130, (2, 3, 5, 6, 8, 10, 11, 13, 14, 16), "tail"),
           "handback": (171, (), "handback"), "refittow": (171, (), "refittow"), "towleave": (171, (), "towleave"),
@@ -550,6 +550,17 @@ def ramp_script(said):
                 press("brake ahead", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
         cruise("drive on", None, lambda z: z > crest + 13, 12)
         press("brake on top", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 6)
+        time.sleep(1.5)
+        STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
+        return
+    if steer == "downhold":  # over the top, stop with truck and trailer both on the far slope, stand there with no key, drive on
+        down = crest + TOP
+        cruise("up and over", None, lambda z: z > down, 30)
+        cruise("down the far side", None, lambda z: z > down + 14, 20)
+        press("brake downhill", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 10)
+        press("stand on the slope", [], lambda data: False, 10)
+        cruise("drive on", None, lambda z: z > down + RISE * len(layers) + 12, 20)
+        press("brake at the bottom", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 8)
         time.sleep(1.5)
         STATE["marks"].append(("coast", int(rows()[-1]["tick"])))
         return
