@@ -1,4 +1,5 @@
 package io.github.brooswitminecraft.div;
+import io.github.brooswitminecraft.div.experimental.MultiContactFrictionSolver;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -34,6 +35,10 @@ final class HitchLoad {
 
  /** The newest of it, for the forces of the next tick. */
  double now() { return load; }
+
+ /** What {@code held} newtons at a hitch do to where a body is after this tick, as an impulse at the
+  * tick's start. */
+ static double impulse(double held, double dt) { return held * dt * MultiContactFrictionSolver.HITCH_SHARE; }
 
  /**
   * What a slope takes from a trailer, in newtons: only from the weight on its own wheels. The rest,

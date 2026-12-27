@@ -4092,7 +4092,7 @@ public final class PhysicsBridge {
    // forward on its brakes.
    var hitchPoints=hitchPoints(v,center);
    double onHitch=hitchLoad.follow(-mass*DimensionPhysicsData.getGravity(level).dot(up),carried,!hitchPoints.isEmpty());
-   for (var at:hitchPoints) HitchLoad.push(workingVelocity,workingAngular,new Vector3d(up).mul(onHitch*DT/hitchPoints.size()),
+   for (var at:hitchPoints) HitchLoad.push(workingVelocity,workingAngular,new Vector3d(up).mul(HitchLoad.impulse(onHitch,DT)/hitchPoints.size()),
      q.transform(new Vector3d(at)).add(predictorLeverArmCorrection),mass,aggregateInertiaBody,q,inverse);
    // PER-WHEEL brake magnitude (ticket MINECRAFT-504, comment 53603): the analog handbrake is
    // explicit rear/handbrake-capable-wheel semantics, not just another service brake applied
