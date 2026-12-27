@@ -9,6 +9,7 @@ import dev.ryanhcode.sable.api.physics.object.box.BoxPhysicsObject;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
+import dev.ryanhcode.sable.sublevel.system.ticket.PhysicsChunkTicketManager;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import io.github.brooswitminecraft.div.mixin.VehicleTowingAccessor;
@@ -847,6 +848,11 @@ public final class PhysicsBridge {
   boolean alreadyActive = registry.isActive(v);
   if (brokenDefinitions.contains(definition)) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "brokenDefinition:"+key); return deactivate(v); }
   if (!ground && !floating) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "ineligible:"+key); return deactivate(v); }
+  if (towed && !isClient && staysBehindAWaitingOne(v)) {
+   GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "towingVehicleWaits:"+key);
+   deactivate(v);
+   return true;
+  }
   replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.release(v); old.remove(); });
   // Geometry and installed-part mode changes replace the existing native assembly before
   // activation. Capture current native pose/velocity first; never run two force owners.
@@ -904,6 +910,15 @@ public final class PhysicsBridge {
    GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "noServerLevelOrContainer:"+key);
    return false;
   }
+  // Nobody near enough: Sable would take a new body away again a tick later. A vehicle on its own waits
+  // where it is, as every other entity there does, and keeps its speed for when somebody comes near. A
+  // towed one gets here only while the front of its train can still drive on (staysBehindAWaitingOne has
+  // answered for the others), so it goes on following its hitch the native way, as it does while its
+  // towing vehicle has no body.
+  if (BodyRange.waits(v, PhysicsBridge::towing, at -> registry.isActive(at) || keepsBody(server, at))) {
+   GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "notSimulated:"+key);
+   return towed ? deactivate(v) : true;
+  }
   Supplier<VehicleBody> construct = ground
     ? () -> new Body(server,v,tuning(definition))
     : () -> new BuoyantBody(server,v,tuning(definition));
@@ -920,6 +935,45 @@ public final class PhysicsBridge {
   // that, not alreadyActive or mere joint-map membership, is the fact that actually matters.
   EntityVehicleF_Physics desired = towingVehicleActive ? towedByConnection.towingVehicle : null;
   return reconcileOrRollBack(registry, hitches, v, hitches.isCoherentlyJointedTo(v, desired), () -> reconcileHitch(v, towedByConnection), VehicleBody::remove);
+ }
+ private static EntityVehicleF_Physics towing(EntityVehicleF_Physics v) {
+  return v.towedByConnection == null ? null : v.towedByConnection.towingVehicle;
+ }
+ /**
+  * Whether a towed vehicle stands still because the front of its train waits for a player. Following the
+  * hitch natively would put it at another height and tilt, and it would drop when the pair gets its bodies
+  * back. Only behind a front that is DIV's own: any other one can still move the native way.
+  */
+ private static boolean staysBehindAWaitingOne(EntityVehicleF_Physics v) {
+  EntityVehicleF_Physics front = BodyRange.front(v, PhysicsBridge::towing);
+  if (front == v || !front.isValid || !isOurs(front)) return false;
+  if (!(((WorldAccessor)v.world).div$level() instanceof ServerLevel server) || SubLevelContainer.getContainer(server) == null) return false;
+  boolean hasBody = registry.isActive(front);
+  return standing.stays(v, !hasBody && !keepsBody(server, front), hasBody, server.getGameTime());
+ }
+ private static final BodyRange.Standing<EntityVehicleF_Physics> standing = new BodyRange.Standing<>();
+ /** Whether DIV moves this vehicle when it can have a body. */
+ private static boolean isOurs(EntityVehicleF_Physics v) {
+  JSONVehicle definition = v.definition;
+  if (definition == null || brokenDefinitions.contains(definition)) return false;
+  var ground = installedGroundDevices(v);
+  var propellers = installedPropellers(v);
+  boolean optedOut = Overrides.isOptedOut(definition.packID + ":" + definition.systemName);
+  return Classification.eligible(definition, ground, propellers, optedOut)
+    || Classification.floatEligible(definition, ground, propellers, v.towedByConnection != null, optedOut);
+ }
+ /** Whether Sable would keep a body built for this vehicle where it stands, see {@link BodyRange}. */
+ private static boolean keepsBody(ServerLevel level, EntityVehicleF_Physics v) {
+  var r = v.orientation;
+  return BodyRange.keeps(() -> boxToBuild(v), new Matrix3d(r.m00,r.m10,r.m20,r.m01,r.m11,r.m21,r.m02,r.m12,r.m22),
+    new Vector3d(v.position.x, v.position.y, v.position.z), (x, z) -> PhysicsChunkTicketManager.isChunkLoadedEnough(level, x, z));
+ }
+ /** The box the vehicle's next body gets, from the same method as in that body's own constructor: the two
+  * kinds of body don't count the same collision groups. */
+ private static Vector3d[] boxToBuild(EntityVehicleF_Physics v) {
+  boolean ground = Classification.eligible(v.definition, installedGroundDevices(v), installedPropellers(v),
+    Overrides.isOptedOut(v.definition.packID + ":" + v.definition.systemName));
+  return ground ? Body.computeChassisBounds(v) : BuoyantBody.hullBounds(v.definition);
  }
  /** Whether the given towing vehicle's own active VehicleBody exposes {@link HitchAnchor} - a
   * ground/flight/rotor {@code Body} or (MINECRAFT-545) a float-only {@link BuoyantBody} - rather
