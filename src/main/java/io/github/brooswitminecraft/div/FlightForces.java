@@ -23,8 +23,10 @@ public final class FlightForces {
   * same numbers a second time.
   */
  public static final double DEFAULT_STALL_ANGLE_DEGREES = 15.0;
- /** Thin-airfoil lift slope, per radian of angle of attack. */
+ /** Thin-airfoil lift slope, per radian of angle of attack. A wing with nothing set has {@link #wingLift}'s curve instead. */
  public static final double DEFAULT_LIFT_SLOPE = 2 * Math.PI;
+ /** IV's own most lift of a wing with its flaps in, and how many degrees of flap add one more. */
+ private static final double WING_MAX_LIFT = 2.0, FLAP_DEGREES_PER_LIFT = 350.0;
  /** Per-radian control-surface deflection authority - previously the same constant as the wing's
   * own lift slope; now independently tunable (see {@link #controlSurfaceForce}). */
  public static final double DEFAULT_CONTROL_SURFACE_SLOPE = 2 * Math.PI;
@@ -69,6 +71,49 @@ public final class FlightForces {
   double stallAngleRadians = Math.toRadians(stallAngleDegrees);
   double clamped = Math.max(-stallAngleRadians, Math.min(stallAngleRadians, angleOfAttackRadians));
   return liftSlope * clamped;
+ }
+
+ /**
+  * Lift coefficient of a vehicle's wing. With a {@code liftSlope} set it is the straight line of
+  * {@link #liftCoefficient}, as set. Without one ({@code null}) the wing lifts as in IV itself, for
+  * which every content pack's wing is made: up along a quarter of a sine to 2 at the stall angle,
+  * and a little more with the flaps out. At small angles that is nearly twice the straight line of
+  * {@link #DEFAULT_LIFT_SLOPE}, with which a Cessna stayed on the runway at the speed and angle that
+  * lift it in IV alone. Past the stall angle it holds, as {@link #liftCoefficient} does.
+  *
+  * @param flapDegrees how far the flaps are out right now, IV's {@code flapActualAngle}
+  */
+ public static double wingLift(double angleOfAttackRadians, double stallAngleDegrees, Double liftSlope, double flapDegrees) {
+  if (liftSlope != null) return liftCoefficient(angleOfAttackRadians, stallAngleDegrees, liftSlope);
+  double share = Math.max(-1, Math.min(1, Math.toDegrees(angleOfAttackRadians) / stallAngleDegrees));
+  return (WING_MAX_LIFT + Math.max(0, flapDegrees) / FLAP_DEGREES_PER_LIFT) * Math.sin(Math.PI / 2 * share);
+ }
+
+ /** What IV pulls a vehicle down with, in m/s² of its own speed: {@code 0.0245} blocks a tick, every tick. */
+ static final double IV_GRAVITY = 9.8;
+
+ /**
+  * How much weight to take off a vehicle whose wings can carry it, in newtons, straight up.
+  *
+  * <p>IV's gravity works on its own speed, like its air forces, so through the world a vehicle
+  * weighs only {@link #IV_GRAVITY} times its speed factor: 3.4 m/s² by default. Every wing in a
+  * content pack is made to carry that. The physics engine pulls with 11, for which no plane has the
+  * wings or the engine: a Cessna and a Comanche rolled to the end of the runway and never left it.
+  *
+  * <p>So as far as the wings, at the greatest lift they have at this speed, and the upward part of
+  * the engines' push can carry the weight that IV gives the vehicle, it weighs what it does there.
+  * From the speed at which it can just stay up it flies as in IV alone, whatever the wing's angle at
+  * the moment; below it the rest of its weight comes back bit by bit, so it stands on its wheels and
+  * falls like everything else. The other way round, with the wings made stronger, it would lift off
+  * as well, but bounce around in the air three times as hard as it is made for.
+  *
+  * @param gravity what the physics engine pulls with, m/s²
+  * @param carrying the greatest force the wings and engines can hold it up with right now, newtons
+  */
+ public static double weightRelief(double mass, double gravity, double speedFactor, double carrying) {
+  double ivWeight = mass * IV_GRAVITY * speedFactor;
+  if (!(ivWeight > 0) || !(carrying > 0)) return 0;
+  return Math.max(0, mass * gravity - ivWeight) * Math.min(1, carrying / ivWeight);
  }
 
  /**

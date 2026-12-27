@@ -7,4 +7,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
  * underwater thrust, rather than inferring "powered" purely from isActiveVar (which only rules
  * out destroyed/removed). */
 @Mixin(value=PartPropeller.class, remap=false)
-public interface PartPropellerAccessor { @Accessor("currentRPM") double div$currentRPM(); }
+public interface PartPropellerAccessor { @Accessor("currentRPM") double div$currentRPM();
+ /** Which way it points in the world. IV only sets this in the force step DIV replaces, and works
+  * out from it how fast the propeller moves through the air, which is what lets its engine speed up. */
+ @Accessor("propellerAxisVector") minecrafttransportsimulator.baseclasses.Point3D div$worldAxis();
+}
