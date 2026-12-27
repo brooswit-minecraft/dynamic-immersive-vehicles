@@ -2680,6 +2680,7 @@ public final class PhysicsBridge {
   /** The slope of the ground under this vehicle, from its wheels' contacts. */
   private final HillForce.Tracker hill = new HillForce.Tracker();
   private final HitchLoad hitchLoad = new HitchLoad();
+  private final Standstill standstill = new Standstill();
   /** The force, in newtons and along the world direction its wheels roll in, that this vehicle's
    * own brakes could put on the ground the last time it was stepped, with the grip it had there. */
   private final Vector3d brakesNow = new Vector3d();
@@ -4092,8 +4093,13 @@ public final class PhysicsBridge {
    // forward on its brakes.
    var hitchPoints=hitchPoints(v,center);
    double onHitch=hitchLoad.follow(-mass*DimensionPhysicsData.getGravity(level).dot(up),carried,!hitchPoints.isEmpty());
-   for (var at:hitchPoints) HitchLoad.push(workingVelocity,workingAngular,new Vector3d(up).mul(HitchLoad.impulse(onHitch,DT)/hitchPoints.size()),
+   for (var at:hitchPoints) HitchLoad.push(workingVelocity,workingAngular,new Vector3d(up).mul(onHitch*DT/hitchPoints.size()),
      q.transform(new Vector3d(at)).add(predictorLeverArmCorrection),mass,aggregateInertiaBody,q,inverse);
+   // Whatever the estimate above misses would come back every tick: a braked vehicle that has
+   // stopped holds on to the spot where it stands.
+   Vector3d ground=hits.isEmpty()?null:new Vector3d();
+   for (var h:hits) ground.add(new Vector3d(h.point()).div(hits.size()));
+   workingVelocity.add(standstill.drift(new Vector3d(pose.position()),q,ground,up,braking,DT));
    // PER-WHEEL brake magnitude (ticket MINECRAFT-504, comment 53603): the analog handbrake is
    // explicit rear/handbrake-capable-wheel semantics, not just another service brake applied
    // uniformly - a non-steering ("rear") wheel carries max(service,handbrake); a steering
