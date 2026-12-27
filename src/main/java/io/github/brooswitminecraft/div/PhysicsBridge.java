@@ -4098,8 +4098,10 @@ public final class PhysicsBridge {
    // Whatever the estimate above misses would come back every tick: a braked vehicle that has
    // stopped holds on to the spot where it stands.
    Vector3d ground=hits.isEmpty()?null:new Vector3d();
-   for (var h:hits) ground.add(new Vector3d(h.point()).div(hits.size()));
-   workingVelocity.add(standstill.drift(new Vector3d(pose.position()),q,ground,up,braking,DT));
+   for (var h:hits) ground.add(new Vector3d(h.point()).add(predictorLeverArmCorrection).div(hits.size()));
+   var fromSpot=standstill.drift(new Vector3d(pose.position()).sub(predictorLeverArmCorrection),q,ground,up,braking,DT);
+   workingVelocity.add(fromSpot.velocity());
+   workingAngular.add(fromSpot.angular());
    // PER-WHEEL brake magnitude (ticket MINECRAFT-504, comment 53603): the analog handbrake is
    // explicit rear/handbrake-capable-wheel semantics, not just another service brake applied
    // uniformly - a non-steering ("rear") wheel carries max(service,handbrake); a steering
