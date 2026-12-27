@@ -556,7 +556,7 @@ def ramp_script(said):
     if steer == "downhold":  # over the top, stop with truck and trailer both on the far slope, stand there with no key, drive on
         down = crest + TOP
         cruise("up and over", None, lambda z: z > down, 30)
-        cruise("down the far side", None, lambda z: z > down + 14, 20)
+        cruise("down the far side", None, lambda z: z > down + 7, 20)
         press("brake downhill", ["s"], lambda data: speed(data, len(data) - 1) <= STOPPED, 10)
         press("stand on the slope", [], lambda data: False, 10)
         cruise("drive on", None, lambda z: z > down + RISE * len(layers) + 12, 20)
