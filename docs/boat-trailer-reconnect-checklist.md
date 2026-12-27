@@ -13,6 +13,28 @@ not just that it compiles and passes no-boot unit coverage. See
 `VERIFICATION.md`, "M547 client-sync gap" for the full code-level trace; this
 is the short, practical version for playtesting.
 
+## Fixture and reproduction requirements (per John's comment 57807 - read before testing)
+
+- **Fixture must be an actual buoyant pair.** Belroft Mk 18 (CurseForge file 9934016) was
+  checked and ruled out - its M89 calls for ground wheels, so it cannot stand in for a buoyant
+  pair. Use two actual float-only hulls (the same class of fixture `BuoyantHitchProbe`/
+  `MissingIndexFallbackProbe` use), not a wheeled vehicle re-skinned as a "boat."
+- **The merged `MissingIndexFallbackProbe` is a topology reference, not client proof.** It shows
+  how the missing-index fallback is structurally reached server-side - useful for recreating the
+  same topology by hand - but it is server-only and proves nothing about whether a real client
+  actually receives/applies the new notification. Running the probe is not a substitute for the
+  manual test below.
+- **This specifically means the fallback branch, not an ordinary detach.** You must confirm you
+  actually hit the missing-index fallback (the rare case where the towed vehicle's own connection
+  is no longer present in the towing vehicle's own connection list) - an ordinary detach already
+  works via MTS's own existing sync and proves nothing about this fix. Retain a marker of having
+  hit that specific branch (e.g. the server log line this round's own fallback emits, naming the
+  vehicle UUID) as part of your evidence.
+- **Must observe BEFORE/AFTER state on an ALREADY-TRACKING client** - a second player/client who
+  was already rendering the towed vehicle before the fallback fired, not the player who caused
+  it. The log line alone does not pass as evidence, and neither does the acting player's own
+  client (they are not the one with potentially-stale state to observe).
+
 ## When this can happen
 
 Only when a reconnect hits the **fallback path** - i.e. the towed vehicle
