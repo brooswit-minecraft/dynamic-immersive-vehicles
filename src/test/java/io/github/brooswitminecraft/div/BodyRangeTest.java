@@ -131,4 +131,33 @@ class BodyRangeTest {
  @Test void twoThatNameEachOtherDontHoldTheGameUp() {
   assertFalse(BodyRange.waits("a", v -> v.equals("a") ? "b" : "a", v -> true));
  }
+
+ @Test void theFrontOfATrainIsTheOneNothingTows() {
+  Map<String, String> towedBy = Map.of("trailer", "truck", "last", "trailer");
+  assertEquals("truck", BodyRange.front("last", towedBy::get));
+  assertEquals("truck", BodyRange.front("trailer", towedBy::get));
+  assertEquals("truck", BodyRange.front("truck", towedBy::get));
+  assertEquals("a", BodyRange.front("a", v -> v.equals("a") ? "b" : "a"), "two that name each other have no front");
+ }
+
+ /** The trailer is asked first in every tick, the harder order. It must never follow its hitch natively in between. */
+ @Test void aTrailerStandsStillUntilItsTruckHasABodyAgain() {
+  var standing = new BodyRange.Standing<String>();
+  boolean truckHasBody = false;
+  for (long tick = 100; tick < 130; tick++) {
+   boolean near = tick >= 120;
+   for (int ask = 0; ask < 3; ask++)
+    assertEquals(tick <= 120, standing.stays("trailer", !truckHasBody && !near, truckHasBody, tick), "tick " + tick + ", ask " + ask);
+   truckHasBody = near;
+  }
+ }
+
+ @Test void aTrailerDoesntStandForLongBehindATruckThatGetsNoBody() {
+  var standing = new BodyRange.Standing<String>();
+  assertTrue(standing.stays("trailer", true, false, 10));
+  assertTrue(standing.stays("trailer", false, false, 11));
+  assertFalse(standing.stays("trailer", false, false, 12), "it follows its hitch as before");
+  assertFalse(standing.stays("trailer", false, false, 13));
+  assertFalse(standing.stays("other", false, false, 11), "nor does one that never stood behind a waiting truck");
+ }
 }

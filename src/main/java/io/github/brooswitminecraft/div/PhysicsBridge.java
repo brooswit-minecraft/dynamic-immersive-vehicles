@@ -848,6 +848,11 @@ public final class PhysicsBridge {
   boolean alreadyActive = registry.isActive(v);
   if (brokenDefinitions.contains(definition)) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "brokenDefinition:"+key); return deactivate(v); }
   if (!ground && !floating) { GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "ineligible:"+key); return deactivate(v); }
+  if (towed && !isClient && staysBehindAWaitingOne(v)) {
+   GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "towingVehicleWaits:"+key);
+   deactivate(v);
+   return true;
+  }
   replaceIfCategoryChanged(registry, v, ground, existing -> existing instanceof Body, old -> { pendingInheritedVelocity.stage(v, old.captureReplacementState(v)); hitches.release(v); old.remove(); });
   // Geometry and installed-part mode changes replace the existing native assembly before
   // activation. Capture current native pose/velocity first; never run two force owners.
@@ -907,8 +912,9 @@ public final class PhysicsBridge {
   }
   // Nobody near enough: Sable would take a new body away again a tick later. A vehicle on its own waits
   // where it is, as every other entity there does, and keeps its speed for when somebody comes near. A
-  // towed one goes on following its hitch the native way, as it does while its towing vehicle has no body.
-  // It gives up a body it still has when the vehicle ahead waits: nothing would hold it on a slope.
+  // towed one gets here only while the front of its train can still drive on (staysBehindAWaitingOne has
+  // answered for the others), so it goes on following its hitch the native way, as it does while its
+  // towing vehicle has no body.
   if (BodyRange.waits(v, PhysicsBridge::towing, at -> registry.isActive(at) || keepsBody(server, at))) {
    GroundContactDiagnostics.logEarlyReturn(v.uniqueUUID, isClient, "notSimulated:"+key);
    return towed ? deactivate(v) : true;
@@ -932,6 +938,29 @@ public final class PhysicsBridge {
  }
  private static EntityVehicleF_Physics towing(EntityVehicleF_Physics v) {
   return v.towedByConnection == null ? null : v.towedByConnection.towingVehicle;
+ }
+ /**
+  * Whether a towed vehicle stands still because the front of its train waits for a player. Following the
+  * hitch natively would put it at another height and tilt, and it would drop when the pair gets its bodies
+  * back. Only behind a front that is DIV's own: any other one can still move the native way.
+  */
+ private static boolean staysBehindAWaitingOne(EntityVehicleF_Physics v) {
+  EntityVehicleF_Physics front = BodyRange.front(v, PhysicsBridge::towing);
+  if (front == v || !front.isValid || !isOurs(front)) return false;
+  if (!(((WorldAccessor)v.world).div$level() instanceof ServerLevel server) || SubLevelContainer.getContainer(server) == null) return false;
+  boolean hasBody = registry.isActive(front);
+  return standing.stays(v, !hasBody && !keepsBody(server, front), hasBody, server.getGameTime());
+ }
+ private static final BodyRange.Standing<EntityVehicleF_Physics> standing = new BodyRange.Standing<>();
+ /** Whether DIV moves this vehicle when it can have a body. */
+ private static boolean isOurs(EntityVehicleF_Physics v) {
+  JSONVehicle definition = v.definition;
+  if (definition == null || brokenDefinitions.contains(definition)) return false;
+  var ground = installedGroundDevices(v);
+  var propellers = installedPropellers(v);
+  boolean optedOut = Overrides.isOptedOut(definition.packID + ":" + definition.systemName);
+  return Classification.eligible(definition, ground, propellers, optedOut)
+    || Classification.floatEligible(definition, ground, propellers, v.towedByConnection != null, optedOut);
  }
  /** Whether Sable would keep a body built for this vehicle where it stands, see {@link BodyRange}. */
  private static boolean keepsBody(ServerLevel level, EntityVehicleF_Physics v) {
