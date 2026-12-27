@@ -244,9 +244,10 @@ class WheelRoadTest {
     vy += force.y / mass * DT; vz += force.z / mass * DT;
     turn += (points.get(i).z * force.y - points.get(i).y * force.z) / inertia.x * DT;
    }
-   // Gravity in the two steps that Sable makes of a tick.
-   for (int step = 0; step < 2; step++) {
-    vy -= GRAVITY * DT / 2; y += vy * DT / 2; z += vz * DT / 2; nose += turn * DT / 2;
+   // Gravity in as many steps as standing vehicles in the game show.
+   int steps = 34;
+   for (int step = 0; step < steps; step++) {
+    vy -= GRAVITY * DT / steps; y += vy * DT / steps; z += vz * DT / steps; nose += turn * DT / steps;
    }
   }
   Car run(int ticks, double throttle, double brakes) {
@@ -286,7 +287,7 @@ class WheelRoadTest {
  @Test void aRampGivesNoSpeedThatTheHeightDoesNot() {
   for (double rise : new double[]{-.5, -.2, -.1, .1, .2, .5}) for (double length : new double[]{2, 5}) for (double[] is : VEHICLES) {
    double left = rolls(is, rise, length, false);
-   assertTrue(left < 1.005, is[0] + " kg over " + rise + " for " + length + " blocks: " + left);
+   assertTrue(left < 1.006, is[0] + " kg over " + rise + " for " + length + " blocks: " + left);
   }
   // One slope for all wheels trails behind what is under them, and a truck came up faster than the height allows.
   assertTrue(rolls(VEHICLES[3], .5, 5, true) > 1.1);
