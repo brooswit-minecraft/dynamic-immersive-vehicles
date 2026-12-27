@@ -40,8 +40,8 @@ final class WheelRoad {
   * @param wheels how many wheels the vehicle has
   * @param on which of them touch
   * @param measured the slope at each of those, or NaN
-  * @param whole the slope of the plane through all contacts
-  * @return the slope each of those stands on
+  * @param whole the slope of the plane through all contacts, or NaN if they are too few to tell
+  * @return the slope each of those stands on, or NaN where neither says
   */
  double[] follow(int wheels, int[] on, double[] measured, double whole) {
   double[] next = new double[wheels], now = new double[on.length];
@@ -62,6 +62,7 @@ final class WheelRoad {
   * unit vector. Springs push along the body's own {@code up}: a truck whose nose stands 4 degrees up
   * on a flat road would so be pushed backwards with a fourteenth of its weight, all the time. A road
   * only pushes straight out of itself. How the body leans sideways stays in it: bikes turn on that.
+  * Where the slope isn't known it stays the body's own up.
   */
  static Vector3d push(Vector3d up, Vector3d forward, double slope) {
   double heading = Math.hypot(forward.x, forward.z);

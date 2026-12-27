@@ -10,6 +10,9 @@ import static org.junit.jupiter.api.Assertions.*;
 /** One body of a braked, coupled pair at rest: its wheels and its hitch hold it up together. */
 class HitchLoadTest {
  private static final double DT = .05, GRAVITY = 11, MASS = 3000;
+ /** How much of the speed that gravity gives in a tick a body moves by, and the same for a hitch,
+  * which acts in two steps: all of the first half, half of the second. */
+ private static final double SPREAD = .5145, HITCHED = .5 * 1 + .5 * .5;
 
  /** Blocks a second a body drifts forward in the end with its brakes on. {@code hitch} is what the
   * other half really puts on it: up at a trailer's nose, down at a truck's tail. */
@@ -26,7 +29,10 @@ class HitchLoadTest {
   var load = new HitchLoad();
   double speed = 0;
   for (int tick = 0; tick < 600; tick++) {
-   Vector3d working = new Vector3d(along).mul(speed).add(MultiContactFrictionSolver.gravityAhead(gravity, DT)), turning = new Vector3d();
+   // What the last tick ends with: gravity and the hitch have taken back more than they moved it by.
+   Vector3d working = new Vector3d(along).mul(speed).fma(-(1 - SPREAD) * GRAVITY * Math.cos(slope) * DT, out), turning = new Vector3d();
+   HitchLoad.push(working, turning, new Vector3d(out).mul((1 - HITCHED) * hitch * DT), road.transform(new Vector3d(0, -.4, hitchZ)), MASS, inertia, q, inverse);
+   working.add(MultiContactFrictionSolver.gravityAhead(gravity, DT));
    var stands = new ArrayList<HitchLoad.Wheel>();
    var contacts = new MultiContactFrictionSolver.FrictionContact[4];
    for (int i = 0; i < 4; i++) {
@@ -41,8 +47,8 @@ class HitchLoadTest {
      MultiContactFrictionSolver.FRICTION_SOLVER_ITERATIONS)) speed += tire.longitudinal() * forward.dot(along) * DT / MASS;
    speed -= GRAVITY * Math.sin(slope) * DT;
   }
-  // Its average over the two steps Sable makes of a tick.
-  return speed + .25 * GRAVITY * Math.sin(slope) * DT;
+  // Its average over the tick.
+  return speed + (1 - SPREAD) * GRAVITY * Math.sin(slope) * DT;
  }
  private static double truck(double slope, double noseUp, boolean counted) { return drift(slope, noseUp, -4000, -2.8, 1.7, -1.7, counted); }
  private static double trailer(double slope, double noseUp, boolean counted) { return drift(slope, noseUp, 4000, 2.8, .4, -1.8, counted); }
