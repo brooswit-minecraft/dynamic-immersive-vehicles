@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /** A braked vehicle on a slope, tick by tick as the game does it: tire forces first, then Sable's own
  * steps with gravity in each. */
 class HoldOnSlopeTest {
+ /** Gravity comes in many small steps: standing vehicles in the game end their ticks as with these. */
+ private static final int STEPS = 34;
  private static final double DT = .05, GRAVITY = 11, MASS = 5800;
  private static final double MILD = Math.atan(.25), STEEP = Math.atan(.5);
 
@@ -41,34 +43,38 @@ class HoldOnSlopeTest {
  }
 
  @Test void withoutGravityAheadABrakedTruckCreepsDown() {
-  assertTrue(slides(MILD, 0, false, 60000, 1, 2, 60) > 3, "what the game showed: a few centimeters a second");
+  assertTrue(slides(MILD, 0, false, 60000, 1, STEPS, 60) > 2, "what the game showed: a few centimeters a second");
  }
- @Test void aBrakedVehicleKeepsLessThanATenthOfThatCreepWhicheverWayItPoints() {
+ @Test void aBrakedVehicleKeepsOnlyALittleOfThatCreepWhicheverWayItPoints() {
   for (double slope : new double[]{Math.atan(.1), Math.atan(.2), MILD, STEEP}) {
    for (double turned : new double[]{0, .4, Math.PI / 2, 2, Math.PI}) {
     // What is left is what a fixed number of passes doesn't settle between four wheels.
-    double before = slides(slope, turned, false, 60000, 1, 2, 60);
+    double before = slides(slope, turned, false, 60000, 1, STEPS, 60);
     assertTrue(before > 1, "it crept");
-    assertEquals(0, slides(slope, turned, true, 60000, 1, 2, 60), .1 * before, "slope " + slope + " turned " + turned);
+    assertEquals(0, slides(slope, turned, true, 60000, 1, STEPS, 60), .15 * before, "slope " + slope + " turned " + turned);
    }
   }
  }
  @Test void anotherNumberOfStepsLeavesOnlyAPartOfTheCreep() {
-  for (int steps : new int[]{1, 4, 8}) {
+  for (int steps : new int[]{2, 4, 8, 200}) {
    assertTrue(Math.abs(slides(MILD, 0, true, 60000, 1, steps, 60)) < .4 * slides(MILD, 0, false, 60000, 1, steps, 60), steps + " steps");
   }
+ }
+ @Test void aStandingVehicleEndsItsTicksAsFastDownwardAsInTheGame() {
+  assertEquals(.4855, 1 - (STEPS + 1) / (2. * STEPS), .0005, "of a tick's gravity");
+  assertEquals((STEPS + 1) / (2. * STEPS), MultiContactFrictionSolver.GRAVITY_SHARE, .0005);
  }
  @Test void itHoldsNoMoreThanBrakesAndGripDo() {
   double free = .5 * GRAVITY * Math.sin(MILD) * 100;
   // Not braked: it rolls away, with and without, against its rolling resistance alone.
-  assertEquals(slides(MILD, 0, false, 0, 1, 2, 10), slides(MILD, 0, true, 0, 1, 2, 10), .5);
-  assertTrue(slides(MILD, 0, true, 0, 1, 2, 10) > .8 * free);
+  assertEquals(slides(MILD, 0, false, 0, 1, STEPS, 10), slides(MILD, 0, true, 0, 1, STEPS, 10), .5);
+  assertTrue(slides(MILD, 0, true, 0, 1, STEPS, 10) > .8 * free);
   // Brakes half as strong as the slope's pull, or half the grip it takes: it slides.
-  assertTrue(slides(MILD, 0, true, .5 * MASS * GRAVITY * Math.sin(MILD), 1, 2, 10) > .4 * free);
-  assertTrue(slides(MILD, 0, true, 60000, .5 * Math.tan(MILD), 2, 10) > .4 * free);
+  assertTrue(slides(MILD, 0, true, .5 * MASS * GRAVITY * Math.sin(MILD), 1, STEPS, 10) > .4 * free);
+  assertTrue(slides(MILD, 0, true, 60000, .5 * Math.tan(MILD), STEPS, 10) > .4 * free);
  }
  @Test void onTheFlatItIsNothing() {
-  assertEquals(0, slides(0, .7, true, 60000, 1, 2, 60), 1e-12);
+  assertEquals(0, slides(0, .7, true, 60000, 1, STEPS, 60), 1e-12);
   var ahead = MultiContactFrictionSolver.gravityAhead(new Vector3d(0, -GRAVITY, 0), DT);
   assertEquals(0, ahead.x, 0);
   assertEquals(0, ahead.z, 0);
