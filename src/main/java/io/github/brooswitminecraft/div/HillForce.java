@@ -78,6 +78,8 @@ final class HillForce {
  static double unheld(double pull, Vector3d brakes, Vector3d forward) {
   return unheld(pull, Math.abs(brakes.dot(forward)));
  }
+ /** How far the body may stand off the road, as a cosine (30 degrees), and still be driving on it. */
+ static final double MIN_IN_LINE = .866;
  /** What one tick's contacts tell about the ground: how much it rises per block to the world's east
   * ({@code x}) and south ({@code z}). A bike's wheels tell that only along the bike, and then
   * {@code whole} is false and this is that part of it. */
@@ -139,10 +141,14 @@ final class HillForce {
   * stays where it is while the vehicle turns on it, also with no wheel down to measure it again. */
  static final class Tracker {
   private double x, z;
+  /** What the slope under the loaded wheels adds to that, as on a truck that has only its front
+   * wheels on a ramp yet. Zero wherever all wheels stand on the same slope. */
+  private double loadedX, loadedZ;
   private int unknown;
   private boolean measured;
   /** Takes in this tick's contacts. The next tick's forces use the result. */
   void update(List<Vector3d> contacts, Vector3d forward) {
+   loadedX = loadedZ = 0;
    var now = ground(contacts, forward);
    double toX = 0, toZ = 0;
    if (now != null) {
@@ -161,10 +167,32 @@ final class HillForce {
   }
   /** Whether the wheels have told the slope at all, lately. */
   boolean measures() { return measured && unknown <= REMEMBER; }
+  /** The rise per block along the way {@code forward} points, of the plane through all contacts. */
+  double slope(Vector3d forward) {
+   double heading = Math.hypot(forward.x, forward.z);
+   return heading > 1e-3 ? (x * forward.x + z * forward.z) / heading : 0;
+  }
+  /** Whether the body drives on that plane: wheels at both ends touch, so the two are nearly in
+   * line. In the air, over a crest for long, or on one axle as in a wheelie, it doesn't. */
+  boolean drivesOnIt(Vector3d up, Vector3d forward) {
+   double heading = Math.hypot(forward.x, forward.z);
+   if (!measures() || !(heading > 1e-3)) return false;
+   double sine = up.dot(new Vector3d(forward.x / heading, slope(forward), forward.z / heading).normalize());
+   return 1 - sine * sine > MIN_IN_LINE * MIN_IN_LINE;
+  }
+  /** The slope that really pulls: the one under each wheel, by what that wheel carries. The plane
+   * through all contacts tells that late where a ramp starts. {@code grade} is a sine along
+   * {@code forward}; it counts until the next contacts. */
+  void loaded(double grade, Vector3d forward) {
+   double heading = Math.hypot(forward.x, forward.z);
+   if (!(heading > 1e-3) || !(Math.abs(grade) < 1)) return;
+   double more = grade / Math.sqrt(1 - grade * grade) - slope(forward);
+   loadedX = more * forward.x / heading; loadedZ = more * forward.z / heading;
+  }
   /** The slope for something that points or pulls along {@code forward}: the vehicle itself, or a
    * truck that turns off in front of its trailer. Zero on the flat, exactly. */
   double grade(Vector3d forward) {
-   double grade = along(x, z, forward);
+   double grade = along(x + loadedX, z + loadedZ, forward);
    return Math.abs(grade) < FLAT ? 0 : grade;
   }
  }
