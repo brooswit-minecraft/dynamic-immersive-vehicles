@@ -139,16 +139,6 @@ public final class MultiContactFrictionSolver {
   */
  static final double GRAVITY_SHARE = .5145;
  /**
-  * The same for what a hitch puts on a body. A hitch acts in each of the two steps that Sable makes
-  * of a tick ({@code sub_level_substeps_per_tick}, as it ships): the first half counts for the whole
-  * tick, the second for half of it.
-  *
-  * <p>A truck and trailer standing in the game moved forward with none of it counted and backward
-  * with all of it. Between those two they would stand still at about .75 on the flat and .8 on a
-  * 14 degree slope.
-  */
- public static final double HITCH_SHARE = .75;
- /**
   * How much of this tick's gravity {@link #solveFriction} has to count in the working velocity, for
   * wheels that hold still to stay where they are.
   *
