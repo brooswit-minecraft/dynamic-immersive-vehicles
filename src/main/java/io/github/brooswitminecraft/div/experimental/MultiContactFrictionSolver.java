@@ -130,6 +130,32 @@ public final class MultiContactFrictionSolver {
   * bound, not a convergence-dependent loop, so a tick's cost never varies. */
  public static final int FRICTION_SOLVER_ITERATIONS = 4;
  /**
+  * How far a body falls in one tick of gravity, as a share of the speed that tick gives it. Gravity
+  * comes in many small steps, so this is close to a half.
+  *
+  * <p>Measured, not computed: ten different vehicles standing in the game ended their ticks with
+  * .4855 of a tick's gravity downward, in more than 10,000 ticks. The ground's push comes at a
+  * tick's start and takes one whole tick of gravity away, so they start with the other .5145 upward.
+  */
+ static final double GRAVITY_SHARE = .5145;
+ /**
+  * How much of this tick's gravity {@link #solveFriction} has to count in the working velocity, for
+  * wheels that hold still to stay where they are.
+  *
+  * <p>Tire forces are sized before Sable adds gravity for the tick. Wheels that only cancel the slip
+  * they see start every tick from rest, pick up a tick of gravity down the slope and move on
+  * average with about half of that: 3 centimeters a second on a mild ramp, with the brakes on.
+  * Counting {@link #GRAVITY_SHARE} of it makes them leave the tick's start as fast up the slope as
+  * gravity then brings them down, so the way they move adds up to nothing, but for the little that
+  * a fixed number of passes leaves unsettled. Counting more makes them creep up the slope.
+  *
+  * <p>It adds no force of its own: friction still can't exceed the brakes and the grip. On the flat
+  * it is nothing for an upright vehicle, as gravity has no part along the ground there.
+  */
+ public static Vector3d gravityAhead(Vector3dc gravity, double dt) {
+  return new Vector3d(gravity).mul(dt*GRAVITY_SHARE);
+ }
+ /**
   * Bounded multi-contact friction solve: a projected-Gauss-Seidel-style iteration across all
   * simultaneously active wheel contacts, instead of each wheel computing its lateral/
   * longitudinal target independently from one stale per-tick velocity snapshot.
