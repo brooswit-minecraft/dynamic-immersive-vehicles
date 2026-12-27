@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {name: child, ref: 212a6fd376c3d49685dc1fca2c2316dda1eb3c2e}
+          - {name: child, ref: b456d364ed33058894fd7cb3029070f0aed656c3}
     steps:
       - uses: actions/checkout@v4
         with: {path: own, persist-credentials: false}
