@@ -1,5 +1,7 @@
 package io.github.brooswitminecraft.div;
 
+import com.google.common.collect.MapMaker;
+import java.util.Map;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -47,7 +49,7 @@ final class BodyRange {
 
  /**
   * Whether a vehicle has to wait for a player: it stands where it can't have a body, or a vehicle ahead
-  * of it in the same train does. A pair waits together, or the one behind would be left standing loose.
+  * of it in the same train does. One behind a waiting one can't keep a body of its own: nothing would hold it.
   *
   * @param towing the vehicle that tows this one, or null
   * @param stands whether a vehicle has a body now, or would keep one
@@ -56,6 +58,40 @@ final class BodyRange {
   V at = vehicle;
   for (int i = 0; at != null && i < LONGEST_TRAIN; i++, at = towing.apply(at)) if (!stands.test(at)) return true;
   return false;
+ }
+
+ /** The vehicle at the front of the train this one is in. The vehicle itself if nothing tows it, or if the train has no front. */
+ static <V> V front(V vehicle, UnaryOperator<V> towing) {
+  V at = vehicle;
+  for (int i = 0; i < LONGEST_TRAIN; i++) {
+   V ahead = towing.apply(at);
+   if (ahead == null) return at;
+   at = ahead;
+  }
+  return vehicle;
+ }
+
+ /** The towed vehicles that stand still because the front of their train does. */
+ static final class Standing<V> {
+  private final Map<V, Long> last = new MapMaker().weakKeys().makeMap();
+
+  /**
+   * Whether this vehicle stands still in this tick. It may be asked more than once a tick.
+   *
+   * <p>It also stands still for the one tick in which the front can have a body again but hasn't been
+   * asked yet, since vehicles tick in no particular order. The two then get their bodies where they stood.
+   *
+   * @param frontWaits   the front of the train has no body and can't have one where it stands
+   * @param frontHasBody the front of the train has its body
+   */
+  boolean stays(V vehicle, boolean frontWaits, boolean frontHasBody, long tick) {
+   if (frontWaits) { last.put(vehicle, tick); return true; }
+   Long at = last.get(vehicle);
+   if (at == null) return false;
+   if (!frontHasBody && tick - at >= 0 && tick - at <= 1) return true;
+   last.remove(vehicle);
+   return false;
+  }
  }
 
  /**
