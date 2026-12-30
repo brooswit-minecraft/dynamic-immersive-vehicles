@@ -298,6 +298,12 @@ public final class PhysicsBridge {
   var partOverride = Overrides.effectivePartOverride(partKey);
   return (partOverride != null && partOverride.driveForce != null) ? partOverride.driveForce : vehicleDriveForce;
  }
+ /** What {@link HillForce#atThrottle} may take up of a slope for this engine: nothing when the engine
+  * part has a drive force of its own, which counts exactly as written, like the vehicle's. */
+ static double enginePartPull(String partKey, double pull) {
+  var partOverride = Overrides.effectivePartOverride(partKey);
+  return partOverride != null && partOverride.driveForce != null ? 0 : pull;
+ }
  /**
   * The drive or brake force a vehicle's wheels really use. {@code configured} is what the operator
   * config sets for this vehicle, directly or through a template, or {@code null}: a configured
@@ -3449,21 +3455,26 @@ public final class PhysicsBridge {
    // when it squats under power on a flat road.
    Vector3d bodyForward=q.transform(new Vector3d(0,0,1));
    double grade=hill.grade(bodyForward);
-   double hillDriveForce=HillForce.drive(groundDriveForce,(mass+jointedTowedMass(v))*gravity,
-     (mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v));
+   double hillPull=(mass*grade+jointedTowedPull(v,bodyForward,grade))*gravity*selectedGearSign(v);
+   double hillWeight=(mass+jointedTowedMass(v))*gravity;
+   double hillDriveForce=HillForce.drive(groundDriveForce,hillWeight,hillPull);
    double hillBrakeForce=HillForce.brake(groundBrakeForce,
      mass*gravity*grade+jointedUnheldPull(v,bodyForward,grade,gravity));
-   if (tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
+   double throttlePull=hillPull;
+   if (hillPull>0 || tipSafeLimit<Math.max(groundDriveForce,groundBrakeForce) || hillDriveForce>groundDriveForce || hillBrakeForce>groundBrakeForce) {
     var configured=Overrides.effective(Overrides.get(v.definition.packID+":"+v.definition.systemName));
+    if (configured != null && configured.driveForce != null) throttlePull=0;
     if (configured == null || configured.driveForce == null) groundDriveForce=groundForce(null,hillDriveForce,tipSafeLimit);
     if (configured == null || configured.brakeForce == null) groundBrakeForce=groundForce(null,hillBrakeForce,tipSafeLimit);
    }
    double rawDrive=0;
-   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running)
-    rawDrive=Math.signum(engine.currentGearVar.currentValue)*v.throttleVar.currentValue
-      *enginePartDriveForce(engine.definition.packID+":"+engine.definition.systemName, groundDriveForce)
+   for(var part:v.allParts) if(part instanceof PartEngine engine && engine.running) {
+    String engineKey=engine.definition.packID+":"+engine.definition.systemName;
+    rawDrive=Math.signum(engine.currentGearVar.currentValue)
+      *HillForce.atThrottle(enginePartDriveForce(engineKey,groundDriveForce),v.throttleVar.currentValue,enginePartPull(engineKey,throttlePull),hillWeight)
       *gearForceScale(gearRatioMagnitudeAt(engine,(int)engine.currentGearVar.currentValue),
           gearRatioMagnitudeAt(engine,1), Boolean.TRUE.equals(tuning.gearRatioAware));
+   }
    // G29/wheel analog brake pedal strength (ticket MINECRAFT-504, comment 52840/53522) - IV's own
    // brakeVar.currentValue (ComputedVariable) already carries the real 0-1 pedal magnitude from
    // its ControlsJoystick.CAR_BRAKE axis (isActive is merely currentValue>0 - see that class's own
@@ -3727,20 +3738,36 @@ public final class PhysicsBridge {
     double length=wheelRayLength(radius,tuning.suspensionTravel);
     double searchLength=wheelRaySearchLength(radius,tuning.suspensionTravel);
     Vector3d end=new Vector3d(start).fma(-searchLength,up);
-    var hit=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
-    if(hit.getType()==HitResult.Type.MISS) {
+    // MINECRAFT-533: static toe offset composes ADDITIVELY with steer input (never replacing
+    // it) - a steering wheel still toes at center and continues to sweep with rudder input
+    // exactly as before, just around a toed-in/out neutral rather than dead-ahead; a non-
+    // steering wheel (turnsWithSteer false, steer==0 above) still gets its own configured toe.
+    // MINECRAFT-540: ackermannSteerRadians (non-null only when tuning.ackermannSteering is
+    // opted in AND the layout qualifies - see AckermannSteeringDistribution's own doc) replaces
+    // ONLY the uniform per-wheel steer term below, never the toe addition immediately after it -
+    // disabled/ambiguous falls back to uniformSteerRadians unchanged, byte-identical to before
+    // this ticket.
+    double steer=(wheel.placementDefinition.turnsWithSteer
+        ? (ackermannSteerRadians!=null ? ackermannSteerRadians[wheelIdx] : uniformSteerRadians)
+        : 0)+toeRadians[wheelIdx];
+    Vector3d forward=q.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
+    // The tire around the axle finds a step before the ray under the axle does.
+    var tire=TireRays.find(level,start,up,forward,radius,length,searchLength);
+    if(tire==null) {
      wheel.contactThisTick=false;
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
        +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength+" MISS");
      continue;
     }
-    double compression=length-hit.getLocation().distanceTo(vec(start));
+    // The material and the face are those of what holds the tire. The forces keep acting straight under the axle.
+    var terrainHit=tire.hit();
+    double compression=length-tire.stand().distance();
     // localVelocity samples the suspension anchor's own motion for damping - must use the
     // OWNING body's real velocity/angular and an owner-relative arm, not the generic
     // velocity/angular/G-relative arm (review 53277's audit finding).
     Vector3d ownerArm=new Vector3d(arm).add(wheelOwner.leverArmCorrection());
     Vector3d localVelocity=new Vector3d(wheelOwner.ownerAngular()).cross(ownerArm).add(wheelOwner.ownerVelocity());
-    Vector3d point=new Vector3d(hit.getLocation().x,hit.getLocation().y,hit.getLocation().z).sub(pose.position());
+    Vector3d point=tire.acts(start,up).sub(pose.position());
     // Opt-in experimental effective-mass damping candidate (ticket comments 53214/53219) - OFF
     // (EXPERIMENTAL_EFFECTIVE_MASS_DAMPING false, the shipped default) means damperResult is
     // exactly new EffectiveMassDamperResult(wheelDamper, NaN) - damperUsed==wheelDamper exactly
@@ -3796,19 +3823,6 @@ public final class PhysicsBridge {
     // so the existing damperUsed= log line (comment 53219's receipt) stays a true statement of
     // what was applied, not merely the compression-side value.
     double damperActuallyUsed=normalSpeed<0?damperCompressionUsed:damperReboundUsed;
-    // MINECRAFT-533: static toe offset composes ADDITIVELY with steer input (never replacing
-    // it) - a steering wheel still toes at center and continues to sweep with rudder input
-    // exactly as before, just around a toed-in/out neutral rather than dead-ahead; a non-
-    // steering wheel (turnsWithSteer false, steer==0 above) still gets its own configured toe.
-    // MINECRAFT-540: ackermannSteerRadians (non-null only when tuning.ackermannSteering is
-    // opted in AND the layout qualifies - see AckermannSteeringDistribution's own doc) replaces
-    // ONLY the uniform per-wheel steer term below, never the toe addition immediately after it -
-    // disabled/ambiguous falls back to uniformSteerRadians unchanged, byte-identical to before
-    // this ticket.
-    double steer=(wheel.placementDefinition.turnsWithSteer
-        ? (ackermannSteerRadians!=null ? ackermannSteerRadians[wheelIdx] : uniformSteerRadians)
-        : 0)+toeRadians[wheelIdx];
-    Vector3d forward=q.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
     Vector3d right=new Vector3d(up).cross(forward);
     double skidSteerMultiplier=skidSteer ? 1-Math.signum(anchor.x)*(v.rudderInputVar.currentValue/EntityVehicleF_Physics.MAX_RUDDER_ANGLE) : 1;
     // MINECRAFT-508/517: tag-driven pavement/dirt/grass/gravel/ice baseline, layered with
@@ -3817,8 +3831,7 @@ public final class PhysicsBridge {
     // DirectionalGroundSurface's own doc) - resolved from the actual terrain hit block/face, not
     // the suspension anchor. `forward` is this wheel's own rolling direction, the travel
     // direction grain response is relative to.
-    var terrainHit=(net.minecraft.world.phys.BlockHitResult)hit;
-    Vector3d hitLocal=new Vector3d(hit.getLocation().x,hit.getLocation().y,hit.getLocation().z).sub(
+    Vector3d hitLocal=new Vector3d(terrainHit.getLocation().x,terrainHit.getLocation().y,terrainHit.getLocation().z).sub(
       terrainHit.getBlockPos().getX(),terrainHit.getBlockPos().getY(),terrainHit.getBlockPos().getZ());
     GroundSurface surface=DirectionalGroundSurface.at(level,terrainHit.getBlockPos(),terrainHit.getDirection(),
       hitLocal.x,hitLocal.y,hitLocal.z,forward.x,forward.y,forward.z);
@@ -4400,22 +4413,31 @@ public final class PhysicsBridge {
     boxes.add(new TracedBox(taperLabel(piece.piece()), piece.box()));
    for (var traced : boxes) {
     var traceBox=contactTraceBox(traced.box());
+    if (traceBox==null) {
+     LOGGER.info("[DIV debugChassisContact] "+ChassisContactTrace.unknownPoseLine(String.valueOf(v.uniqueUUID),key,tick,traced.label(),throttle,localVelocity,wheelStates));
+     continue;
+    }
     var terrain=scanResidentTerrain(traceBox);
     var contacts=ChassisContactTrace.contacts(traceBox,terrain.blocks());
     LOGGER.info("[DIV debugChassisContact] "+ChassisContactTrace.line(String.valueOf(v.uniqueUUID),key,tick,traced.label(),throttle,localVelocity,contacts,wheelStates,terrain.unloadedChunks()));
    }
    if (contactTraceWindow.finished()) LOGGER.info("[DIV debugChassisContact] chassisContactTraceEnd entity="+v.uniqueUUID+" key="+key+" ticks="+(tick+1));
   }
-  /** The box's live Sable pose as a plain oriented box (center, world axes of local x/y/z, half extents). */
-  private static ChassisContactTrace.Box contactTraceBox(BoxPhysicsObject b) {
+  /**
+   * Where Sable has this box right now, or {@code null} when it can't say. {@code getPose()} by itself
+   * is a copy that only {@code updatePose()} brings up to date, and {@link #step} does that for the
+   * reference box alone: the upper half and the tapered ends would still read as where they were built.
+   */
+  private static Pose3d livePose(BoxPhysicsObject b) {
+   if (!b.isActive()) return null;
+   b.updatePose();
    var pose=b.getPose();
-   Vector3d c=pose.transformPosition(new Vector3d(), new Vector3d());
-   Vector3d ax=pose.transformPosition(new Vector3d(1,0,0), new Vector3d()).sub(c).normalize();
-   Vector3d ay=pose.transformPosition(new Vector3d(0,1,0), new Vector3d()).sub(c).normalize();
-   Vector3d az=pose.transformPosition(new Vector3d(0,0,1), new Vector3d()).sub(c).normalize();
-   Vector3d half=new Vector3d(b.getHalfExtents());
-   return new ChassisContactTrace.Box(new double[]{c.x,c.y,c.z},
-     new double[][]{{ax.x,ax.y,ax.z},{ay.x,ay.y,ay.z},{az.x,az.y,az.z}}, new double[]{half.x,half.y,half.z});
+   return pose.position().isFinite() && pose.orientation().isFinite() ? new Pose3d(pose) : null;
+  }
+  /** The box's live Sable pose as a plain oriented box, {@code null} when it isn't known. */
+  private static ChassisContactTrace.Box contactTraceBox(BoxPhysicsObject b) {
+   var pose=livePose(b);
+   return pose==null ? null : ChassisContactTrace.Box.at(pose.position(), pose.orientation(), new Vector3d(b.getHalfExtents()));
   }
   /**
    * Collision boxes of blocks near the box, read from resident chunks only. A chunk column is
@@ -4487,7 +4509,13 @@ public final class PhysicsBridge {
    for (var entry : entries) {
     String label = entry.label();
     BoxPhysicsObject thisBox = entry.box();
-    var pose = thisBox.getPose();
+    var pose = livePose(thisBox);
+    if (pose == null) { // where this box is isn't known: say so rather than measure at an old place
+     if (!first) { boxesFull.append("; "); boxesDiscrete.append("; "); }
+     boxesFull.append(label).append("=poseUnknown"); boxesDiscrete.append(label).append("=poseUnknown");
+     first = false;
+     continue;
+    }
     Vector3d half = new Vector3d(thisBox.getHalfExtents());
     StringBuilder cornersFull = new StringBuilder("["), cornersDiscrete = new StringBuilder("[");
     for (int i = 0; i < 4; i++) {
