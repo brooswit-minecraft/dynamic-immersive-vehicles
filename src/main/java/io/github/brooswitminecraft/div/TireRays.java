@@ -40,7 +40,24 @@ final class TireRays {
   var rim = new BlockHitResult[WheelRim.REACH.length];
   var stand = WheelRim.stand(radius, below, hanging, (i, farthest) -> {
    Vector3d from = WheelRim.from(anchor, rolls, radius, i);
-   rim[i] = down(level, from, up, Math.min(search, farthest));
+   double length = Math.min(search, farthest);
+   rim[i] = down(level, from, up, length);
+   // A loaded, low wheel can have its rim ray begin INSIDE the next half-slab even though that
+   // step is within the existing permitted rise. Starting inside alone does not distinguish it
+   // from a wall. Only when the axle has known ground, look from just above the highest permitted
+   // step, not above an arbitrary wall. Keep the usual top-face, rise and tire-shape checks.
+   double lift = WheelRim.STEP - below + EDGE;
+   if (rim[i].isInside() && Double.isFinite(below) && below >= 0 && lift > EDGE) {
+    BlockHitResult top = down(level, new Vector3d(from).fma(lift, up), up, length + lift);
+    double reading = WheelRim.reading(top.getType() != HitResult.Type.MISS, top.isInside(),
+      top.getDirection() == Direction.UP, below(top, from, up));
+    // Never put the effective contact above the suspension anchor or replace the real support
+    // block with a non-top/inside hit. WheelRim still applies its exact STEP limit.
+    if (Double.isFinite(reading) && reading + WheelRim.drop(radius, WheelRim.REACH[i]) >= 0) {
+     rim[i] = top;
+     return reading;
+    }
+   }
    return WheelRim.reading(rim[i].getType() != HitResult.Type.MISS, rim[i].isInside(), rim[i].getDirection() == Direction.UP, distance(rim[i], from));
   });
   return stand == null ? null : new Contact(stand, stand.on(under, rim));
