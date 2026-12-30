@@ -3711,20 +3711,36 @@ public final class PhysicsBridge {
     double length=wheelRayLength(radius,tuning.suspensionTravel);
     double searchLength=wheelRaySearchLength(radius,tuning.suspensionTravel);
     Vector3d end=new Vector3d(start).fma(-searchLength,up);
-    var hit=level.clip(new ClipContext(vec(start),vec(end),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
-    if(hit.getType()==HitResult.Type.MISS) {
+    // MINECRAFT-533: static toe offset composes ADDITIVELY with steer input (never replacing
+    // it) - a steering wheel still toes at center and continues to sweep with rudder input
+    // exactly as before, just around a toed-in/out neutral rather than dead-ahead; a non-
+    // steering wheel (turnsWithSteer false, steer==0 above) still gets its own configured toe.
+    // MINECRAFT-540: ackermannSteerRadians (non-null only when tuning.ackermannSteering is
+    // opted in AND the layout qualifies - see AckermannSteeringDistribution's own doc) replaces
+    // ONLY the uniform per-wheel steer term below, never the toe addition immediately after it -
+    // disabled/ambiguous falls back to uniformSteerRadians unchanged, byte-identical to before
+    // this ticket.
+    double steer=(wheel.placementDefinition.turnsWithSteer
+        ? (ackermannSteerRadians!=null ? ackermannSteerRadians[wheelIdx] : uniformSteerRadians)
+        : 0)+toeRadians[wheelIdx];
+    Vector3d forward=q.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
+    // The tire around the axle finds a step before the ray under the axle does.
+    var tire=TireRays.find(level,start,up,forward,radius,length,searchLength);
+    if(tire==null) {
      wheel.contactThisTick=false;
      if (debugThisTick) LOGGER.info("[DIV debugGroundContact]  wheel localOffset="+wheel.localOffset
        +" radius="+radius+" arm="+vfull(arm)+" rayStart="+vfull(start)+" rayEnd="+vfull(end)+" rayLength="+length+" searchLength="+searchLength+" MISS");
      continue;
     }
-    double compression=length-hit.getLocation().distanceTo(vec(start));
+    // The material and the face are those of what holds the tire. The forces keep acting straight under the axle.
+    var terrainHit=tire.hit();
+    double compression=length-tire.stand().distance();
     // localVelocity samples the suspension anchor's own motion for damping - must use the
     // OWNING body's real velocity/angular and an owner-relative arm, not the generic
     // velocity/angular/G-relative arm (review 53277's audit finding).
     Vector3d ownerArm=new Vector3d(arm).add(wheelOwner.leverArmCorrection());
     Vector3d localVelocity=new Vector3d(wheelOwner.ownerAngular()).cross(ownerArm).add(wheelOwner.ownerVelocity());
-    Vector3d point=new Vector3d(hit.getLocation().x,hit.getLocation().y,hit.getLocation().z).sub(pose.position());
+    Vector3d point=tire.acts(start,up).sub(pose.position());
     // Opt-in experimental effective-mass damping candidate (ticket comments 53214/53219) - OFF
     // (EXPERIMENTAL_EFFECTIVE_MASS_DAMPING false, the shipped default) means damperResult is
     // exactly new EffectiveMassDamperResult(wheelDamper, NaN) - damperUsed==wheelDamper exactly
@@ -3780,19 +3796,6 @@ public final class PhysicsBridge {
     // so the existing damperUsed= log line (comment 53219's receipt) stays a true statement of
     // what was applied, not merely the compression-side value.
     double damperActuallyUsed=normalSpeed<0?damperCompressionUsed:damperReboundUsed;
-    // MINECRAFT-533: static toe offset composes ADDITIVELY with steer input (never replacing
-    // it) - a steering wheel still toes at center and continues to sweep with rudder input
-    // exactly as before, just around a toed-in/out neutral rather than dead-ahead; a non-
-    // steering wheel (turnsWithSteer false, steer==0 above) still gets its own configured toe.
-    // MINECRAFT-540: ackermannSteerRadians (non-null only when tuning.ackermannSteering is
-    // opted in AND the layout qualifies - see AckermannSteeringDistribution's own doc) replaces
-    // ONLY the uniform per-wheel steer term below, never the toe addition immediately after it -
-    // disabled/ambiguous falls back to uniformSteerRadians unchanged, byte-identical to before
-    // this ticket.
-    double steer=(wheel.placementDefinition.turnsWithSteer
-        ? (ackermannSteerRadians!=null ? ackermannSteerRadians[wheelIdx] : uniformSteerRadians)
-        : 0)+toeRadians[wheelIdx];
-    Vector3d forward=q.transform(new Vector3d(Math.sin(steer),0,Math.cos(steer)));
     Vector3d right=new Vector3d(up).cross(forward);
     double skidSteerMultiplier=skidSteer ? 1-Math.signum(anchor.x)*(v.rudderInputVar.currentValue/EntityVehicleF_Physics.MAX_RUDDER_ANGLE) : 1;
     // MINECRAFT-508/517: tag-driven pavement/dirt/grass/gravel/ice baseline, layered with
@@ -3801,8 +3804,7 @@ public final class PhysicsBridge {
     // DirectionalGroundSurface's own doc) - resolved from the actual terrain hit block/face, not
     // the suspension anchor. `forward` is this wheel's own rolling direction, the travel
     // direction grain response is relative to.
-    var terrainHit=(net.minecraft.world.phys.BlockHitResult)hit;
-    Vector3d hitLocal=new Vector3d(hit.getLocation().x,hit.getLocation().y,hit.getLocation().z).sub(
+    Vector3d hitLocal=new Vector3d(terrainHit.getLocation().x,terrainHit.getLocation().y,terrainHit.getLocation().z).sub(
       terrainHit.getBlockPos().getX(),terrainHit.getBlockPos().getY(),terrainHit.getBlockPos().getZ());
     GroundSurface surface=DirectionalGroundSurface.at(level,terrainHit.getBlockPos(),terrainHit.getDirection(),
       hitLocal.x,hitLocal.y,hitLocal.z,forward.x,forward.y,forward.z);
