@@ -62,6 +62,24 @@ class TireRaysTest {
    }
   }
  }
+ /** Loaded suspension can put a rim ray inside an otherwise climbable slab. The ray should
+  * search for that slab's real top within the normal step limit, not confuse it with a wall. */
+ @Test void aLowAnchorStillFindsAClimbableHalfSlab() {
+  var course = new Course().ground(-5, 5, Blocks.ICE).row(1, 1, Blocks.STONE_SLAB);
+  var contact = at(course, .8, .4, NORTH_TO_SOUTH, .9);
+  assertTrue(contact.stand().at() >= 0, "front rim finds the half-slab even though its anchor is below the top");
+  assertEquals(new BlockPos(0, 0, 1), contact.hit().getBlockPos());
+  assertEquals(Direction.UP, contact.hit().getDirection());
+ }
+ @Test void aLowAnchorStillCannotClimbATallWall() {
+  for (int h = 1; h <= 3; h++) {
+   var course = new Course().ground(-5, 5, Blocks.ICE).row(1, h, Blocks.STONE);
+   var contact = at(course, .8, .4, NORTH_TO_SOUTH, .9);
+   assertEquals(-1, contact.stand().at());
+   assertEquals(.4, contact.stand().distance(), 1e-9);
+   assertEquals(new BlockPos(0, -1, 0), contact.hit().getBlockPos());
+  }
+ }
  @Test void aSlabIsClimbedAndItsMaterialCounts() {
   var course = new Course().ground(-5, 5, Blocks.ICE).row(1, 1, Blocks.STONE_SLAB);
   var contact = at(course, .8, .75, NORTH_TO_SOUTH, .9);
